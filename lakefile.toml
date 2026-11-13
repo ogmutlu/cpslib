@@ -15,6 +15,12 @@ name = "mathlib"
 scope = "leanprover-community"
 rev = "v4.35.0"
 
+[[require]]
+name = "verso"
+git = "https://github.com/leanprover/verso.git"
+# Verso v4.35.0, matching lean-toolchain.
+rev = "304b8561790c50222551c937ce02928df0d5b445"
+
 [[lean_lib]]
 name = "CPSLib"
 
@@ -29,9 +35,3 @@ roots = [
   "CPSLib.Examples.ACASX.Model",
   "CPSLib.Examples.ACASX.Challenge"
 ]
-
-[[require]]
-name = "verso"
-git = "https://github.com/leanprover/verso.git"
-# Verso v4.35.0, matching lean-toolchain.
-rev = "304b8561790c50222551c937ce02928df0d5b445"
