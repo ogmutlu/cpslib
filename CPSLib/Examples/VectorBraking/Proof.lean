@@ -29,6 +29,8 @@ open Std.WP
 set_option experimental.vcgen true
 set_option experimental.intrinsic true
 
+namespace VectorBraking
+
 variable {V : Type} [NormedAddCommGroup V] [InnerProductSpace ℝ V]
 open scoped RealInnerProductSpace
 
@@ -149,3 +151,5 @@ theorem vector_braking_safe :
   intro B v x hpre x' hrun
   rw [prog_eq_prog'] at hrun
   exact (prog'.spec B v x).le_wp hpre x' hrun
+
+end VectorBraking

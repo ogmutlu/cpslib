@@ -1,0 +1,512 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ACAS X · Aircraft encounter playback</title>
+  <style>
+    :root { font: 15px/1.5 system-ui, sans-serif; color: #23344d; background: #f1f5f9; }
+    * { box-sizing: border-box; }
+    body { margin: 0; }
+    main { max-width: 1400px; padding: 30px 24px; margin: auto; }
+    header { display: flex; justify-content: space-between; align-items: end; gap: 24px; }
+    h1 { font-size: 29px; margin: 3px 0; letter-spacing: -.6px; }
+    .eyebrow { color: #0f8278; font-size: 12px; font-weight: 750; letter-spacing: 1.5px; }
+    p { margin: 6px 0; }
+    .muted { color: #607087; font-size: 13px; }
+    select, button, input[type=number] { border: 1px solid #cbd5e1; border-radius: 7px;
+      padding: 9px 12px; background: white; color: inherit; font: inherit; }
+    select { min-width: 265px; max-width: 100%; }
+    button { cursor: pointer; }
+    button.primary { background: #2563eb; border-color: #2563eb; color: white; min-width: 84px; }
+    .card { border: 1px solid #dce4ed; border-radius: 12px; background: white; margin-top: 20px; }
+    .controls { padding: 18px 22px; position: sticky; top: 0; z-index: 5;
+      box-shadow: 0 5px 18px #23344d09; }
+    .timeline { display: flex; gap: 14px; align-items: center; }
+    input[type=range] { flex: 1; min-width: 80px; accent-color: #2563eb; }
+    input[type=number] { width: 112px; }
+    #stats { display: flex; flex-wrap: wrap; gap: 12px 26px; margin-top: 15px; font-variant-numeric: tabular-nums; }
+    #stats span b { display: block; font-size: 11px; color: #607087; text-transform: uppercase; }
+    #stats span output { font-size: 17px; }
+    #separation[data-safe=false] { color: #b42323; font-weight: 700; }
+    #separation[data-safe=true] { color: #0f8278; }
+    #parameters { margin-top: 10px; }
+    #chart { min-height: 820px; }
+    .chart-note { padding: 0 22px 18px; }
+    details { padding: 16px 22px; }
+    summary { cursor: pointer; font-weight: 600; }
+    .table-wrap { overflow: auto; max-height: 290px; margin-top: 12px; }
+    table { border-collapse: collapse; width: 100%; font-size: 13px; font-variant-numeric: tabular-nums; }
+    th, td { padding: 7px 12px; text-align: right; white-space: nowrap; border-bottom: 1px solid #e7edf4; }
+    th { background: #f1f5f9; position: sticky; top: 0; }
+    tr.active { background: #eaf1ff; }
+    footer { padding: 18px 2px; }
+    code { color: #344868; }
+    .result-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; margin: 20px 0 4px; }
+    #outcome { border-radius: 30px; padding: 6px 13px; font-size: 13px; font-weight: 700; background: #e6edf6; }
+    #outcome[data-outcome=safe] { color: #0d6854; background: #dff4e9; }
+    #outcome[data-outcome=counterexample] { color: #a72323; background: #fee4e4; }
+    #outcome[data-outcome=safety_violation] { color: white; background: #a31436; border: 2px solid #620b20; }
+    #outcome-detail { flex: 1; }
+    .scene-header { display: flex; justify-content: space-between; align-items: center; padding: 16px 22px 0; }
+    .scene-header h2 { margin: 0; font-size: 17px; }
+    .scene-card { overflow: hidden; background: linear-gradient(#eff8ff, #fff); }
+    #sky { display: block; width: 100%; height: auto; min-height: 250px; }
+    #sky text { font-family: system-ui, sans-serif; }
+    #sky[data-collision=true] .puck { fill: #ef444433; stroke: #c92121; stroke-width: 3; }
+    #sky[data-collision=true] .aircraft-shape { fill: #c92121; }
+    #sky-grid line { stroke: #dce9f4; stroke-width: 1; }
+    #sky-grid text { fill: #6c8199; font-size: 11px; }
+    .scene-note { padding: 0 22px 14px; }
+    .config-summary { display: flex; gap: 8px 28px; flex-wrap: wrap; padding: 12px 22px; border-top: 1px solid #dce4ed; }
+    .config-summary span { font-size: 13px; color: #526681; }
+    #proof-list { overflow-wrap: anywhere; }
+    #witness { padding: 6px 12px; }
+    @media(max-width: 800px) {
+      main { padding: 18px 8px; } header { display: block; } select { margin-top: 12px; }
+      h1 { font-size: 24px; } .controls { padding: 12px; } .timeline { gap: 7px; flex-wrap: wrap; }
+      #time { order: 3; flex-basis: 100%; }
+      #chart { min-width: 680px; } .plot-card { overflow-x: auto; }
+    }
+  </style>
+  <script>__PLOTLY_JS__</script>
+</head>
+<body>
+<main>
+  <header>
+    <div>
+      <div class="eyebrow">ACAS X / MODEL 1</div>
+      <h1>Aircraft encounter playback</h1>
+      <p class="muted">Choose a Lean-generated encounter and watch the aircraft approach, respond, and pass.</p>
+    </div>
+    <label>Encounter configuration<br><select id="scenario" aria-label="Scenario"></select></label>
+  </header>
+  <div class="result-bar" aria-label="Lean verification result">
+    <span id="outcome"></span><span id="outcome-detail" class="muted"></span>
+    <button id="witness" hidden>Go to collision witness</button>
+  </div>
+  <section class="card scene-card" aria-label="Aircraft encounter animation">
+    <div class="scene-header"><h2>Encounter · side view</h2>
+      <label class="muted"><input type="checkbox" id="show-path" checked> Show flight paths</label></div>
+    <svg id="sky" viewBox="0 0 1100 400" role="img" aria-labelledby="sky-title">
+      <title id="sky-title">Two aircraft facing each other in the selected encounter</title>
+      <defs>
+        <g id="aircraft-icon">
+          <path d="M -46 4 L -36 3 L -41 -15 L -32 -15 L -18 1 L 24 1
+            Q 35 1 44 8 Q 40 14 21 14 L 3 14 L -15 25 L -26 25 L -17 13 L -39 12 Z"
+            stroke="white" stroke-width="1.4" stroke-linejoin="round"/>
+          <path d="M 21 3 L 29 4 L 34 8 L 22 8 Z" fill="#e4f3ff"/>
+          <path d="M -8 5 L -2 5 M 2 5 L 8 5 M 12 5 L 17 5" stroke="#e4f3ff" stroke-width="2.5"/>
+        </g>
+      </defs>
+      <g id="sky-grid"></g>
+      <line id="level-line" x1="70" x2="1030" stroke="#aac0d5" stroke-dasharray="5 5"/>
+      <g id="flight-paths" fill="none" stroke-width="2" stroke-dasharray="5 5" opacity="0.5">
+        <polyline id="intruder-trail" stroke="#bb7a18"/>
+        <polyline id="own-trail" stroke="#2563eb"/>
+      </g>
+      <g id="own-puck" class="puck" fill="#2563eb24" stroke="#2563eb" stroke-width="1.5">
+        <rect class="puck-body"/><ellipse class="puck-top"/><ellipse class="puck-bottom"/>
+      </g>
+      <g id="intruder-puck" class="puck" fill="#bb7a1824" stroke="#bb7a18" stroke-width="1.5">
+        <rect class="puck-body"/><ellipse class="puck-top"/><ellipse class="puck-bottom"/>
+      </g>
+      <g id="ownship"><g id="ownship-attitude"><use id="ownship-icon" class="aircraft-shape" href="#aircraft-icon" fill="#2563eb"/></g>
+        <text y="24" text-anchor="middle" fill="#1d4fa8" font-size="12" font-weight="700">OWNSHIP</text></g>
+      <g id="intruder"><use id="intruder-icon" class="aircraft-shape" href="#aircraft-icon" fill="#bb7a18" transform="scale(-1 1)"/>
+        <text y="-24" text-anchor="middle" fill="#8b5810" font-size="12" font-weight="700">INTRUDER</text></g>
+      <text x="550" y="386" text-anchor="middle" fill="#607087" font-size="12">Horizontal position · illustrative model units</text>
+      <text x="19" y="190" text-anchor="middle" transform="rotate(-90 19 190)" fill="#607087" font-size="12">Altitude relative to intruder</text>
+    </svg>
+    <p class="muted scene-note">Blue and amber pucks: each aircraft carries half the horizontal and vertical separation dimensions.
+      Their side-view extents overlap at the NMAC threshold; oval caps suggest cylinder depth.
+      The intruder holds altitude.
+      Horizontal closing speed is split equally for display; axes and aircraft symbols are not to scale.</p>
+    <div id="configuration" class="config-summary"></div>
+  </section>
+  <section class="card controls" aria-label="Playback controls">
+    <div class="timeline">
+      <button class="primary" id="play">Play</button>
+      <button id="reset" aria-label="Return to start">Reset</button>
+      <input id="time" type="range" min="0" max="1" step="any" value="0" aria-label="Time slider">
+      <label>t <input id="time-number" type="number" min="0" step="any" value="0" aria-label="Selected time"></label>
+      <label>Speed <select id="speed" aria-label="Playback speed" style="min-width:75px">
+        <option value="0.5">0.5×</option><option value="1" selected>1×</option>
+        <option value="2">2×</option><option value="4">4×</option>
+      </select></label>
+    </div>
+    <div id="stats">
+      <span><b>Horizontal r</b><output id="r"></output></span>
+      <span><b>Altitude h</b><output id="h"></output></span>
+      <span><b>Velocity v</b><output id="v"></output></span>
+      <span><b>Acceleration a</b><output id="a"></output></span>
+      <span><b>Advisory / target</b><output id="advisory"></output></span>
+      <span><b>Segment</b><output id="segment"></output></span>
+      <span><b>Separation</b><output id="separation"></output></span>
+    </div>
+    <div id="parameters" class="muted"></div>
+  </section>
+  <section class="card" aria-label="Dynamic LoSafe region" style="padding:16px 22px">
+    <div class="scene-header" style="padding:0"><h2 id="region-title">LoSafe region · current velocity and advisory</h2>
+      <span id="region-status" class="muted"></span></div>
+    <canvas id="lo-safe" width="1000" height="385" style="width:100%;height:auto"
+      aria-label="Intruder relative position: ownship at the origin, blue intruder in green LoSafe region"></canvas>
+    <p class="muted">Green: Lean-exported Lexpl inequalities hold at the current velocity and advisory.
+      This is LoSafe only under BoundsQ; outside those bounds it is an explicit-formula plot.
+      Ownship is fixed at (0, 0); the blue intruder moves at relative position (r, h).
+      Green positions are safe for this advisory under the model assumptions. Beige is outside that region.
+      Red box: NMAC around ownship. Gray line: intruder's full relative trajectory.
+      The region is drawn on a finite mesh using floats. This visualization export has no correspondence proof.</p>
+  </section>
+  <details id="diagnostics" class="card plot-card">
+    <summary style="padding:16px 22px">Flight diagrams</summary>
+    <div id="chart"></div>
+    <p class="muted chart-note">Red box: NMAC region, including its boundary. Blue dot: intruder relative to ownship.
+      Red dots: current values in the time plots.
+      Green diamonds: advisory replacements. Path axes use independent scales.</p>
+  </details>
+  <details class="card"><summary>Lean result details</summary>
+    <p id="proof-description"></p><ul id="proof-list"></ul>
+    <p class="muted">Result metadata comes from the Lean exporter. This browser does not verify proofs or file authenticity.</p>
+  </details>
+  <details class="card">
+    <summary>Segment choices · exact rational export</summary>
+    <div class="table-wrap"><table>
+      <thead><tr><th>#</th><th>Start</th><th>Duration</th><th>r₀</th><th>h₀</th><th>v₀</th>
+        <th>a</th><th>Direction</th><th>Target</th><th>Replaced</th></tr></thead>
+      <tbody id="segments"></tbody>
+    </table></div>
+  </details>
+  <footer class="muted">
+    The slider evaluates Lean-exported coefficient lists using a generic polynomial evaluator; drawn curves use a finite rendering mesh.
+    At a shared boundary, the next segment's choice is displayed; at the final endpoint, the last choice is shown.
+    Lean exports exact rationals; display calculations use floating-point numbers.
+    <code>progQ_refines_original</code> establishes execution soundness under BoundsQ.
+    Exports outside BoundsQ describe Q-only executions. JSON and this viewer are
+    visualization tools, not proof certificates. A safe label requires BoundsQ and the initial LexplQ check;
+    collision labels distinguish failure of initial safety from an unexpected collision with initial safety. Other executions are left unclassified.
+    Units are illustrative model units.
+  </footer>
+</main>
+<script>
+"use strict";
+const traces = __TRACE_DATA__;
+const $ = id => document.getElementById(id);
+const chart = $("chart");
+const initialIndex = 0;
+let active = traces[initialIndex], time = 0, playing = false, lastTick = null, activeRow = null;
+let frameId = null;
+let drawing = false, pending = null;
+const fmt = n => Number(n.toPrecision(7)).toString();
+
+// Horner evaluation: ascending coefficients, arbitrary finite degree.
+function polynomial(coefficients, t) {
+  return coefficients.reduceRight((value, c) => value * t + c, 0);
+}
+
+// Only the exported data grammar is interpreted. No generated JavaScript or eval.
+function numericExpression(node, state) {
+  const [op, a, b] = node;
+  if (op === "const") return () => a;
+  if (op === "var") return () => state[a];
+  const left = numericExpression(a, state), right = numericExpression(b, state);
+  switch (op) {
+    case "add": return () => left() + right();
+    case "sub": return () => left() - right();
+    case "mul": return () => left() * right();
+    case "div": return () => { const d=right(); return d === 0 ? 0 : left()/d; };
+    case "min": return () => Math.min(left(), right());
+    case "max": return () => Math.max(left(), right());
+    default: throw new Error(`Unknown arithmetic operator: ${op}`);
+  }
+}
+function predicateExpression(node, state) {
+  const [op, a, b] = node;
+  if (op === "true") return () => true;
+  if (op === "lt" || op === "le") {
+    const left = numericExpression(a, state), right = numericExpression(b, state);
+    return op === "lt" ? () => left() < right() : () => left() <= right();
+  }
+  const left = predicateExpression(a, state), right = predicateExpression(b, state);
+  switch (op) {
+    case "and": return () => left() && right();
+    case "or": return () => left() || right();
+    case "implies": return () => !left() || right();
+    default: throw new Error(`Unknown predicate operator: ${op}`);
+  }
+}
+
+// The last segment whose start is <= t: right-continuous controls at boundaries.
+function stateAt(trace, t) {
+  if (!trace.segments.length) return {...trace.initial, a: 0,
+    advisory: trace.initial_advisory, region: trace.initial_lo_safe, index: -1};
+  let lo = 0, hi = trace.segments.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (trace.segments[mid].start_time <= t) lo = mid + 1; else hi = mid;
+  }
+  const index = Math.max(0, lo - 1), s = trace.segments[index];
+  const tau = Math.max(0, Math.min(s.duration, t - s.start_time));
+  const state = Object.fromEntries(Object.entries(s.polynomials).map(
+    ([key, coefficients]) => [key, polynomial(coefficients, tau)]));
+  return {...state, a:s.acceleration, advisory:s.advisory, region:s.lo_safe, index};
+}
+
+const regionLayer = document.createElement("canvas");
+let regionCache = null, regionTest = null, regionEnvironment = {r:0, h:0, v:0};
+function drawRegion(s) {
+  const canvas = $("lo-safe"), ctx = canvas.getContext("2d");
+  const {r:[rl, rr], h:[hl, hr]} = active.region_bounds;
+  const left = 65, top = 25, width = 900, height = 300;
+  const point = (r, h) => [left + (r-rl)/(rr-rl)*width, top + (hr-h)/(hr-hl)*height];
+  const cache = [active, s.region, s.v];
+  if (!regionCache || cache.some((x,i) => x !== regionCache[i])) {
+    if (!regionCache || active !== regionCache[0] || s.region !== regionCache[1]) {
+      regionEnvironment = {r:0, h:0, v:s.v};
+      regionTest = predicateExpression(s.region, regionEnvironment);
+    }
+    regionEnvironment.v = s.v;
+    regionLayer.width = 180; regionLayer.height = 90;
+    const layer = regionLayer.getContext("2d"), pixels = layer.createImageData(180,90);
+    for (let y=0; y<90; y++) for (let x=0; x<180; x++) {
+      regionEnvironment.r = rl + (x+0.5)/180*(rr-rl);
+      regionEnvironment.h = hr - (y+0.5)/90*(hr-hl);
+      const safe = regionTest(), i = (y*180+x)*4;
+      pixels.data.set(safe ? [184,226,207,255] : [244,239,229,255], i);
+    }
+    layer.putImageData(pixels,0,0); regionCache = cache;
+  }
+  ctx.clearRect(0,0,canvas.width,canvas.height);
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(regionLayer,left,top,width,height);
+  ctx.font = "12px system-ui"; ctx.fillStyle = "#52647b";
+  ctx.strokeStyle = "#ffffff88"; ctx.lineWidth = 1;
+  for (let i=0;i<=5;i++) {
+    const r = rl+(rr-rl)*i/5, h = hl+(hr-hl)*i/5;
+    const [x,y] = point(r,h);
+    ctx.beginPath(); ctx.moveTo(x,top); ctx.lineTo(x,top+height); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(left,y); ctx.lineTo(left+width,y); ctx.stroke();
+    ctx.textAlign = "center"; ctx.fillText(fmt(r),x,top+height+22);
+    ctx.textAlign = "right"; ctx.fillText(fmt(h),left-8,y+4);
+  }
+  const p = active.parameters, [bx,by] = point(-p.rp,p.hp), [ex,ey] = point(p.rp,-p.hp);
+  ctx.fillStyle = "#ef444433"; ctx.fillRect(bx,by,ex-bx,ey-by);
+  ctx.strokeStyle = "#c92121"; ctx.strokeRect(bx,by,ex-bx,ey-by);
+  ctx.save(); ctx.beginPath(); ctx.rect(left,top,width,height); ctx.clip();
+  ctx.beginPath();
+  active.region_path.forEach(([r,h],i) => {const [x,y]=point(r,h); if(i)ctx.lineTo(x,y);else ctx.moveTo(x,y);});
+  ctx.strokeStyle = "#33415588"; ctx.lineWidth = 1.5; ctx.stroke();
+  const [ox,oy] = point(0,0);
+  ctx.beginPath(); ctx.moveTo(ox-8,oy); ctx.lineTo(ox+8,oy);
+  ctx.moveTo(ox,oy-8); ctx.lineTo(ox,oy+8);
+  ctx.strokeStyle = "#334155"; ctx.lineWidth = 3; ctx.stroke();
+  ctx.fillStyle = "#334155"; ctx.textAlign = "left";
+  ctx.fillText("Ownship (0, 0)",ox+11,oy+19);
+  const [x,y] = point(s.r,s.h);
+  ctx.beginPath(); ctx.arc(x,y,6,0,2*Math.PI);
+  ctx.fillStyle = "#2563eb"; ctx.fill(); ctx.strokeStyle = "white"; ctx.lineWidth=2;ctx.stroke();
+  const labelLeft = x > left+width-140;
+  ctx.fillStyle = "#1d4fa8"; ctx.textAlign = labelLeft ? "right" : "left";
+  ctx.fillText("Intruder (r, h)",x+(labelLeft ? -11 : 11),y-11);
+  ctx.restore();
+  ctx.fillStyle="#334155";ctx.textAlign="center";
+  ctx.fillText("r · relative horizontal position",left+width/2,top+height+45);
+  ctx.save();ctx.translate(16,top+height/2);ctx.rotate(-Math.PI/2);ctx.fillText("h · relative altitude",0,0);ctx.restore();
+  $("region-title").textContent = active.verification.bounds_satisfied === false
+    ? "Lexpl region · bounds not satisfied" : "LoSafe region · current velocity and advisory";
+  $("region-status").textContent = `v = ${fmt(s.v)} · ${s.advisory.direction} / ${fmt(s.advisory.target)}`
+    + (active.verification.bounds_satisfied === false ? " · Bounds fail: Lexpl only" : "");
+}
+
+function scenePoint(x, y) {
+  const [xl, xr] = active.scene.x_range, [yb, yt] = active.scene.y_range;
+  return [70 + (x - xl) / (xr - xl) * 960, 340 - (y - yb) / (yt - yb) * 290];
+}
+function setupScene() {
+  const ns = "http://www.w3.org/2000/svg", grid = $("sky-grid");
+  grid.replaceChildren();
+  const [xl, xr] = active.scene.x_range, [yb, yt] = active.scene.y_range;
+  for (let i = 0; i <= 5; i++) {
+    const x = xl + (xr - xl) * i / 5, y = yb + (yt - yb) * i / 5;
+    const [px, py] = scenePoint(x, y);
+    for (const attrs of [{x1:px, x2:px, y1:50, y2:340}, {x1:70, x2:1030, y1:py, y2:py}]) {
+      const line = document.createElementNS(ns, "line");
+      for (const [k, v] of Object.entries(attrs)) line.setAttribute(k, v);
+      grid.appendChild(line);
+    }
+    for (const [tx, ty, value] of [[px, 362, x], [48, py + 4, y]]) {
+      const label = document.createElementNS(ns, "text");
+      label.setAttribute("x", tx); label.setAttribute("y", ty); label.setAttribute("text-anchor", "middle");
+      label.textContent = fmt(value); grid.appendChild(label);
+    }
+  }
+  for (const [id, path] of [["own-trail", active.scene.own_path], ["intruder-trail", active.scene.intruder_path]]) {
+    $(id).setAttribute("points", path.map(([x,y]) => scenePoint(x,y).join(",")).join(" "));
+  }
+  const level = scenePoint(0, 0)[1];
+  $("level-line").setAttribute("y1", level); $("level-line").setAttribute("y2", level);
+  $("configuration").replaceChildren();
+  for (const [label, value] of [["Initial r", active.initial.r], ["Initial h", active.initial.h],
+      ["Initial v", active.initial.v], ["Closing speed", active.parameters.rv],
+      ["Initial advisory", `${active.initial_advisory.direction} / ${fmt(active.initial_advisory.target)}`]]) {
+    const item = document.createElement("span"); item.textContent = `${label}: ${value}`;
+    $("configuration").appendChild(item);
+  }
+}
+function drawAircraft(s, t, margin) {
+  const ownX = -s.r / 2;
+  const intruderX = -ownX;
+  const [ox, oy] = scenePoint(ownX, -s.h), [ix, iy] = scenePoint(intruderX, 0);
+  $("ownship").setAttribute("transform", `translate(${ox} ${oy})`);
+  $("intruder").setAttribute("transform", `translate(${ix} ${iy})`);
+  $("ownship").dataset.x = ownX; $("ownship").dataset.altitude = -s.h;
+  $("intruder").dataset.x = intruderX; $("intruder").dataset.altitude = 0;
+  const pitch = Math.max(-20, Math.min(20, -Math.atan2(s.v, Math.max(Math.abs(active.parameters.rv) / 2, 0.1)) * 180 / Math.PI * (active.parameters.rv < 0 ? -1 : 1)));
+  $("ownship-attitude").setAttribute("transform", `rotate(${pitch})`);
+  for (const [id, x, y] of [["own-puck", ownX, -s.h], ["intruder-puck", intruderX, 0]]) {
+    const [left, top] = scenePoint(x - active.parameters.rp / 2, y + active.parameters.hp / 2);
+    const [right, bottom] = scenePoint(x + active.parameters.rp / 2, y - active.parameters.hp / 2);
+    const puck = $(id), width = right - left, height = bottom - top;
+    const cap = Math.min(height / 5, width / 8);
+    const scale = Math.min(0.8, width / 110, height / 55);
+    const icon = $(id === "own-puck" ? "ownship-icon" : "intruder-icon");
+    const facing = (id === "own-puck" ? 1 : -1) * (active.parameters.rv < 0 ? -1 : 1);
+    icon.setAttribute("transform", `scale(${facing * scale} ${scale})`);
+    const body = puck.querySelector(".puck-body");
+    for (const [key, value] of Object.entries({x:left, y:top+cap, width, height:Math.max(0,height-2*cap)}))
+      body.setAttribute(key, value);
+    for (const [cls, cy] of [[".puck-top", top + cap], [".puck-bottom", bottom - cap]]) {
+      const ellipse = puck.querySelector(cls);
+      for (const [key, value] of Object.entries({cx:(left+right)/2, cy, rx:width/2, ry:cap}))
+        ellipse.setAttribute(key, value);
+    }
+  }
+  $("sky").dataset.collision = String(margin <= 0);
+  $("sky-title").textContent = `At time ${fmt(t)}: ownship and intruder ${margin > 0 ? "are separated" : "are in the NMAC region"}`;
+}
+function showVerification() {
+  const v = active.verification;
+  $("outcome").dataset.outcome = v.outcome;
+  $("outcome").setAttribute("role", v.outcome === "safety_violation" ? "alert" : "status");
+  const missing = [v.bounds_satisfied === false ? "BoundsQ" : null,
+    v.initial_lexpl === false ? "initial LexplQ" : null].filter(Boolean).join(" and ");
+  const descriptions = {
+    safe: ["Safety assumptions satisfied", "BoundsQ and initial LexplQ passed; the final endpoint is outside NMAC."],
+    counterexample: ["Collision with missing assumptions", `${missing} failed; the exact Q endpoint is in NMAC at t = ${fmt(v.witness_time ?? 0)}.`],
+    safety_violation: ["Unexpected safety violation", `BoundsQ and initial LexplQ passed, but the exact endpoint is in NMAC at t = ${fmt(v.witness_time ?? 0)}. This contradicts the expected safety guarantee and needs investigation.`],
+    execution: ["Execution only", "Safety is unclassified; at least one initial safety assumption failed."]
+  };
+  const [label, description] = descriptions[v.outcome];
+  $("outcome").textContent = label; $("outcome-detail").textContent = description;
+  $("proof-description").textContent = description;
+  $("witness").hidden = v.witness_time === null;
+  $("proof-list").replaceChildren();
+  for (const theorem of [v.execution_theorem].filter(Boolean)) {
+    const item = document.createElement("li"), code = document.createElement("code");
+    code.textContent = theorem; item.appendChild(code); $("proof-list").appendChild(item);
+  }
+  if (v.bounds_satisfied === false)
+    $("proof-description").textContent += " Q-only execution: the Q-to-R-to-HP refinement theorem does not apply. No R execution is claimed.";
+  else if (!v.execution_theorem)
+    $("proof-description").textContent += " This export has no theorem metadata.";
+  if (v.initial_lexpl !== null)
+    $("proof-description").textContent += ` Checks: BoundsQ = ${v.bounds_satisfied}; initial LexplQ = ${v.initial_lexpl}.`;
+}
+
+// Coalesce updates while Plotly is painting; the slider can still move at arbitrary times.
+async function paint() {
+  if (drawing || pending === null) return;
+  drawing = true;
+  try {
+    while (pending !== null) {
+      const {trace, t, state, margin} = pending;
+      pending = null;
+      await Plotly.restyle(chart, {
+        x: [[state.r], [t], [t], [t], [t]],
+        y: [[state.h], [state.h], [state.v], [state.a], [margin]]
+      }, trace.markers);
+    }
+  } finally { drawing = false; }
+}
+
+function setTime(t) {
+  if (!Number.isFinite(t)) return;
+  time = Math.max(0, Math.min(active.duration, t));
+  $("time").value = time;
+  $("time-number").value = Number(time.toPrecision(12));
+  const s = stateAt(active, time), p = active.parameters;
+  const margin = Math.max(Math.abs(s.r) - p.rp, Math.abs(s.h) - p.hp);
+  for (const key of ["r", "h", "v", "a"]) $(key).textContent = fmt(s[key]);
+  $("advisory").textContent = `${s.advisory.direction} / ${fmt(s.advisory.target)}`;
+  $("segment").textContent = s.index < 0 ? "empty execution" : `${s.index + 1} / ${active.segments.length}`;
+  $("separation").textContent = `${margin > 0 ? "Separated" : "NMAC"} · ${fmt(margin)}`;
+  $("separation").dataset.safe = String(margin > 0);
+  if (activeRow) activeRow.classList.remove("active");
+  activeRow = $("segments").children[s.index] || null;
+  if (activeRow) activeRow.classList.add("active");
+  drawAircraft(s, time, margin);
+  drawRegion(s);
+  pending = {trace: active, t: time, state: s, margin};
+  void paint();
+}
+
+function pause() {
+  playing = false; lastTick = null;
+  if (frameId !== null) cancelAnimationFrame(frameId);
+  frameId = null; $("play").textContent = "Play";
+}
+function tick(now) {
+  if (!playing) return;
+  if (lastTick !== null) setTime(time + (now - lastTick) / 1000 * Number($("speed").value));
+  lastTick = now;
+  if (time >= active.duration) pause(); else frameId = requestAnimationFrame(tick);
+}
+
+async function selectTrace(index) {
+  pause();
+  $("scenario").disabled = true;
+  active = traces[index];
+  setupScene();
+  showVerification();
+  $("time").max = active.duration;
+  $("time-number").max = active.duration;
+  $("time").disabled = active.duration === 0;
+  $("play").disabled = active.duration === 0;
+  $("parameters").textContent = Object.entries(active.parameters).map(([k, v]) => `${k} = ${fmt(v)}`).join("  ·  ")
+    + `  ·  duration = ${fmt(active.duration)}`;
+  $("segments").replaceChildren();
+  for (const [i, s] of active.segments.entries()) {
+    const row = document.createElement("tr"), e = s.exact;
+    for (const value of [i + 1, e.start, e.duration, e.r, e.h, e.v, e.a,
+                         s.advisory.direction, e.target, s.replaced ? "yes" : "no"]) {
+      const cell = document.createElement("td"); cell.textContent = value; row.appendChild(cell);
+    }
+    $("segments").appendChild(row);
+  }
+  await Plotly.react(chart, active.figure.data, active.figure.layout,
+                     {responsive: true, displaylogo: false, scrollZoom: false});
+  setTime(0);
+  $("scenario").disabled = false;
+}
+
+for (const [i, trace] of traces.entries()) {
+  const option = document.createElement("option"); option.value = i;
+  option.textContent = trace.name.replaceAll("_", " "); $("scenario").appendChild(option);
+}
+$("scenario").addEventListener("change", e => void selectTrace(Number(e.target.value)));
+$("time").addEventListener("input", e => { pause(); setTime(Number(e.target.value)); });
+$("time-number").addEventListener("input", e => { pause(); setTime(Number(e.target.value)); });
+$("reset").addEventListener("click", () => { pause(); setTime(0); });
+$("play").addEventListener("click", () => {
+  if (playing) { pause(); return; }
+  if (time >= active.duration) setTime(0);
+  playing = true; lastTick = null; $("play").textContent = "Pause"; frameId = requestAnimationFrame(tick);
+});
+$("show-path").addEventListener("change", e => { $("flight-paths").style.display = e.target.checked ? "" : "none"; });
+$("witness").addEventListener("click", () => { pause(); setTime(active.verification.witness_time); });
+$("diagnostics").addEventListener("toggle", () => { if ($("diagnostics").open) Plotly.Plots.resize(chart); });
+$("scenario").value = initialIndex;
+void selectTrace(initialIndex);
+</script>
+</body>
+</html>

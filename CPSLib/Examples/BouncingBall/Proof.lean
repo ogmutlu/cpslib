@@ -19,6 +19,8 @@ open Std.WP
 set_option experimental.vcgen true
 set_option experimental.intrinsic true
 
+namespace BouncingBall
+
 @[simp] def up (g r : ℝ) : ℝ × ℝ → ℝ × ℝ
   | (_x, v) => (v, -g - r * v ^ 2)
 
@@ -138,3 +140,5 @@ theorem aerodynamic_quantum_safe :
   intro g H c r x v hpre res hrun
   rw [prog_eq_prog'] at hrun
   exact (prog'.spec g c r x v H).le_wp hpre res hrun
+
+end BouncingBall

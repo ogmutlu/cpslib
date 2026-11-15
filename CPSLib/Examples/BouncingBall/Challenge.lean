@@ -1,6 +1,8 @@
 import CPSLib.Core.ODE
 open CPSLib
 
+namespace BouncingBall
+
 @[simp] def up (g r : ℝ) : ℝ × ℝ → ℝ × ℝ
   | (_x, v) => (v, -g - r * v ^ 2)
 
@@ -26,3 +28,5 @@ def prog (g c r x v : ℝ) := do
 theorem aerodynamic_quantum_safe :
     ∀ g H c r x v, (x ≤ H ∧ v = 0 ∧ 0 ≤ x) ∧ (0 < g ∧ c ≤ 1 ∧ 0 ≤ c ∧ 0 ≤ r) →
         ∀ x_res ∈ SetM.run (prog g c r x v), 0 ≤ x_res ∧ x_res ≤ H := sorry
+
+end BouncingBall

@@ -1,0 +1,131 @@
+import CPSLib.Examples.ACASX.Model
+import Mathlib.Analysis.Calculus.Deriv.Pow
+import Mathlib.Analysis.Calculus.Deriv.Prod
+
+/-!
+# Model 1: executions that make progress
+
+These are existential execution results for the original immediate-response program.
+They do not impose fairness: the program also permits zero iterations and duration zero.
+The polynomial path is certified over the entire real interval, independently of sampling.
+-/
+
+open CPSLib
+
+namespace ACASX.Extra.Immediate
+
+/-- Constant-acceleration solution of `motionODE`, in the model's coordinate order. -/
+noncomputable def flight (initial : Encounter) (rv a t : ℝ) : ℝ × ℝ × ℝ :=
+  (initial.r - rv * t, initial.h - displacement a initial.v t, initial.v + a * t)
+
+noncomputable def arrival (initial : Encounter) (rv a t : ℝ) : Encounter :=
+  ⟨(flight initial rv a t).1, (flight initial rv a t).2.1,
+    (flight initial rv a t).2.2⟩
+
+theorem flight_derivative (initial : Encounter) (rv a t : ℝ) :
+    HasDerivAt (flight initial rv a) (motionODE rv a (flight initial rv a t)) t := by
+  change HasDerivAt (fun s => (initial.r - rv * s,
+    initial.h - (a / 2 * s ^ 2 + initial.v * s), initial.v + a * s))
+    (-rv, -(initial.v + a * t), a) t
+  convert! (((hasDerivAt_const t initial.r).sub ((hasDerivAt_id t).const_mul rv)).prodMk
+    (((hasDerivAt_const t initial.h).sub
+      ((((hasDerivAt_id t).pow 2).const_mul (a / 2)).add
+        ((hasDerivAt_id t).const_mul initial.v))).prodMk
+      ((hasDerivAt_const t initial.v).add ((hasDerivAt_id t).const_mul a)))) using 1
+  ext <;> simp
+  ring
+
+/-- Any interval on which compliance holds gives a genuine semantic evolution. -/
+theorem flight_evolution (initial : Encounter) (advisory : Advisory) (rv alo a T : ℝ)
+    (compliance : ∀ t ∈ Set.Icc 0 T,
+      advisory.IsSatisfiedLo (initial.v + a * t) a alo) :
+    IsEvolution (flight initial rv a) (Evolvable.denotation (motionODE rv a))
+      (domainLo alo a advisory) (initial.r, initial.h, initial.v) T := by
+  exact ⟨by simp [flight, displacement], compliance,
+    fun t _ => (flight_derivative initial rv a t).hasDerivWithinAt⟩
+
+private theorem bind_mem {α β : Type} (p : SetM α) (f : α → SetM β)
+    (x : α) (y : β) (hx : x ∈ SetM.run p) (hy : y ∈ SetM.run (f x)) :
+    y ∈ SetM.run (p >>= f) :=
+  Set.mem_iUnion.mpr ⟨x, Set.mem_iUnion.mpr ⟨hx, hy⟩⟩
+
+/-- The zero-iteration result exists for every input, including unsafe inputs. -/
+theorem zero_iterations (rp hp rv alo : ℝ) (initial : Encounter) (advisory : Advisory) :
+    (⟨initial, advisory⟩ : Result) ∈
+      SetM.run (immediateResponseProg rp hp rv alo initial advisory) := by
+  unfold immediateResponseProg
+  apply bind_mem _ _ 0 _ (Set.mem_univ _)
+  simp only [Std.Legacy.Range.forIn_eq_forIn_range', Std.Legacy.Range.size]
+  norm_num [List.range', List.forIn_nil]
+  exact Set.mem_singleton _
+
+/-- Keep the advisory and perform one compliant flight segment of the chosen duration. -/
+theorem one_iteration (rp hp rv alo a T : ℝ) (initial : Encounter) (advisory : Advisory)
+    (hT : 0 ≤ T)
+    (compliance : ∀ t ∈ Set.Icc 0 T,
+      advisory.IsSatisfiedLo (initial.v + a * t) a alo) :
+    (⟨arrival initial rv a T, advisory⟩ : Result) ∈
+      SetM.run (immediateResponseProg rp hp rv alo initial advisory) := by
+  unfold immediateResponseProg
+  apply bind_mem _ _ 1 _ (Set.mem_univ _)
+  simp only [Std.Legacy.Range.forIn_eq_forIn_range', Std.Legacy.Range.size]
+  norm_num [List.range', List.forIn_cons, List.forIn_nil]
+  apply bind_mem _ _ false _ (Set.mem_univ _)
+  simp only [Bool.false_eq_true, ↓reduceIte]
+  simp only [bind_assoc, map_eq_pure_bind]
+  apply bind_mem _ _ a _ (Set.mem_univ _)
+  apply bind_mem _ _ (flight initial rv a T) _
+    (SemanticODE.mem_evolveSemantic _ _ _ T _ hT
+      (flight_evolution initial advisory rv alo a T compliance))
+  simp only [pure_bind]
+  exact Set.mem_singleton _
+
+/-- Acceleration in the advisory direction always satisfies the lower response condition. -/
+theorem directed_acceleration_complies (advisory : Advisory) (v alo : ℝ) :
+    advisory.IsSatisfiedLo v (advisory.direction.sign * alo) alo := by
+  cases advisory with
+  | mk direction targetv => cases direction <;> simp [Advisory.IsSatisfiedLo, Direction.sign]
+
+/-- Every positive duration admits a compliant one-segment execution. -/
+theorem positive_duration_run (rp hp rv alo T : ℝ) (initial : Encounter)
+    (advisory : Advisory) (hT : 0 < T) :
+    IsEvolution (flight initial rv (advisory.direction.sign * alo))
+      (Evolvable.denotation (motionODE rv (advisory.direction.sign * alo)))
+      (domainLo alo (advisory.direction.sign * alo) advisory)
+      (initial.r, initial.h, initial.v) T ∧
+    (⟨arrival initial rv (advisory.direction.sign * alo) T, advisory⟩ : Result) ∈
+      SetM.run (immediateResponseProg rp hp rv alo initial advisory) := by
+  exact ⟨flight_evolution _ _ _ _ _ _ (fun _ _ => directed_acceleration_complies _ _ _),
+    one_iteration _ _ _ _ _ _ _ _ hT.le
+      (fun _ _ => directed_acceleration_complies _ _ _)⟩
+
+/-- With positive horizontal speed, a positive-duration witness changes the state. -/
+theorem positive_duration_changes_range (initial : Encounter) (rv a T : ℝ)
+    (hrv : 0 < rv) (hT : 0 < T) : (arrival initial rv a T).r < initial.r := by
+  dsimp [arrival, flight]
+  nlinarith [mul_pos hrv hT]
+
+/-- If the target has not been met, directed acceleration reaches it in finite time. -/
+theorem reaches_target (rp hp rv alo : ℝ) (initial : Encounter) (advisory : Advisory)
+    (ha : 0 < alo)
+    (below_target : advisory.direction.sign * initial.v <
+      advisory.direction.sign * advisory.targetv) :
+    ∃ T : ℝ, 0 < T ∧
+      (⟨arrival initial rv (advisory.direction.sign * alo) T, advisory⟩ : Result) ∈
+        SetM.run (immediateResponseProg rp hp rv alo initial advisory) ∧
+      (arrival initial rv (advisory.direction.sign * alo) T).v = advisory.targetv := by
+  have gap : 0 < advisory.direction.sign * (advisory.targetv - initial.v) := by
+    nlinarith
+  have shortfall : advisory.shortfallOf initial.v =
+      advisory.direction.sign * (advisory.targetv - initial.v) := max_eq_right gap.le
+  have hT : 0 < advisory.shortfallOf initial.v / alo := by
+    rw [shortfall]
+    exact div_pos gap ha
+  refine ⟨advisory.shortfallOf initial.v / alo, hT,
+    (positive_duration_run _ _ _ _ _ _ _ hT).2, ?_⟩
+  dsimp [arrival, flight]
+  rw [shortfall]
+  rcases advisory with ⟨direction, targetv⟩
+  cases direction <;> simp only [Direction.sign] <;> field_simp <;> ring
+
+end ACASX.Extra.Immediate

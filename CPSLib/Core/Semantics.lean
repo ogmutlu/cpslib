@@ -24,9 +24,25 @@ differential cut, and differential invariant rules.
 namespace CPSLib
 open Std.WP
 
-/-- Notation for nondeterministic choice -/
-instance {σ α : Type u} : Union (σ → SetM α) where
-  union p q st := p st <|> q st
+class HP (F : Type u) (σ : outParam (Type v)) (α : outParam (Type w))
+    extends Union F where
+  uncurry : F → (σ → SetM α)
+  uncurry_union (f g : F) (st : σ) : uncurry (f ∪ g) st = (uncurry f st <|> uncurry g st)
+
+instance : HP (σ → SetM α) σ α where
+  union f g st := f st <|> g st
+  uncurry f := f
+  uncurry_union _ _ _ := rfl
+
+instance [HP F σ α] : HP (σ' → F) (σ' × σ) α where
+  union f g x := f x ∪ g x
+  uncurry f := fun (x, rest) => HP.uncurry (f x) rest
+  uncurry_union f g := fun (x, rest) => HP.uncurry_union (f x) (g x) rest
+
+def seq [HP F σ τ] [HP G τ α] (f : F) (g : G) : σ → SetM α :=
+  HP.uncurry f >=> HP.uncurry g
+
+notation:25 f ";;" g => seq f g
 
 /-- `abort` statement inside a program makes it return the empty set -/
 def abort : SetM α := fun _ => False
@@ -41,51 +57,65 @@ def chooseFrom (S : Set α) : SetM α := S
 On most cases, this is not needed and `if` statements can be used instead -/
 def ensure (P : Prop) : SetM Unit := fun _ => P
 
-abbrev loop (prog : σ → SetM σ) (x : σ) : SetM σ := do
+abbrev loop [HP F σ σ] (f : F) (x : σ) : SetM σ := do
   let mut x := x
   let n ← choose ℕ
   for _ in [:n] do
-    x ← prog x
+    x ← HP.uncurry f x
   return x
 
 /--
 `Box prog post` is true for a state `st` iff after every successful run
 of `prog`, `post` holds for the result of `prog`.
 -/
-abbrev Box (prog : σ → SetM α) (post : α → Prop) : σ → Prop :=
-  fun st => wp (prog st) post estack⟨⟩
+abbrev Box [HP F σ α] (prog : F) (post : α → Prop) : σ → Prop :=
+  fun st => wp (HP.uncurry prog st) post estack⟨⟩
 
 notation:25 "[["p"]] " post => Box p post
 
-theorem Box.iff_run (prog : σ → SetM α) (post : α → Prop) (st : σ) :
-  (Box prog post) st ↔ (∀ st', st' ∈ SetM.run (prog st) → post st') := by rfl
+theorem Box.iff_run [HP F σ α] (prog : F) (post : α → Prop) (st : σ) :
+    (Box prog post) st ↔
+      (∀ st', st' ∈ SetM.run (HP.uncurry prog st) → post st') := by
+  rfl
+
+abbrev Diamond [HP F σ α] (prog : F) (post : α → Prop) : σ → Prop :=
+  fun st => ∃ res ∈ SetM.run (HP.uncurry prog st), post res
+
+notation:25 "<<"p">> " post => Diamond p post
 
 /--
 `Ensures prog pre post` is true iff after every successful run of `prog`
 starting from a state where `pre` holds, `post` holds for the result of `prog`.
 -/
-abbrev Ensures
-    (prog : σ → SetM α) (pre : σ → Prop) (post : α → Prop) : Prop :=
+abbrev Ensures [HP F σ α]
+    (prog : F) (pre : σ → Prop) (post : α → Prop) : Prop :=
   ∀ st, pre st → (Box prog post) st
 
 notation:25 pre " [["p"]] " post => Ensures p pre post
 
 namespace Ensures
 
-theorem iff_run (p : σ → SetM α) (pre : σ → Prop) (post : α → Prop) :
-  Ensures p pre post ↔
-    ∀ st, pre st → ∀ st', st' ∈ SetM.run (p st) → post st' := by rfl
+theorem iff_run [HP F σ α]
+    (prog : F) (pre : σ → Prop) (post : α → Prop) :
+    Ensures prog pre post ↔
+      (∀ st, pre st →
+       ∀ st', st' ∈ SetM.run (HP.uncurry prog st) →
+       post st') := by
+  rfl
 
-theorem iff_triple (p : σ → SetM α) (pre : σ → Prop) (post : α → Prop) :
-    Ensures p pre post ↔ ∀ st, ⦃pre st⦄ p st ⦃post⦄ := by
+theorem iff_triple [HP F σ α]
+    (prog : F) (pre : σ → Prop) (post : α → Prop) :
+    Ensures prog pre post ↔
+      ∀ st, ⦃pre st⦄ HP.uncurry prog st ⦃post⦄ := by
   simp only [Ensures, Box, Triple.iff]
   rfl
 
 theorem nondet_choice
-    {p q : σ → SetM α} {pre : σ → Prop} {post : α → Prop}
-    (hleft : Ensures p pre post) (hright : Ensures q pre post) :
-    Ensures (p ∪ q) pre post := by
+    [HP F σ α] {f g : F} {pre : σ → Prop} {post : α → Prop}
+    (hleft : Ensures f pre post) (hright : Ensures g pre post) :
+    Ensures (f ∪ g) pre post := by
   intro st hpre
+  rw [Box, HP.uncurry_union]
   exact SetM.wp_orElse _ _ (hleft st hpre) (hright st hpre)
 
 end Ensures

@@ -29,6 +29,8 @@ open Std.WP
 set_option experimental.vcgen true
 set_option experimental.intrinsic true
 
+namespace QdLCars
+
 abbrev Car := Nat
 abbrev State := (Car → ℝ) × (Car → ℝ) × (Car → ℝ)
 
@@ -147,3 +149,5 @@ theorem collision_freedom :
   intro active x v a hinv res hrun
   rw [prog_eq_prog'] at hrun
   exact (prog'.spec active x v a).le_wp hinv res hrun
+
+end QdLCars

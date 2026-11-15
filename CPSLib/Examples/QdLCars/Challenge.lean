@@ -1,6 +1,8 @@
 import CPSLib.Core.QODE
 open CPSLib
 
+namespace QdLCars
+
 abbrev Car := Nat
 abbrev State := (Car → ℝ) × (Car → ℝ) × (Car → ℝ)
 
@@ -34,3 +36,5 @@ theorem collision_freedom :
         i ≠ j → Ordered x v a i j ∨ Ordered x v a j i) →
           ∀ res ∈ SetM.run (prog active x v a),
           ∀ i ∈ res.active, ∀ j ∈ res.active, i ≠ j → res.x i ≠ res.x j := sorry
+
+end QdLCars

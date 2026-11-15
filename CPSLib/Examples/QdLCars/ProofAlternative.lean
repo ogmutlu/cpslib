@@ -5,6 +5,8 @@ open Std.WP
 set_option experimental.vcgen true
 set_option experimental.intrinsic true
 
+namespace QdLCars.Alternative
+
 abbrev Car := Nat
 abbrev CarState := ℝ × ℝ × ℝ
 
@@ -110,3 +112,72 @@ theorem dccs_collision_free :
         ∀ i ∈ res.active, ∀ j ∈ res.active, i ≠ j → res.x i ≠ res.x j := by
   intro active f hinv res hrun
   exact (prog.spec active f).le_wp hinv res hrun
+
+
+namespace AnotherAlternative
+
+-- structure Car where
+--   id : ℕ
+--   x : ℝ
+--   v : ℝ
+--   a : ℝ
+
+-- def x (c : Car) := c.x
+-- def v (c : Car) := c.v
+-- def a (c : Car) := c.a
+
+-- abbrev xva := (Car → ℝ) × (Car → ℝ) × (Car → ℝ)
+
+-- def motion (cars : Finset Car) : Set Car × (xva → xva) :=
+--   (cars, fun (_x, v, a) => (v, a, 0))
+
+-- @[reducible] def Ordered (i j : Car) : Prop :=
+--   i.x < j.x ∧ i.v ≤ j.v ∧ i.a ≤ j.a
+
+-- def prog (cars : Finset Car) := do
+--   let mut cars := cars
+--   let n ← choose ℕ
+--   for _ in [:n] do
+--     let newCar ← choose Car
+--     unless ∃ c ∈ cars, c.id = newCar.id do abort
+--     unless (∀ c ∈ cars, Ordered newCar c ∨ Ordered c newCar) do abort
+--     cars := insert newCar cars
+--     let (x, v, a) ← evolve (motion cars.toFinset) (fun _ => True) (x, v, a)
+--     for car in cars do
+
+--   return cars
+
+
+structure Car where
+  x : ℝ
+  v : ℝ
+  a : ℝ
+
+abbrev CarId := ℕ
+
+def x (cars : CarId → Car) (i : CarId) := (cars i).x
+def v (cars : CarId → Car) (i : CarId) := (cars i).v
+def a (cars : CarId → Car) (i : CarId) := (cars i).a
+
+abbrev xva := (CarId → ℝ) × (CarId → ℝ) × (CarId → ℝ)
+
+def motion (cars : Finset CarId) : Set CarId × (xva → xva) :=
+  (cars, fun (_x, v, a) => (v, a, 0))
+
+@[reducible] def Ordered (i j : Car) : Prop :=
+  i.x < j.x ∧ i.v ≤ j.v ∧ i.a ≤ j.a
+
+def prog (idS : Finset CarId) (cars : CarId → Car) := do
+  let mut (idS, cars) := (idS, cars)
+  let n ← choose ℕ
+  for _ in [:n] do
+    let i ← chooseFrom {i | i ∉ idS}
+    idS := insert i idS
+    let (x, v, a) ← evolve (motion idS) (fun _ => True) (x cars, v cars, a cars)
+    cars := fun i => { x := x i, v := v i, a := a i}
+  return cars
+
+
+end AnotherAlternative
+
+end QdLCars.Alternative

@@ -1,0 +1,19 @@
+[project]
+name = "cpslib-simulation"
+version = "0.1.0"
+description = "Interactive viewers for Lean hybrid-program executions"
+requires-python = ">=3.11"
+dependencies = ["plotly>=6,<7"]
+
+[dependency-groups]
+dev = ["pyright>=1.1.414", "ruff>=0.16"]
+
+[tool.pyright]
+include = ["*.py"]
+typeCheckingMode = "strict"
+pythonVersion = "3.11"
+venvPath = "."
+venv = ".venv"
+
+[tool.uv]
+package = false
