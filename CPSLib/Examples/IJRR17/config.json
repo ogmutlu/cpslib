@@ -11,10 +11,13 @@
         "IJRR17.dwpsap_safe",
         "IJRR17.dwpsvu_safe",
         "IJRR17.dwpsns_safe",
-        "IJRR17.dwnobs_safe",
         "IJRR17.dwwp_live",
         "IJRR17.dwcx_live"
     ],
-    "permitted_axioms": ["propext", "Quot.sound", "Classical.choice"],
+    "permitted_axioms": [
+        "propext",
+        "Quot.sound",
+        "Classical.choice"
+    ],
     "enable_nanoda": false
 }

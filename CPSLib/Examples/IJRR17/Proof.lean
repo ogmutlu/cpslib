@@ -4,10 +4,10 @@ import CPSLib.Tactic.OdeDeriv
 /-!
 # IJRR17: safety and liveness following `robix.kyx`
 
-Independent proofs of journal Theorems 1--9, 11, and 12, and archive Corollaries
-1.1--1.3 and 2. Theorem 10 is audited
-separately in `Theorem10.lean`: its exact statement has a checked counterexample,
-and a version with explicit initial obstacle-velocity bounds is proved there.
+Independent proofs of journal Theorems 1--9, 11, and 12. The archive corollaries
+are proved in `Extra/Proof.lean`, together with the corrected Theorem 10 under
+explicit initial obstacle-velocity bounds. The counterexample to the printed
+Theorem 10 is in `Extra/Counterexample.lean`.
 The original journal statements are retained, and no admitted
 challenge theorem is imported.
 
@@ -26,6 +26,46 @@ set_option experimental.intrinsic true
 
 namespace IJRR17
 
+@[reducible]
+def UnitDirection (d : Vec2) : Prop := d 0 ^ 2 + d 1 ^ 2 = 1
+
+/-- Bounds shared by archive Theorems 1--9. `Ω` only bounds steering choices. -/
+@[reducible]
+def Bounds (A b V ε : ℝ) : Prop := 0 ≤ A ∧ 0 < b ∧ 0 ≤ V ∧ 0 < ε
+
+/-- Initial state of archive Theorems 1, 2, and 5--9 (no extra radius assumption). -/
+@[reducible]
+def Initial (p d o : Vec2) (s : ℝ) : Prop :=
+  s = 0 ∧ 0 < distanceSq p o ∧ UnitDirection d
+
+/-- The shared collision-exclusion target, journal (26), archive Theorems 2, 5--9. -/
+@[reducible]
+def PassiveSafe (p o : Vec2) (s : ℝ) : Prop := 0 < s → 0 < distanceSq p o
+
+/-- Archive Theorem 3's initial state, including stoppedness and bounded coarse
+obstacle velocity. These are stronger than the printed formula (36). -/
+@[reducible]
+def FriendlyInitial (bo τ V : ℝ) (p d o v : Vec2) (s : ℝ) : Prop :=
+  s = 0 ∧ friendlyMargin bo τ V < infNorm (p - o) ∧
+    v 0 ^ 2 + v 1 ^ 2 ≤ V ^ 2 ∧ UnitDirection d
+
+/-- Exact polynomial/vector form of the archived safety-and-diamond target.
+The robot is fixed in the separate obstacle-stopping program. The diamond is
+conditional on clearance and velocity/direction consistency, not robot stoppedness. -/
+@[reducible]
+def PassiveFriendlySafe (bo τ V ε : ℝ) (p o v : Vec2) (s : ℝ) : Prop :=
+  (0 < s → friendlyMargin bo τ V ^ 2 < distanceSq p o) ∧
+  (∀ (so : ℝ) (do_ : Vec2),
+    (0 ≤ so ∧ so ^ 2 = v 0 ^ 2 + v 1 ^ 2 ∧ so • do_ = v ∧
+      friendlyMargin bo τ V ^ 2 < distanceSq p o) →
+      ∃ res ∈ SetM.run (obstacle bo V ε do_ o so), 0 < distanceSq p res.1 ∧ res.2 = 0)
+
+/-- Archive Theorem 11's parameter conditions, stronger than printed (69). -/
+@[reducible]
+def WaypointBounds (A b ε Δg Vg : ℝ) : Prop :=
+  0 < A ∧ 0 < b ∧ 0 < ε ∧ 2 * A * ε ≤ Vg ∧ Vg * ε + stopDist b Vg < Δg
+
+
 @[spec] theorem choice_spec {α : Type} (p q : SetM α) (Q : α → Prop) :
     ⦃wp p Q estack⟨⟩ ∧ wp q Q estack⟨⟩⦄ p <|> q ⦃Q⦄ :=
   ⟨fun h => SetM.wp_orElse p q h.1 h.2⟩
@@ -38,7 +78,7 @@ def StaticInv (b : ℝ) (p d o : Vec2) (s : ℝ) : Prop :=
 def StaticReady (A b ε : ℝ) (p d o : Vec2) (s a : ℝ) : Prop :=
   (a = -b ∧ StaticInv b p d o s) ∨
   (s = 0 ∧ a = 0 ∧ StaticInv b p d o s) ∨
-  (a = A ∧ 0 ≤ s ∧ UnitDirection d ∧ Safe A b 0 ε p o s)
+  (a = A ∧ 0 ≤ s ∧ UnitDirection d ∧ EnoughClearanceSS A b 0 ε p o s)
 
 theorem static_initial (b : ℝ) (p d o : Vec2) (s : ℝ) :
     Initial p d o s → StaticInv b p d o s := by
@@ -68,7 +108,7 @@ theorem static_separated (b : ℝ) (hb : 0 < b) (p d o : Vec2) (s : ℝ) :
   simp [infNorm, hx, hy] at hnorm
 
 noncomputable def staticControl (A b Ω ε : ℝ) (p _d o : Vec2) (s sMeasured ω r : ℝ) :=
-  ctrl_r b Ω (pure A) (fun p o s _ => Safe A b 0 ε p o s) p o s sMeasured ω r
+  ctrl_robot b Ω (pure A) (fun p o s _EnoughClearanceSafeSS A b 0 ε p o s) p o s sMeasured ω r
 
 noncomputable def staticDyn (_A _b ε a r : ℝ) (v p d o : Vec2) (s ω : ℝ) :=
   dyn ε a r v p d o s ω
@@ -77,7 +117,7 @@ noncomputable def staticDyn (_A _b ε a r : ℝ) (v p d o : Vec2) (s ω : ℝ) :
     ⦃sMeasured = s ∧ StaticInv b p d o s⦄
       staticControl A b Ω ε p d o s sMeasured ω r
     ⦃fun (a, _ω, _r, o) => StaticReady A b ε p d o s a⦄ := by
-  unfold staticControl ctrl_r
+  unfold staticControl ctrl_robot
   vcgen
   constructor
   · vcgen
@@ -100,25 +140,25 @@ noncomputable def signedResponse (A b ε σ : ℝ) (i : Fin 2) :
     (A / b + 1) * (A / 2 * (ε - t) ^ 2 + (ε - t) * s)
 
 theorem directionEnergy_hasPrime (a r : ℝ) (D) :
-    HasPrime (Evolvable.denotation (motion a r 0, time)) D directionEnergy (fun _ => 0) := by
-  ode_deriv [directionEnergy, motion, time, perp]
+    HasPrime (Evolvable.denotation (motionODE a r timeODEime)) D directionEnergy (fun _ => 0) := by
+  ode_deriv [directionEnergy, motionODtimeODEime, perp]
 
 theorem signedBrake_hasPrime (a b r σ : ℝ) (i : Fin 2) (D) :
-    HasPrime (Evolvable.denotation (motion a r 0, time)) D (signedBrake b σ i)
+    HasPrime (Evolvable.denotation (motionODE a r timeODEime)) D (signedBrake b σ i)
       (fun ((_p, d, _o, s, _ω), _t) => s * (σ * d i - a / b)) := by
-  ode_deriv [signedBrake, stopDist, motion, time]
+  ode_deriv [signedBrake, stopDist, motionODtimeODEime]
 
 theorem signedResponse_hasPrime (A b ε r σ : ℝ) (i : Fin 2) (D) :
-    HasPrime (Evolvable.denotation (motion A r 0, time)) D (signedResponse A b ε σ i)
+    HasPrime (Evolvable.denotation (motionODE A r timeODEime)) D (signedResponse A b ε σ i)
       (fun ((_p, d, _o, s, _ω), _t) => s * (σ * d i + 1)) := by
-  ode_deriv [signedResponse, signedBrake, stopDist, motion, time]
+  ode_deriv [signedResponse, signedBrake, stopDist, motionODtimeODEime]
 
 theorem unit_preserved (a r ε : ℝ) :
     (fun ((_p, d, _o, _s, _ω), _t) => UnitDirection d)
-    [[evolve (motion a r 0, time) (domain ε)]]
+    [[evolve (motionODE a r timeODEime) (domain ε)]]
     (fun ((_p, d, _o, _s, _ω), _t) => UnitDirection d) := by
   simpa only [directionEnergy, sub_eq_zero, UnitDirection] using
-    (dIeq (ode := (motion a r 0, time)) (domain := domain ε)
+    (dIeq (ode := (motionODE a r timeODEime)) (domain := domain ε)
       (pre := fun ((_p, d, _o, _s, _ω), _t) => UnitDirection d)
       directionEnergy (fun _ => 0) (directionEnergy_hasPrime a r _)
       (fun _ h => sub_eq_zero.mpr h) (fun _ _ => rfl))
@@ -132,7 +172,7 @@ theorem response_signed (b ε a r σ : ℝ) (i : Fin 2) (hb : 0 < b)
     (ha : a = -b ∨ 0 ≤ a) (hσ : σ = 1 ∨ σ = -1) :
     (fun ((p, d, o, s, _ω), t) =>
       t = 0 ∧ UnitDirection d ∧ stoppingMargin a b 0 ε s < σ * (p i - o i))
-    [[evolve (motion a r 0, time) (domain ε)]]
+    [[evolve (motionODE a r timeODEime) (domain ε)]]
     (fun ((p, d, o, s, _ω), _t) =>
       0 ≤ s ∧ UnitDirection d ∧ stopDist b s < σ * (p i - o i)) := by
   apply dC (cut := fun ((_p, d, _o, _s, _ω), _t) => UnitDirection d)
@@ -143,7 +183,7 @@ theorem response_signed (b ε a r σ : ℝ) (i : Fin 2) (hb : 0 < b)
       dsimp [signedResponse, signedBrake, stoppingMargin, stopDist] at hmargin ⊢
       simp only [zero_mul, zero_div, add_zero, sub_zero] at hmargin ⊢
       linarith
-    have hend := dIgt (ode := (motion a r 0, time))
+    have hend := dIgt (ode := (motionODE a r timeODEime))
       (domain := fun st => domain ε st ∧ UnitDirection st.1.2.1)
       (pre := fun st => 0 < signedResponse a b ε σ i st)
       (signedResponse a b ε σ i) (fun ((_p, d, _o, s, _ω), _t) => s * (σ * d i + 1))
@@ -152,7 +192,7 @@ theorem response_signed (b ε a r σ : ℝ) (i : Fin 2) (hb : 0 < b)
       (fun st h => mul_nonneg h.1.2 (signed_direction_nonneg σ i st.1.2.1 hσ h.2))
       ((p₀, d₀, o₀, s₀, ω₀), 0) hstart ((p, d, o, s, ω), t) hrun
     have hdom : domain ε ((p, d, o, s, ω), t) ∧ UnitDirection d :=
-      dW (ode := (motion a r 0, time))
+      dW (ode := (motionODE a r timeODEime))
         (domain := fun st => domain ε st ∧ UnitDirection st.1.2.1)
         (pre := fun _ => True) (fun _ h => h)
         ((p₀, d₀, o₀, s₀, ω₀), 0) trivial ((p, d, o, s, ω), t) hrun
@@ -177,8 +217,8 @@ theorem signed_le_infNorm (q : Vec2) (i : Fin 2) (σ : ℝ) (hσ : σ = 1 ∨ σ
 
 theorem response_clearance (b ε a r : ℝ) (hb : 0 < b) (ha : a = -b ∨ 0 ≤ a)
     (p d o : Vec2) (s ω : ℝ) (hd : UnitDirection d)
-    (hsafe : Safe a b 0 ε p o s) :
-    ∀ res ∈ SetM.run (evolve (motion a r 0, time) (domain ε) ((p, d, o, s, ω), 0)),
+    (hsafe : EnoughClearanceSS a b 0 ε p o s) :
+    ∀ res ∈ SetM.run (evolve (motionODE a r timeODEime) (domain ε) ((p, d, o, s, ω), 0)),
       let ((pr, dr, or_, sr, _ω), _t) := res
       StaticInv b pr dr or_ sr := by
   obtain ⟨i, σ, hσ, hmargin⟩ := signed_witness (stoppingMargin a b 0 ε s) (p - o) hsafe
@@ -199,15 +239,15 @@ theorem response_clearance (b ε a r : ℝ) (hb : 0 < b) (ha : a = -b ∨ 0 ≤ 
   rcases hready with ⟨rfl, hs, hd, hclear⟩ | ⟨rfl, rfl, hs, hd, hclear⟩ |
     ⟨rfl, hs, hd, hsafe⟩
   · exact response_clearance b ε (-b) r hb (.inl rfl) p d o s ω hd
-      (by simpa [Safe, stoppingMargin, hb.ne'] using hclear)
+      (by simpa [EnoughClearanceSS, stoppingMargin, hb.ne'] using hclear)
   · exact response_clearance b ε 0 r hb (.inr le_rfl) p d o 0 ω hd
-      (by simpa [Safe, stoppingMargin, stopDist] using hclear)
+      (by simpa [EnoughClearanceSS, stoppingMargin, stopDist] using hclear)
   · exact response_clearance b ε a r hb (.inr hA) p d o s ω hd hsafe
 
 noncomputable def dwss' (A b Ω ε : ℝ) (hA : 0 ≤ A) (hb : 0 < b)
     (p d o : Vec2) (s ω r : ℝ) : SetM Result
     requires StaticInv b p d o s
-    ensures res => StaticInv b res.p res.d res.o res.s
+    ensures res => StaticInv b res.positidirectobstacspeedeonn res.d res.o res.s
     := do
   let mut (p, d, o, s, ω, r, v) := (p, d, o, s, ω, r, (0 : Vec2))
   let n ← choose ℕ
@@ -221,7 +261,7 @@ noncomputable def dwss' (A b Ω ε : ℝ) (hA : 0 ≤ A) (hb : 0 < b)
     o := o_new
     let aActual ← pure a
     (p, d, o, s, ω) ← staticDyn A b ε aActual r v p d o s ω
-  return { p, d, o, s, ω, r, v }
+  return { posdirobsspeedaclectiontion, d, o, s, ω, r, v }
 
 theorem dwss_eq (A b Ω ε : ℝ) (hA : 0 ≤ A) (hb : 0 < b)
     (p d o : Vec2) (s ω r : ℝ) :
@@ -233,87 +273,12 @@ theorem dwss_safe :
     ∀ A b Ω ε p d o s ω r,
       Bounds A b 0 ε → Initial p d o s →
         ∀ res ∈ SetM.run (dwss A b Ω ε p d o s ω r),
-          0 < distanceSq res.p res.o := by
+          0 < distanceSq res.positiobstaclen res.o := by
   intro A b Ω ε p d o s ω r hbounds hinit res hrun
   rw [dwss_eq A b Ω ε hbounds.1 hbounds.2.1] at hrun
   exact static_separated b hbounds.2.1 _ _ _ _
     ((dwss'.spec A b Ω ε hbounds.1 hbounds.2.1 p d o s ω r).le_wp
       (static_initial b p d o s hinit) res hrun)
-
-/-! ## Archive Corollaries 1.2 and 1.3: static safety with imperfect trajectories -/
-
-theorem approximate_direction_component (Δd σ : ℝ) (i : Fin 2) (d : Vec2)
-    (hΔ : 0 ≤ Δd) (hσ : σ = 1 ∨ σ = -1) (hd : ApproxDirection Δd d) :
-    0 ≤ σ * d i + (1 + Δd) := by
-  fin_cases i <;> rcases hσ with rfl | rfl <;>
-    dsimp [ApproxDirection] at hd ⊢ <;>
-    nlinarith [sq_nonneg (d 0), sq_nonneg (d 1), sq_nonneg (1 + Δd + d 0),
-      sq_nonneg (1 + Δd - d 0), sq_nonneg (1 + Δd + d 1),
-      sq_nonneg (1 + Δd - d 1)]
-
-theorem approximate_direction_preserved (Δd a r ε : ℝ) :
-    (fun st => ApproxDirection Δd st.1.2.1)
-    [[evolve (motion a r 0, time) (domain ε)]]
-    (fun st => ApproxDirection Δd st.1.2.1) := by
-  intro initial hpre final hrun
-  have hp : HasPrime (Evolvable.denotation (motion a r 0, time)) (domain ε)
-      (fun st => directionEnergy st - directionEnergy initial) (fun _ => 0) := by
-    ode_deriv [directionEnergy, motion, time, perp]
-  have heq := dIeq (ode := (motion a r 0, time)) (domain := domain ε)
-    (pre := fun st => directionEnergy st - directionEnergy initial = 0)
-    (fun st => directionEnergy st - directionEnergy initial) (fun _ => 0) hp
-    (fun _ h => h) (fun _ _ => rfl) initial (sub_self _) final hrun
-  dsimp [directionEnergy, ApproxDirection] at hpre heq ⊢
-  constructor <;> linarith
-
-noncomputable def imperfectResponse (A b ε Δd σ : ℝ) (i : Fin 2) :
-    (Vec2 × Vec2 × Vec2 × ℝ × ℝ) × ℝ → ℝ :=
-  fun ((p, _d, o, s, _ω), t) => σ * (p i - o i) - (1 + Δd) * stopDist b s -
-    (1 + Δd) * (A / b + 1) * (A / 2 * (ε - t) ^ 2 + (ε - t) * s)
-
-theorem imperfectResponse_hasPrime (A b ε Δd r σ : ℝ) (i : Fin 2) (D) :
-    HasPrime (Evolvable.denotation (motion A r 0, time)) D
-      (imperfectResponse A b ε Δd σ i)
-      (fun ((_p, d, _o, s, _ω), _t) => s * (σ * d i + (1 + Δd))) := by
-  ode_deriv [imperfectResponse, stopDist, motion, time]
-
-theorem imperfect_response_signed (b ε Δd a r σ : ℝ) (i : Fin 2) (hb : 0 < b)
-    (hΔ : 0 ≤ Δd) (ha : a = -b ∨ 0 ≤ a) (hσ : σ = 1 ∨ σ = -1) :
-    (fun ((p, d, o, s, _ω), t) => t = 0 ∧ ApproxDirection Δd d ∧
-      (1 + Δd) * stoppingMargin a b 0 ε s < σ * (p i - o i))
-    [[evolve (motion a r 0, time) (domain ε)]]
-    (fun ((p, d, o, s, _ω), _t) =>
-      0 ≤ s ∧ ApproxDirection Δd d ∧ (1 + Δd) * stopDist b s < σ * (p i - o i)) := by
-  apply dC (cut := fun st => ApproxDirection Δd st.1.2.1)
-  · exact fun st h => approximate_direction_preserved Δd a r ε st h.2.1
-  · rintro ⟨⟨p₀, d₀, o₀, s₀, ω₀⟩, t₀⟩ ⟨rfl, hd, hmargin⟩
-      ⟨⟨p, d, o, s, ω⟩, t⟩ hrun
-    have hstart : 0 < imperfectResponse a b ε Δd σ i ((p₀, d₀, o₀, s₀, ω₀), 0) := by
-      dsimp [imperfectResponse, stoppingMargin] at hmargin ⊢
-      simp only [zero_mul, zero_div, add_zero, sub_zero] at hmargin ⊢
-      nlinarith
-    have hend := dIgt (ode := (motion a r 0, time))
-      (domain := fun st => domain ε st ∧ ApproxDirection Δd st.1.2.1)
-      (pre := fun st => 0 < imperfectResponse a b ε Δd σ i st)
-      (imperfectResponse a b ε Δd σ i)
-      (fun ((_p, d, _o, s, _ω), _t) => s * (σ * d i + (1 + Δd)))
-      (imperfectResponse_hasPrime a b ε Δd r σ i _)
-      (fun _ h => h)
-      (fun st h => mul_nonneg h.1.2
-        (approximate_direction_component Δd σ i st.1.2.1 hΔ hσ h.2))
-      ((p₀, d₀, o₀, s₀, ω₀), 0) hstart ((p, d, o, s, ω), t) hrun
-    have hdom := dW (ode := (motion a r 0, time))
-      (domain := fun st => domain ε st ∧ ApproxDirection Δd st.1.2.1)
-      (pre := fun _ => True) (fun _ h => h)
-      ((p₀, d₀, o₀, s₀, ω₀), 0) trivial ((p, d, o, s, ω), t) hrun
-    have hreserve :
-        0 ≤ (a / b + 1) * (a / 2 * (ε - t) ^ 2 + (ε - t) * s) :=
-      ha.elim (fun heq => by simp [heq, hb.ne'])
-        (fun ha => mul_nonneg (add_nonneg (div_nonneg ha hb.le) (by norm_num))
-          (add_nonneg (mul_nonneg (by positivity) (sq_nonneg _))
-            (mul_nonneg (sub_nonneg.mpr hdom.1.1) hdom.1.2)))
-    have hscaled := mul_nonneg (show 0 ≤ 1 + Δd by linarith) hreserve
-    exact ⟨hdom.1.2, hdom.2, by dsimp [imperfectResponse] at hend; nlinarith⟩
 
 theorem infNorm_pos_iff_distanceSq (p o : Vec2) :
     0 < infNorm (p - o) ↔ 0 < distanceSq p o := by
@@ -335,150 +300,6 @@ theorem infNorm_pos_iff_distanceSq (p o : Vec2) :
     have hy := abs_nonpos_iff.mp hz.2
     simp [distanceSq, hx, hy] at hsep
 
-@[reducible] def ImperfectInv (b Δd : ℝ) (p d o : Vec2) (s : ℝ) : Prop :=
-  0 ≤ s ∧ ApproxDirection Δd d ∧ (1 + Δd) * stopDist b s < infNorm (p - o)
-
-@[reducible] def ImperfectReady (A b ε Δd : ℝ) (p d o : Vec2) (s a : ℝ) : Prop :=
-  (a = -b ∧ ImperfectInv b Δd p d o s) ∨
-  (s = 0 ∧ a = 0 ∧ ImperfectInv b Δd p d o s) ∨
-  (a = A ∧ 0 ≤ s ∧ ApproxDirection Δd d ∧ ImperfectSafe A b ε Δd p o s)
-
-theorem imperfect_initial (b Δd : ℝ) (p d o : Vec2) (s : ℝ) :
-    ImperfectInitial Δd p d o s → ImperfectInv b Δd p d o s := by
-  rintro ⟨rfl, hsep, hd⟩
-  exact ⟨le_rfl, hd, by simpa [stopDist] using
-    (infNorm_pos_iff_distanceSq p o).mpr hsep⟩
-
-theorem imperfect_separated (b Δd : ℝ) (hb : 0 < b) (hΔ : 0 ≤ Δd)
-    (p d o : Vec2) (s : ℝ) (h : ImperfectInv b Δd p d o s) :
-    0 < distanceSq p o := by
-  exact (infNorm_pos_iff_distanceSq p o).mp
-    ((mul_nonneg (by linarith) (div_nonneg (sq_nonneg s) (by positivity))).trans_lt h.2.2)
-
-noncomputable def imperfectControl (A b Ω ε Δd : ℝ) (p _d o : Vec2)
-    (s sm ω r : ℝ) :=
-  ctrl_r b Ω (pure A) (fun p o s _ => ImperfectSafe A b ε Δd p o s) p o s sm ω r
-
-@[spec] theorem imperfectControl_spec (A b Ω ε Δd : ℝ) (p d o : Vec2) (s sm ω r : ℝ) :
-    ⦃sm = s ∧ ImperfectInv b Δd p d o s⦄ imperfectControl A b Ω ε Δd p d o s sm ω r
-    ⦃fun (a, _ω, _r, o) => ImperfectReady A b ε Δd p d o s a⦄ := by
-  unfold imperfectControl ctrl_r
-  vcgen
-  constructor
-  · vcgen
-    simp_all
-  · vcgen
-    constructor
-    all_goals vcgen
-    all_goals simp_all
-
-theorem imperfect_clearance (b ε Δd a r : ℝ) (hb : 0 < b) (hΔ : 0 ≤ Δd)
-    (ha : a = -b ∨ 0 ≤ a) (p d o : Vec2) (s ω : ℝ)
-    (hd : ApproxDirection Δd d) (hsafe : ImperfectSafe a b ε Δd p o s) :
-    ∀ res ∈ SetM.run (evolve (motion a r 0, time) (domain ε) ((p, d, o, s, ω), 0)),
-      let ((pr, dr, or_, sr, _ω), _t) := res
-      ImperfectInv b Δd pr dr or_ sr := by
-  obtain ⟨i, σ, hσ, hmargin⟩ :=
-    signed_witness ((1 + Δd) * stoppingMargin a b 0 ε s) (p - o) hsafe
-  rintro ⟨⟨pr, dr, or_, sr, ωr⟩, t⟩ hrun
-  have h := imperfect_response_signed b ε Δd a r σ i hb hΔ ha hσ
-    ((p, d, o, s, ω), 0) ⟨rfl, hd, by simpa using hmargin⟩
-    ((pr, dr, or_, sr, ωr), t) hrun
-  exact ⟨h.1, h.2.1, h.2.2.trans_le
-    (by simpa using signed_le_infNorm (pr - or_) i σ hσ)⟩
-
-noncomputable def imperfectDyn (_A _b ε _Δd a r : ℝ) (v p d o : Vec2) (s ω : ℝ) :=
-  dyn ε a r v p d o s ω
-
-@[spec] theorem imperfectDyn_spec (A b ε Δd a r : ℝ) (hA : 0 ≤ A) (hb : 0 < b)
-    (hΔ : 0 ≤ Δd) (v p d o : Vec2) (s ω : ℝ) :
-    ⦃v = 0 ∧ ImperfectReady A b ε Δd p d o s a⦄
-    imperfectDyn A b ε Δd a r v p d o s ω
-    ⦃fun (p, d, o, s, _ω) => ImperfectInv b Δd p d o s⦄ := by
-  unfold imperfectDyn dyn
-  vcgen (errorOnMissingSpec := false)
-  rename_i hpre
-  simp only [SetM.wp_pure, binderNameHint]
-  rcases hpre with ⟨rfl, hready⟩
-  rcases hready with ⟨rfl, hs, hd, hclear⟩ | ⟨rfl, rfl, hs, hd, hclear⟩ |
-    ⟨rfl, hs, hd, hsafe⟩
-  · exact imperfect_clearance b ε Δd (-b) r hb hΔ (.inl rfl) p d o s ω hd
-      (by simpa [ImperfectSafe, stoppingMargin, hb.ne'] using hclear)
-  · exact imperfect_clearance b ε Δd 0 r hb hΔ (.inr le_rfl) p d o 0 ω hd
-      (by simpa [ImperfectSafe, stoppingMargin, stopDist] using hclear)
-  · exact imperfect_clearance b ε Δd a r hb hΔ (.inr hA) p d o s ω hd hsafe
-
-noncomputable def dwss_imperfect' (A b Ω ε Δd : ℝ) (hA : 0 ≤ A) (hb : 0 < b)
-    (hΔ : 0 ≤ Δd) (p d o : Vec2) (s ω r : ℝ) :
-    SetM Result
-    requires ImperfectInv b Δd p d o s
-    ensures res => ImperfectInv b Δd res.p res.d res.o res.s
-    := do
-  let mut (p, d, o, s, ω, r, v) := (p, d, o, s, ω, r, (0 : Vec2))
-  let n ← choose ℕ
-  for _ in [:n]
-      invariant _pref _suff => ImperfectInv b Δd p d o s do
-    let (pMeasured, sMeasured) ← pure (p, s)
-    v ← pure 0
-    let (a, ω_new, r_new, o_new) ← imperfectControl A b Ω ε Δd pMeasured d o s sMeasured ω r
-    ω := ω_new
-    r := r_new
-    o := o_new
-    let aActual ← pure a
-    (p, d, o, s, ω) ← imperfectDyn A b ε Δd aActual r v p d o s ω
-  return { p, d, o, s, ω, r, v }
-
-theorem dwss_imperfect_eq (A b Ω ε Δd : ℝ) (hA : 0 ≤ A) (hb : 0 < b)
-    (hΔ : 0 ≤ Δd) (p d o : Vec2) (s ω r : ℝ) :
-    dwss_imperfect A b Ω ε Δd p d o s ω r =
-      dwss_imperfect' A b Ω ε Δd hA hb hΔ p d o s ω r := by rfl
-
-/-- Archive "Corollary 1.2: Static safety with margin for imperfect trajectories". -/
-theorem dwss_imperfect_safe :
-    ∀ A b Ω ε Δd p d o s ω r,
-      Bounds A b 0 ε → (0 ≤ Δd ∧ Δd ≤ 1) → ImperfectInitial Δd p d o s →
-        ∀ res ∈ SetM.run (dwss_imperfect A b Ω ε Δd p d o s ω r),
-          0 < distanceSq res.p res.o := by
-  intro A b Ω ε Δd p d o s ω r hb hΔ hi res hrun
-  exact imperfect_separated b Δd hb.2.1 hΔ.1 _ _ _ _
-    ((dwss_imperfect'.spec A b Ω ε Δd hb.1 hb.2.1 hΔ.1 p d o s ω r).le_wp
-      (imperfect_initial b Δd p d o s hi) res hrun)
-
-theorem imperfectSafeNoDiv_iff (A b ε Δd : ℝ) (p o : Vec2) (s : ℝ) (hb : 0 < b) :
-    ImperfectSafeNoDiv A b ε Δd p o s ↔ ImperfectSafe A b ε Δd p o s := by
-  have heq : (1 + Δd) * s ^ 2 + (1 + Δd) * (A + b) * (A * ε ^ 2 + 2 * ε * s) =
-      2 * b * ((1 + Δd) * stoppingMargin A b 0 ε s) := by
-    dsimp [stoppingMargin, stopDist]
-    field_simp
-    ring
-  unfold ImperfectSafeNoDiv ImperfectSafe
-  rw [heq, mul_lt_mul_iff_right₀ (show 0 < 2 * b by positivity)]
-
-theorem dwss_imperfect_no_div_eq (A b Ω ε Δd : ℝ) (p d o : Vec2) (s ω r : ℝ)
-    (hb : 0 < b) :
-    dwss_imperfect_no_div A b Ω ε Δd p d o s ω r =
-      dwss_imperfect A b Ω ε Δd p d o s ω r := by
-  have hsafe : (fun p o s (_ : ℝ) => ImperfectSafeNoDiv A b ε Δd p o s) =
-      (fun p o s (_ : ℝ) => ImperfectSafe A b ε Δd p o s) := by
-    funext p o s _
-    exact propext (imperfectSafeNoDiv_iff A b ε Δd p o s hb)
-  unfold dwss_imperfect_no_div dwss_imperfect
-  rw [hsafe]
-
-/-- Archive "Corollary 1.3: Static safety with margin for imperfect trajectories
-(no division)", including its fixed initial angular velocity and radius. -/
-theorem dwss_imperfect_no_div_safe :
-    ∀ A b Ω ε Δd p d o s ω r,
-      Bounds A b 0 ε → (0 ≤ Δd ∧ Δd ≤ 1) →
-      (ImperfectInitial Δd p d o s ∧ ω = 0 ∧ r = 1) →
-        ∀ res ∈ SetM.run (dwss_imperfect_no_div A b Ω ε Δd p d o s ω r),
-          0 < distanceSq res.p res.o := by
-  intro A b Ω ε Δd p d o s ω r hb hΔ hi res hrun
-  rw [dwss_imperfect_no_div_eq A b Ω ε Δd p d o s ω r hb.2.1] at hrun
-  exact dwss_imperfect_safe A b Ω ε Δd p d o s ω r hb hΔ hi.1 res hrun
-
-/-! ## Passive safety: the archive's conditional stopping-distance invariant -/
-
 @[reducible]
 def PassiveInv (b V : ℝ) (p d o : Vec2) (s : ℝ) : Prop :=
   0 ≤ s ∧ UnitDirection d ∧
@@ -491,23 +312,23 @@ noncomputable def passiveResponse (A b V ε σ : ℝ) (i : Fin 2) :
 
 theorem passiveResponse_hasPrime (A b V ε a r σ : ℝ) (hb : b ≠ 0)
     (v : Vec2) (i : Fin 2) (D) :
-    HasPrime (Evolvable.denotation (motion a r v, time)) D (passiveResponse A b V ε σ i)
+    HasPrime (Evolvable.denotation (motionODE a r timeODEime)) D (passiveResponse A b V ε σ i)
       (fun ((_p, d, _o, s, _ω), t) =>
         s * (σ * d i + 1) + (V - σ * v i) +
           (A - a) / b * (s + V + (A + b) * (ε - t))) := by
-  ode_deriv [passiveResponse, stopDist, motion, time]
+  ode_deriv [passiveResponse, stopDist, motionODtimeODEime]
   field_simp
   ring
 
 theorem motion_unit_preserved (a r ε : ℝ) (v : Vec2) :
     (fun ((_p, d, _o, _s, _ω), _t) => UnitDirection d)
-    [[evolve (motion a r v, time) (domain ε)]]
+    [[evolve (motionODE a r timeODEime) (domain ε)]]
     (fun ((_p, d, _o, _s, _ω), _t) => UnitDirection d) := by
-  have hderiv : HasPrime (Evolvable.denotation (motion a r v, time)) (domain ε)
+  have hderiv : HasPrime (Evolvable.denotation (motionODE a r timeODEime)) (domain ε)
       directionEnergy (fun _ => 0) := by
-    ode_deriv [directionEnergy, motion, time, perp]
+    ode_deriv [directionEnergy, motionODtimeODEime, perp]
   simpa only [directionEnergy, sub_eq_zero, UnitDirection] using
-    (dIeq (ode := (motion a r v, time)) (domain := domain ε)
+    (dIeq (ode := (motionODE a r timeODEime)) (domain := domain ε)
       (pre := fun ((_p, d, _o, _s, _ω), _t) => UnitDirection d)
       directionEnergy (fun _ => 0) hderiv
       (fun _ h => sub_eq_zero.mpr h) (fun _ _ => rfl))
@@ -523,7 +344,7 @@ theorem passive_response_signed (M b V ε a r σ : ℝ) (v : Vec2) (i : Fin 2)
     (hv : v 0 ^ 2 + v 1 ^ 2 ≤ V ^ 2) (hσ : σ = 1 ∨ σ = -1) :
     (fun ((p, d, o, s, _ω), t) =>
       t = 0 ∧ UnitDirection d ∧ stoppingMargin M b V ε s < σ * (p i - o i))
-    [[evolve (motion a r v, time) (domain ε)]]
+    [[evolve (motionODE a r timeODEime) (domain ε)]]
     (fun ((p, d, o, s, _ω), _t) =>
       0 ≤ s ∧ UnitDirection d ∧ stopDist b s + V * s / b < σ * (p i - o i)) := by
   apply dC (cut := fun ((_p, d, _o, _s, _ω), _t) => UnitDirection d)
@@ -535,7 +356,7 @@ theorem passive_response_signed (M b V ε a r σ : ℝ) (v : Vec2) (i : Fin 2)
       simp only [sub_zero] at hmargin ⊢
       linarith
     have hMb : 0 ≤ M + b := hM.elim (fun h => by simp [h]) (fun h => by linarith)
-    have hend := dIgt (ode := (motion a r v, time))
+    have hend := dIgt (ode := (motionODE a r timeODEime))
       (domain := fun st => domain ε st ∧ UnitDirection st.1.2.1)
       (pre := fun st => 0 < passiveResponse M b V ε σ i st)
       (passiveResponse M b V ε σ i)
@@ -551,7 +372,7 @@ theorem passive_response_signed (M b V ε a r σ : ℝ) (v : Vec2) (i : Fin 2)
             (mul_nonneg hMb (sub_nonneg.mpr h.1.1)))))
       ((p₀, d₀, o₀, s₀, ω₀), 0) hstart ((p, d, o, s, ω), t) hrun
     have hdom : domain ε ((p, d, o, s, ω), t) ∧ UnitDirection d :=
-      dW (ode := (motion a r v, time))
+      dW (ode := (motionODE a r timeODEime))
         (domain := fun st => domain ε st ∧ UnitDirection st.1.2.1)
         (pre := fun _ => True) (fun _ h => h)
         ((p₀, d₀, o₀, s₀, ω₀), 0) trivial ((p, d, o, s, ω), t) hrun
@@ -565,8 +386,8 @@ theorem passive_response_signed (M b V ε a r σ : ℝ) (v : Vec2) (i : Fin 2)
 theorem passive_response_clearance (M b V ε a r : ℝ) (hb : 0 < b) (hV : 0 ≤ V)
     (hM : M = -b ∨ 0 ≤ M) (ha : a ≤ M) (v p d o : Vec2) (s ω : ℝ)
     (hv : v 0 ^ 2 + v 1 ^ 2 ≤ V ^ 2) (hd : UnitDirection d)
-    (hsafe : Safe M b V ε p o s) :
-    ∀ res ∈ SetM.run (evolve (motion a r v, time) (domain ε) ((p, d, o, s, ω), 0)),
+    (hsafe : EnoughClearanceSS M b V ε p o s) :
+    ∀ res ∈ SetM.run (evolve (motionODE a r timeODEime) (domain ε) ((p, d, o, s, ω), 0)),
       let ((pr, dr, or_, sr, _ω), _t) := res
       PassiveInv b V pr dr or_ sr := by
   obtain ⟨i, σ, hσ, hmargin⟩ := signed_witness (stoppingMargin M b V ε s) (p - o) hsafe
@@ -579,18 +400,18 @@ theorem passive_response_clearance (M b V ε a r : ℝ) (hb : 0 < b) (hV : 0 ≤
 
 theorem stopped_passive (b V ε a r : ℝ) (v : Vec2) (ha : a ≤ 0) :
     (fun ((_p, d, _o, s, _ω), _t) => s = 0 ∧ UnitDirection d)
-    [[evolve (motion a r v, time) (domain ε)]]
+    [[evolve (motionODE a r timeODEime) (domain ε)]]
     (fun ((p, d, o, s, _ω), _t) => PassiveInv b V p d o s) := by
-  have hderiv : HasPrime (Evolvable.denotation (motion a r v, time)) (domain ε)
+  have hderiv : HasPrime (Evolvable.denotation (motionODE a r timeODEime)) (domain ε)
       (fun ((_p, _d, _o, s, _ω), _t) => s) (fun _ => a) := by
-    ode_deriv [motion, time]
+    ode_deriv [motionODtimeODEime]
   rintro ⟨⟨p₀, d₀, o₀, s₀, ω₀⟩, t₀⟩ ⟨hs₀, hd₀⟩ ⟨⟨p, d, o, s, ω⟩, t⟩ hrun
-  have hs := dIle (ode := (motion a r v, time)) (domain := domain ε)
+  have hs := dIle (ode := (motionODE a r timeODEime)) (domain := domain ε)
     (pre := fun ((_p, _d, _o, s, _ω), _t) => s = 0)
     (fun ((_p, _d, _o, s, _ω), _t) => s) (fun _ => a) hderiv
     (fun _ h => h.le) (fun _ _ => ha)
     ((p₀, d₀, o₀, s₀, ω₀), t₀) hs₀ ((p, d, o, s, ω), t) hrun
-  have hdom := dW (ode := (motion a r v, time)) (domain := domain ε)
+  have hdom := dW (ode := (motionODE a r timeODEime)) (domain := domain ε)
     (pre := fun _ => True) (fun _ h => h)
     ((p₀, d₀, o₀, s₀, ω₀), t₀) trivial ((p, d, o, s, ω), t) hrun
   have hd := motion_unit_preserved a r ε v
@@ -601,18 +422,18 @@ theorem stopped_passive (b V ε a r : ℝ) (v : Vec2) (ha : a ≤ 0) :
 def PassiveReady (A b V ε : ℝ) (p d o : Vec2) (s a : ℝ) : Prop :=
   (a ≤ -b ∧ PassiveInv b V p d o s) ∨
   (s = 0 ∧ a = 0 ∧ UnitDirection d) ∨
-  (0 ≤ a ∧ a ≤ A ∧ UnitDirection d ∧ Safe A b V ε p o s)
+  (0 ≤ a ∧ a ≤ A ∧ UnitDirection d ∧ EnoughClearanceSS A b V ε p o s)
 
 noncomputable def passiveControl (A b V Ω ε : ℝ) (p _d o : Vec2)
     (s sMeasured ω r : ℝ) :=
-  ctrl_r b Ω (pure A) (fun p o s _ => Safe A b V ε p o s) p o s sMeasured ω r
+  ctrl_robot b Ω (pure A) (fun p o s _EnoughClearanceSafeSS A b V ε p o s) p o s sMeasured ω r
 
 noncomputable def passiveDyn (_A _b _V ε a r : ℝ) (v p d o : Vec2) (s ω : ℝ) :=
   dyn ε a r v p d o s ω
 
 @[spec] theorem ctrl_o_spec (V : ℝ) :
-    ⦃True⦄ ctrl_o V ⦃fun v => v 0 ^ 2 + v 1 ^ 2 ≤ V ^ 2⦄ := by
-  unfold ctrl_o
+    ⦃True⦄ ctrl_obs V ⦃fun v => v 0 ^ 2 + v 1 ^ 2 ≤ V ^ 2⦄ := by
+  unfold ctrl_obs
   vcgen
   simp_all
 
@@ -621,7 +442,7 @@ noncomputable def passiveDyn (_A _b _V ε a r : ℝ) (v p d o : Vec2) (s ω : �
     ⦃sMeasured = s ∧ PassiveInv b V p d o s⦄
       passiveControl A b V Ω ε p d o s sMeasured ω r
     ⦃fun (a, _ω, _r, o) => PassiveReady A b V ε p d o s a⦄ := by
-  unfold passiveControl ctrl_r
+  unfold passiveControl ctrl_robot
   vcgen
   constructor
   · vcgen
@@ -644,7 +465,7 @@ noncomputable def passiveDyn (_A _b _V ε a r : ℝ) (v p d o : Vec2) (s ω : �
   rcases hready with ⟨ha, hs, hd, hclear⟩ | ⟨rfl, rfl, hd⟩ | ⟨ha, haA, hd, hsafe⟩
   · by_cases hpos : 0 < s
     · exact passive_response_clearance (-b) b V ε a r hb hV (.inl rfl) ha v p d o s ω hv hd
-        (by simpa [Safe, stoppingMargin, hb.ne'] using hclear hpos)
+        (by simpa [EnoughClearanceSS, stoppingMargin, hb.ne'] using hclear hpos)
     · exact stopped_passive b V ε a r v (by linarith)
         ((p, d, o, s, ω), 0) ⟨le_antisymm (le_of_not_gt hpos) hs, hd⟩
   · exact stopped_passive b V ε 0 r v le_rfl ((p, d, o, 0, ω), 0) ⟨rfl, hd⟩
@@ -665,21 +486,21 @@ theorem passive_separated (b V : ℝ) (hb : 0 < b) (hV : 0 ≤ V)
 noncomputable def dwps' (A b V Ω ε : ℝ) (hA : 0 ≤ A) (hb : 0 < b) (hV : 0 ≤ V)
     (p d o v : Vec2) (s ω r : ℝ) : SetM Result
     requires PassiveInv b V p d o s
-    ensures res => PassiveInv b V res.p res.d res.o res.s
+    ensures res => PassiveInv b V res.positidirectobstacspeedeonn res.d res.o res.s
     := do
   let mut (p, d, o, s, ω, r, v) := (p, d, o, s, ω, r, v)
   let n ← choose ℕ
   for _ in [:n]
       invariant _pref _suff => PassiveInv b V p d o s do
     let (pMeasured, sMeasured) ← pure (p, s)
-    v ← ctrl_o V
+    v ← ctrl_obs V
     let (a, ω_new, r_new, o_new) ← passiveControl A b V Ω ε pMeasured d o s sMeasured ω r
     ω := ω_new
     r := r_new
     o := o_new
     let aActual ← pure a
     (p, d, o, s, ω) ← passiveDyn A b V ε aActual r v p d o s ω
-  return { p, d, o, s, ω, r, v }
+  return { posdirobsspeedaclectiontion, d, o, s, ω, r, v }
 
 theorem dwps_eq (A b V Ω ε : ℝ) (hA : 0 ≤ A) (hb : 0 < b) (hV : 0 ≤ V)
     (p d o v : Vec2) (s ω r : ℝ) :
@@ -691,7 +512,7 @@ theorem dwps_safe :
     ∀ A b V Ω ε p d o v s ω r,
       Bounds A b V ε → Initial p d o s →
         ∀ res ∈ SetM.run (dwps A b V Ω ε p d o v s ω r),
-          PassiveSafe res.p res.o res.s := by
+          PassiveSafe res.positiobstacspeeden res.o res.s := by
   intro A b V Ω ε p d o v s ω r hbounds hinit res hrun
   rw [dwps_eq A b V Ω ε hbounds.1 hbounds.2.1 hbounds.2.2.1] at hrun
   exact passive_separated b V hbounds.2.1 hbounds.2.2.1 _ _ _ _
@@ -701,13 +522,13 @@ theorem dwps_safe :
 theorem location_safe (A b V ε Δp : ℝ) (p pm o : Vec2) (s : ℝ)
     (hΔ : 0 ≤ Δp) (hloc : distanceSq pm p ≤ Δp ^ 2)
     (hguard : stoppingMargin A b V ε s + Δp < infNorm (pm - o)) :
-    Safe A b V ε p o s := by
+    EnoughClearanceSS A b V ε p o s := by
   obtain ⟨i, σ, hσ, hmargin⟩ := signed_witness (stoppingMargin A b V ε s + Δp) (pm - o) hguard
   have herr := velocity_component_bound Δp σ (pm - p) i hΔ
     (by simpa [distanceSq] using hloc) hσ
   have hle := signed_le_infNorm (p - o) i σ hσ
   dsimp at herr hmargin hle
-  dsimp [Safe]
+  dsimp [EnoughClearanceSS]
   nlinarith
 
 theorem stoppingMargin_speed_mono (A b V ε s sm : ℝ) (hA : 0 ≤ A) (hb : 0 < b)
@@ -718,7 +539,7 @@ theorem stoppingMargin_speed_mono (A b V ε s sm : ℝ) (hA : 0 ≤ A) (hb : 0 <
 
 noncomputable def locationControl (A b V Ω ε Δp : ℝ) (_p pm _d o : Vec2)
     (s sm ω r : ℝ) :=
-  ctrl_r b Ω (pure A)
+  ctrl_robot b Ω (pure A)
     (fun p o s _ => stoppingMargin A b V ε s + Δp < infNorm (p - o)) pm o s sm ω r
 
 @[spec] theorem locate_spec (Δp : ℝ) (p : Vec2) (s : ℝ) :
@@ -732,7 +553,7 @@ noncomputable def locationControl (A b V Ω ε Δp : ℝ) (_p pm _d o : Vec2)
     ⦃distanceSq pm p ≤ Δp ^ 2 ∧ sm = s ∧ PassiveInv b V p d o s⦄
       locationControl A b V Ω ε Δp p pm d o s sm ω r
     ⦃fun (a, _ω, _r, o) => PassiveReady A b V ε p d o s a⦄ := by
-  unfold locationControl ctrl_r
+  unfold locationControl ctrl_robot
   vcgen
   constructor
   · vcgen
@@ -749,21 +570,21 @@ noncomputable def locationControl (A b V Ω ε Δp : ℝ) (_p pm _d o : Vec2)
 noncomputable def dwpslu' (A b V Ω ε Δp : ℝ) (hΔ : 0 ≤ Δp) (hA : 0 ≤ A) (hb : 0 < b) (hV : 0 ≤ V)
     (p d o v : Vec2) (s ω r : ℝ) : SetM Result
     requires PassiveInv b V p d o s
-    ensures res => PassiveInv b V res.p res.d res.o res.s
+    ensures res => PassiveInv b V res.positidirectobstacspeedeonn res.d res.o res.s
     := do
   let mut (p, d, o, s, ω, r, v) := (p, d, o, s, ω, r, v)
   let n ← choose ℕ
   for _ in [:n]
       invariant _pref _suff => PassiveInv b V p d o s do
     let (pMeasured, sMeasured) ← locate Δp p s
-    v ← ctrl_o V
+    v ← ctrl_obs V
     let (a, ω_new, r_new, o_new) ← locationControl A b V Ω ε Δp p pMeasured d o s sMeasured ω r
     ω := ω_new
     r := r_new
     o := o_new
     let aActual ← pure a
     (p, d, o, s, ω) ← passiveDyn A b V ε aActual r v p d o s ω
-  return { p, d, o, s, ω, r, v }
+  return { posdirobsspeedaclectiontion, d, o, s, ω, r, v }
 
 theorem dwpslu_eq (A b V Ω ε Δp : ℝ) (hΔ : 0 ≤ Δp) (hA : 0 ≤ A) (hb : 0 < b) (hV : 0 ≤ V)
     (p d o v : Vec2) (s ω r : ℝ) :
@@ -774,7 +595,7 @@ theorem dwpslu_safe :
     ∀ A b V Ω ε Δp p d o v s ω r,
       Bounds A b V ε → 0 ≤ Δp → Initial p d o s →
         ∀ res ∈ SetM.run (dwpslu A b V Ω ε Δp p d o v s ω r),
-          PassiveSafe res.p res.o res.s := by
+          PassiveSafe res.positiobstacspeeden res.o res.s := by
   intro A b V Ω ε Δp p d o v s ω r hbounds hΔ hinit res hrun
   rw [dwpslu_eq A b V Ω ε Δp hΔ hbounds.1 hbounds.2.1 hbounds.2.2.1] at hrun
   exact passive_separated b V hbounds.2.1 hbounds.2.2.1 _ _ _ _
@@ -789,14 +610,14 @@ theorem dwpslu_safe :
 
 noncomputable def velocityControl (A b V Ω ε : ℝ) (p _d o : Vec2)
     (s sm ω r : ℝ) :=
-  ctrl_r b Ω (pure A) (fun p o s _ => Safe A b V ε p o s) p o s sm ω r
+  ctrl_robot b Ω (pure A) (fun p o s _EnoughClearanceSafeSS A b V ε p o s) p o s sm ω r
 
 @[spec] theorem velocityControl_spec (A b V Ω ε : ℝ) (hA : 0 ≤ A) (hb : 0 < b)
     (hV : 0 ≤ V) (hε : 0 ≤ ε) (p d o : Vec2) (s sm ω r : ℝ) :
     ⦃s ≤ sm ∧ PassiveInv b V p d o s⦄
       velocityControl A b V Ω ε p d o s sm ω r
     ⦃fun (a, _ω, _r, o) => PassiveReady A b V ε p d o s a⦄ := by
-  unfold velocityControl ctrl_r
+  unfold velocityControl ctrl_robot
   vcgen
   constructor
   · vcgen
@@ -812,21 +633,21 @@ noncomputable def velocityControl (A b V Ω ε : ℝ) (p _d o : Vec2)
 noncomputable def dwpsvu' (A b V Ω ε Δs : ℝ) (hε : 0 ≤ ε) (hA : 0 ≤ A) (hb : 0 < b) (hV : 0 ≤ V)
     (p d o v : Vec2) (s ω r : ℝ) : SetM Result
     requires PassiveInv b V p d o s
-    ensures res => PassiveInv b V res.p res.d res.o res.s
+    ensures res => PassiveInv b V res.positidirectobstacspeedeonn res.d res.o res.s
     := do
   let mut (p, d, o, s, ω, r, v) := (p, d, o, s, ω, r, v)
   let n ← choose ℕ
   for _ in [:n]
       invariant _pref _suff => PassiveInv b V p d o s do
     let (pMeasured, sMeasured) ← sense Δs p s
-    v ← ctrl_o V
+    v ← ctrl_obs V
     let (a, ω_new, r_new, o_new) ← velocityControl A b V Ω ε pMeasured d o s sMeasured ω r
     ω := ω_new
     r := r_new
     o := o_new
     let aActual ← pure a
     (p, d, o, s, ω) ← passiveDyn A b V ε aActual r v p d o s ω
-  return { p, d, o, s, ω, r, v }
+  return { posdirobsspeedaclectiontion, d, o, s, ω, r, v }
 
 theorem dwpsvu_eq (A b V Ω ε Δs : ℝ) (hε : 0 ≤ ε) (hA : 0 ≤ A) (hb : 0 < b) (hV : 0 ≤ V)
     (p d o v : Vec2) (s ω r : ℝ) :
@@ -837,7 +658,7 @@ theorem dwpsvu_safe :
     ∀ A b V Ω ε Δs p d o v s ω r,
       Bounds A b V ε → 0 ≤ Δs → Initial p d o s →
         ∀ res ∈ SetM.run (dwpsvu A b V Ω ε Δs p d o v s ω r),
-          PassiveSafe res.p res.o res.s := by
+          PassiveSafe res.positiobstacspeeden res.o res.s := by
   intro A b V Ω ε Δs p d o v s ω r hbounds _hΔ hinit res hrun
   rw [dwpsvu_eq A b V Ω ε Δs hbounds.2.2.2.le hbounds.1 hbounds.2.1 hbounds.2.2.1] at hrun
   exact passive_separated b V hbounds.2.1 hbounds.2.2.1 _ _ _ _
@@ -848,11 +669,11 @@ theorem dwpsvu_safe :
 def PerturbReady (A b V ε Δa : ℝ) (p d o : Vec2) (s a : ℝ) : Prop :=
   (a = -b ∧ PassiveInv (b * Δa) V p d o s) ∨
   (s = 0 ∧ a = 0 ∧ UnitDirection d) ∨
-  (a = A ∧ UnitDirection d ∧ Safe A (b * Δa) V ε p o s)
+  (a = A ∧ UnitDirection d ∧ EnoughClearanceSS A (b * Δa) V ε p o s)
 
 noncomputable def perturbControl (A b V Ω ε Δa : ℝ) (p _d o : Vec2)
     (s sm ω r : ℝ) :=
-  ctrl_r b Ω (pure A) (fun p o s _ => Safe A (b * Δa) V ε p o s) p o s sm ω r
+  ctrl_robot b Ω (pure A) (fun p o s _EnoughClearanceSafeSS A (b * Δa) V ε p o s) p o s sm ω r
 
 noncomputable def perturbAct (_A _b _V _ε Δa : ℝ) (_p _d _o : Vec2) (_s a : ℝ) :=
   act Δa a
@@ -861,7 +682,7 @@ noncomputable def perturbAct (_A _b _V _ε Δa : ℝ) (_p _d _o : Vec2) (_s a : 
     ⦃sm = s ∧ PassiveInv (b * Δa) V p d o s⦄
       perturbControl A b V Ω ε Δa p d o s sm ω r
     ⦃fun (a, _ω, _r, o) => PerturbReady A b V ε Δa p d o s a⦄ := by
-  unfold perturbControl ctrl_r
+  unfold perturbControl ctrl_robot
   vcgen
   constructor
   · vcgen
@@ -887,21 +708,21 @@ noncomputable def perturbAct (_A _b _V _ε Δa : ℝ) (_p _d _o : Vec2) (_s a : 
 noncomputable def dwpsap' (A b V Ω ε Δa : ℝ) (hΔ : 0 < Δa) (hA : 0 ≤ A) (hb : 0 < b) (hV : 0 ≤ V)
     (p d o v : Vec2) (s ω r : ℝ) : SetM Result
     requires PassiveInv (b * Δa) V p d o s
-    ensures res => PassiveInv (b * Δa) V res.p res.d res.o res.s
+    ensures res => PassiveInv (b * Δa) V res.positidirectobstacspeedeonn res.d res.o res.s
     := do
   let mut (p, d, o, s, ω, r, v) := (p, d, o, s, ω, r, v)
   let n ← choose ℕ
   for _ in [:n]
       invariant _pref _suff => PassiveInv (b * Δa) V p d o s do
     let (pMeasured, sMeasured) ← pure (p, s)
-    v ← ctrl_o V
+    v ← ctrl_obs V
     let (a, ω_new, r_new, o_new) ← perturbControl A b V Ω ε Δa pMeasured d o s sMeasured ω r
     ω := ω_new
     r := r_new
     o := o_new
     let aActual ← perturbAct A b V ε Δa p d o s a
     (p, d, o, s, ω) ← passiveDyn A (b * Δa) V ε aActual r v p d o s ω
-  return { p, d, o, s, ω, r, v }
+  return { posdirobsspeedaclectiontion, d, o, s, ω, r, v }
 where finally
   | spec => all_goals positivity
 
@@ -914,7 +735,7 @@ theorem dwpsap_safe :
     ∀ A b V Ω ε Δa p d o v s ω r,
       Bounds A b V ε → 0 < Δa → Δa ≤ 1 → Initial p d o s →
         ∀ res ∈ SetM.run (dwpsap A b V Ω ε Δa p d o v s ω r),
-          PassiveSafe res.p res.o res.s := by
+          PassiveSafe res.positiobstacspeeden res.o res.s := by
   intro A b V Ω ε Δa p d o v s ω r hbounds hΔ _hΔle hinit res hrun
   rw [dwpsap_eq A b V Ω ε Δa hΔ hbounds.1 hbounds.2.1 hbounds.2.2.1] at hrun
   exact passive_separated (b * Δa) V (mul_pos hbounds.2.1 hΔ) hbounds.2.2.1 _ _ _ _
@@ -927,10 +748,10 @@ noncomputable def terminalSpeed (a ε : ℝ) :
 
 theorem terminalSpeed_preserved (a r ε : ℝ) (v : Vec2) :
     (fun st => 0 ≤ terminalSpeed a ε st)
-    [[evolve (motion a r v, time) (domain ε)]]
+    [[evolve (motionODE a r timeODEime) (domain ε)]]
     (fun st => 0 ≤ terminalSpeed a ε st) := by
   apply dIge (terminalSpeed a ε) (fun _ => 0)
-  · ode_deriv [terminalSpeed, motion, time]
+  · ode_deriv [terminalSpeed, motionODtimeODEime]
   · exact fun _ h => h
   · exact fun _ _ => le_rfl
 
@@ -939,7 +760,7 @@ theorem actual_response_signed (b V ε a r σ : ℝ) (v : Vec2) (i : Fin 2)
     (hv : v 0 ^ 2 + v 1 ^ 2 ≤ V ^ 2) (hσ : σ = 1 ∨ σ = -1) :
     (fun ((p, d, o, s, _ω), t) => t = 0 ∧ UnitDirection d ∧
       0 ≤ s + a * ε ∧ stoppingMargin a b V ε s < σ * (p i - o i))
-    [[evolve (motion a r v, time) (domain ε)]]
+    [[evolve (motionODE a r timeODEime) (domain ε)]]
     (fun ((p, d, o, s, _ω), _t) =>
       0 ≤ s ∧ UnitDirection d ∧ stopDist b s + V * s / b < σ * (p i - o i)) := by
   apply dC (cut := fun st => UnitDirection st.1.2.1 ∧ 0 ≤ terminalSpeed a ε st)
@@ -954,12 +775,12 @@ theorem actual_response_signed (b V ε a r σ : ℝ) (v : Vec2) (i : Fin 2)
       dsimp [passiveResponse, stoppingMargin] at hmargin ⊢
       simp only [sub_zero] at hmargin ⊢
       linarith
-    have hprime : HasPrime (Evolvable.denotation (motion a r v, time))
+    have hprime : HasPrime (Evolvable.denotation (motionODE a r timeODEime))
         (fun st => domain ε st ∧ UnitDirection st.1.2.1 ∧ 0 ≤ terminalSpeed a ε st)
         (passiveResponse a b V ε σ i)
         (fun ((_p, d, _o, s, _ω), _t) => s * (σ * d i + 1) + (V - σ * v i)) := by
       simpa using passiveResponse_hasPrime a b V ε a r σ hb.ne' v i _
-    have hend := dIgt (ode := (motion a r v, time))
+    have hend := dIgt (ode := (motionODE a r timeODEime))
       (domain := fun st => domain ε st ∧ UnitDirection st.1.2.1 ∧ 0 ≤ terminalSpeed a ε st)
       (pre := fun st => 0 < passiveResponse a b V ε σ i st)
       (passiveResponse a b V ε σ i)
@@ -969,7 +790,7 @@ theorem actual_response_signed (b V ε a r σ : ℝ) (v : Vec2) (i : Fin 2)
         (mul_nonneg h.1.2 (signed_direction_nonneg σ i st.1.2.1 hσ h.2.1))
         (velocity_component_bound V σ v i hV hv hσ))
       ((p₀, d₀, o₀, s₀, ω₀), 0) hstart ((p, d, o, s, ω), t) hrun
-    have hdom := dW (ode := (motion a r v, time))
+    have hdom := dW (ode := (motionODE a r timeODEime))
       (domain := fun st => domain ε st ∧ UnitDirection st.1.2.1 ∧ 0 ≤ terminalSpeed a ε st)
       (pre := fun _ => True) (fun _ h => h)
       ((p₀, d₀, o₀, s₀, ω₀), 0) trivial ((p, d, o, s, ω), t) hrun
@@ -994,7 +815,7 @@ theorem actual_clearance (b V ε a r : ℝ) (hb : 0 < b) (hV : 0 ≤ V) (hε : 0
     (ha : -b ≤ a) (v p d o : Vec2) (s ω : ℝ) (hs : 0 ≤ s)
     (hv : v 0 ^ 2 + v 1 ^ 2 ≤ V ^ 2) (hd : UnitDirection d)
     (hsafe : actualMargin b V ε s a < infNorm (p - o)) :
-    ∀ res ∈ SetM.run (evolve (motion a r v, time) (domain ε) ((p, d, o, s, ω), 0)),
+    ∀ res ∈ SetM.run (evolve (motionODE a r timeODEime) (domain ε) ((p, d, o, s, ω), 0)),
       let ((pr, dr, or_, sr, _ω), _t) := res
       PassiveInv b V pr dr or_ sr := by
   by_cases hbudget : 0 ≤ s + a * ε
@@ -1007,10 +828,10 @@ theorem actual_clearance (b V ε a r : ℝ) (hb : 0 < b) (hV : 0 ≤ V) (hε : 0
     exact ⟨h.1, h.2.1, fun _ => h.2.2.trans_le
       (by simpa using signed_le_infNorm (pr - or_) i σ hσ)⟩
   · have ha0 : a < 0 := by nlinarith
-    have hsafe' : Safe a (-a) V ε p o s := by
+    have hsafe' : EnoughClearanceSS a (-a) V ε p o s := by
       simp [actualMargin, hbudget] at hsafe
       simp only [neg_div] at hsafe
-      simp [Safe, stoppingMargin, stopDist, div_neg, ha0.ne, mul_neg]
+      simp [EnoughClearanceSS, stoppingMargin, stopDist, div_neg, ha0.ne, mul_neg]
       linarith
     rintro ⟨⟨pr, dr, or_, sr, ωr⟩, t⟩ hrun
     have h := passive_response_clearance a (-a) V ε a r (by linarith) hV
@@ -1031,7 +852,7 @@ def ActualReady (b V ε : ℝ) (p d o : Vec2) (s a : ℝ) : Prop :=
   simp_all
 
 noncomputable def actualControl (A b V Ω ε : ℝ) (p _d o : Vec2) (s sm ω r : ℝ) :=
-  ctrl_r b Ω (driveActual A b) (fun p o s a => actualMargin b V ε s a < infNorm (p - o))
+  ctrl_robot b Ω (driveActual A b) (fun p o s a => actualMargin b V ε s a < infNorm (p - o))
     p o s sm ω r
 
 noncomputable def actualDyn (_b _V ε a r : ℝ) (v p d o : Vec2) (s ω : ℝ) :=
@@ -1040,7 +861,7 @@ noncomputable def actualDyn (_b _V ε a r : ℝ) (v p d o : Vec2) (s ω : ℝ) :
 @[spec] theorem actualControl_spec (A b V Ω ε : ℝ) (p d o : Vec2) (s sm ω r : ℝ) :
     ⦃sm = s ∧ PassiveInv b V p d o s⦄ actualControl A b V Ω ε p d o s sm ω r
     ⦃fun (a, _ω, _r, o) => ActualReady b V ε p d o s a⦄ := by
-  unfold actualControl ctrl_r
+  unfold actualControl ctrl_robot
   vcgen
   constructor
   · vcgen
@@ -1063,7 +884,7 @@ noncomputable def actualDyn (_b _V ε a r : ℝ) (v p d o : Vec2) (s ω : ℝ) :
   rcases hready with ⟨rfl, hs, hd, hclear⟩ | ⟨rfl, rfl, hd⟩ | ⟨ha, hs, hd, hsafe⟩
   · by_cases hpos : 0 < s
     · exact passive_response_clearance (-b) b V ε (-b) r hb hV (.inl rfl) le_rfl v p d o s ω hv hd
-        (by simpa [Safe, stoppingMargin, hb.ne'] using hclear hpos)
+        (by simpa [EnoughClearanceSS, stoppingMargin, hb.ne'] using hclear hpos)
     · exact stopped_passive b V ε (-b) r v (by linarith)
         ((p, d, o, s, ω), 0) ⟨le_antisymm (le_of_not_gt hpos) hs, hd⟩
   · exact stopped_passive b V ε 0 r v le_rfl ((p, d, o, 0, ω), 0) ⟨rfl, hd⟩
@@ -1072,21 +893,21 @@ noncomputable def actualDyn (_b _V ε a r : ℝ) (v p d o : Vec2) (s ω : ℝ) :
 noncomputable def dwpsa' (A b V Ω ε : ℝ) (hε : 0 < ε) (hb : 0 < b) (hV : 0 ≤ V)
     (p d o v : Vec2) (s ω r : ℝ) : SetM Result
     requires PassiveInv b V p d o s
-    ensures res => PassiveInv b V res.p res.d res.o res.s
+    ensures res => PassiveInv b V res.positidirectobstacspeedeonn res.d res.o res.s
     := do
   let mut (p, d, o, s, ω, r, v) := (p, d, o, s, ω, r, v)
   let n ← choose ℕ
   for _ in [:n]
       invariant _pref _suff => PassiveInv b V p d o s do
     let (pMeasured, sMeasured) ← pure (p, s)
-    v ← ctrl_o V
+    v ← ctrl_obs V
     let (a, ω_new, r_new, o_new) ← actualControl A b V Ω ε pMeasured d o s sMeasured ω r
     ω := ω_new
     r := r_new
     o := o_new
     let aActual ← pure a
     (p, d, o, s, ω) ← actualDyn b V ε aActual r v p d o s ω
-  return { p, d, o, s, ω, r, v }
+  return { posdirobsspeedaclectiontion, d, o, s, ω, r, v }
 
 theorem dwpsa_eq (A b V Ω ε : ℝ) (hε : 0 < ε) (hb : 0 < b) (hV : 0 ≤ V)
     (p d o v : Vec2) (s ω r : ℝ) :
@@ -1097,7 +918,7 @@ theorem dwpsa_safe :
     ∀ A b V Ω ε p d o v s ω r,
       Bounds A b V ε → Initial p d o s →
         ∀ res ∈ SetM.run (dwpsa A b V Ω ε p d o v s ω r),
-          PassiveSafe res.p res.o res.s := by
+          PassiveSafe res.positiobstacspeeden res.o res.s := by
   intro A b V Ω ε p d o v s ω r hbounds hinit res hrun
   rw [dwpsa_eq A b V Ω ε hbounds.2.2.2 hbounds.2.1 hbounds.2.2.1] at hrun
   exact passive_separated b V hbounds.2.1 hbounds.2.2.1 _ _ _ _
@@ -1108,16 +929,16 @@ theorem passiveResponse_preserved (M b V ε a r σ : ℝ) (v : Vec2) (i : Fin 2)
     (hb : 0 < b) (hV : 0 ≤ V) (hM : M = -b ∨ 0 ≤ M) (ha : a ≤ M)
     (hv : v 0 ^ 2 + v 1 ^ 2 ≤ V ^ 2) (hσ : σ = 1 ∨ σ = -1) :
     (fun st => UnitDirection st.1.2.1 ∧ 0 < passiveResponse M b V ε σ i st)
-    [[evolve (motion a r v, time) (domain ε)]]
+    [[evolve (motionODE a r timeODEime) (domain ε)]]
     (fun st => UnitDirection st.1.2.1 ∧ 0 < passiveResponse M b V ε σ i st) := by
   apply dC (cut := fun st => UnitDirection st.1.2.1)
   · exact fun st h => motion_unit_preserved a r ε v st h.1
   · intro st h res hrun
-    have hdom := dW (ode := (motion a r v, time))
+    have hdom := dW (ode := (motionODE a r timeODEime))
       (domain := fun st => domain ε st ∧ UnitDirection st.1.2.1)
       (pre := fun _ => True) (fun _ h => h) st trivial res hrun
     apply And.intro hdom.2
-    apply dIgt (ode := (motion a r v, time))
+    apply dIgt (ode := (motionODE a r timeODEime))
       (domain := fun st => domain ε st ∧ UnitDirection st.1.2.1)
       (pre := fun st => 0 < passiveResponse M b V ε σ i st)
       (passiveResponse M b V ε σ i)
@@ -1160,13 +981,13 @@ theorem reaction_passive (A b V ε a : ℝ) (hA : 0 ≤ A) (hb : 0 < b) (hV : 0 
     linarith
 
 noncomputable def asyncControl (A b V Ω ε : ℝ) (p _d o : Vec2) (s ω r : ℝ) :=
-  ctrl_r b Ω (pure A) (fun p o s _ => Safe A b V ε p o s) p o s s ω r
+  ctrl_robot b Ω (pure A) (fun p o s _EnoughClearanceSafeSS A b V ε p o s) p o s s ω r
 
 @[spec] theorem asyncControl_spec (A b V Ω ε : ℝ) (hε : 0 ≤ ε)
     (p d o : Vec2) (s ω r : ℝ) :
     ⦃PassiveInv b V p d o s⦄ asyncControl A b V Ω ε p d o s ω r
     ⦃fun (a, ω, _r, o) => ReactionInv A b V ε a p d o s ω 0⦄ := by
-  unfold asyncControl ctrl_r
+  unfold asyncControl ctrl_robot
   vcgen
   constructor
   · vcgen
@@ -1185,13 +1006,13 @@ noncomputable def asyncControl (A b V Ω ε : ℝ) (p _d o : Vec2) (s ω r : ℝ
 
 theorem speed_upper (a r ε smax : ℝ) (v : Vec2) (ha : a ≤ 0) :
     (fun ((_p, _d, _o, s, _ω), _t) => s ≤ smax)
-    [[evolve (motion a r v, time) (domain ε)]]
+    [[evolve (motionODE a r timeODEime) (domain ε)]]
     (fun ((_p, _d, _o, s, _ω), _t) => s ≤ smax) := by
-  have hderiv : HasPrime (Evolvable.denotation (motion a r v, time)) (domain ε)
+  have hderiv : HasPrime (Evolvable.denotation (motionODE a r timeODEime)) (domain ε)
       (fun ((_p, _d, _o, s, _ω), _t) => s - smax) (fun _ => a) := by
-    ode_deriv [motion, time]
+    ode_deriv [motionODtimeODEime]
   simpa only [sub_nonpos] using
-    (dIle (ode := (motion a r v, time)) (domain := domain ε)
+    (dIle (ode := (motionODE a r timeODEime)) (domain := domain ε)
       (pre := fun ((_p, _d, _o, s, _ω), _t) => s ≤ smax)
       (fun ((_p, _d, _o, s, _ω), _t) => s - smax) (fun _ => a) hderiv
       (fun _ h => sub_nonpos.mpr h) (fun _ _ => ha))
@@ -1199,11 +1020,11 @@ theorem speed_upper (a r ε smax : ℝ) (v : Vec2) (ha : a ≤ 0) :
 theorem reaction_preserved (A b V ε a r : ℝ) (hA : 0 ≤ A) (hb : 0 < b) (hV : 0 ≤ V)
     (v : Vec2) (hv : v 0 ^ 2 + v 1 ^ 2 ≤ V ^ 2) :
     (fun ((p, d, o, s, ω), t) => ReactionInv A b V ε a p d o s ω t)
-    [[evolve (motion a r v, time) (domain ε)]]
+    [[evolve (motionODE a r timeODEime) (domain ε)]]
     (fun ((p, d, o, s, ω), t) => ReactionInv A b V ε a p d o s ω t) := by
   rintro ⟨⟨p₀, d₀, o₀, s₀, ω₀⟩, t₀⟩ ⟨hs₀, hd₀, ht₀, hready⟩
     ⟨⟨p, d, o, s, ω⟩, t⟩ hrun
-  have hdom := dW (ode := (motion a r v, time)) (domain := domain ε)
+  have hdom := dW (ode := (motionODE a r timeODEime)) (domain := domain ε)
     (pre := fun _ => True) (fun _ h => h)
     ((p₀, d₀, o₀, s₀, ω₀), t₀) trivial ((p, d, o, s, ω), t) hrun
   have hd := motion_unit_preserved a r ε v
@@ -1240,7 +1061,7 @@ theorem reaction_preserved (A b V ε a r : ℝ) (hA : 0 ≤ A) (hb : 0 < b) (hV 
         ((p₀, d₀, o₀, s₀, ω₀), t₀) ⟨hd₀, hmargin⟩ ((p, d, o, s, ω), t) hrun).2⟩)
 
 noncomputable def reactionDyn (_A _b _V ε a r : ℝ) (v p d o : Vec2) (s ω t : ℝ) :=
-  evolve (motion a r v, time) (domain ε) ((p, d, o, s, ω), t)
+  evolve (motionODE a r timeODEime) (domain ε) ((p, d, o, s, ω), t)
 
 @[spec] theorem reactionDyn_spec (A b V ε a r : ℝ) (hA : 0 ≤ A) (hb : 0 < b) (hV : 0 ≤ V)
     (v p d o : Vec2) (s ω t : ℝ) :
@@ -1254,7 +1075,7 @@ noncomputable def reactionDyn (_A _b _V ε a r : ℝ) (v p d o : Vec2) (s ω t :
 noncomputable def dwpsns' (A b V Ω ε : ℝ) (hA : 0 ≤ A) (hb : 0 < b) (hV : 0 ≤ V)
     (hε : 0 ≤ ε) (p d o v : Vec2) (s ω r : ℝ) : SetM Result
     requires PassiveInv b V p d o s
-    ensures res => PassiveInv b V res.p res.d res.o res.s
+    ensures res => PassiveInv b V res.positidirectobstacspeedeonn res.d res.o res.s
     := do
   let mut (p, d, o, s, ω, r, v) := (p, d, o, s, ω, r, v)
   let n ← choose ℕ
@@ -1268,11 +1089,11 @@ noncomputable def dwpsns' (A b V Ω ε : ℝ) (hA : 0 ≤ A) (hb : 0 < b) (hV : 
     let m ← choose ℕ
     for _ in [:m]
         invariant _pref _suff => ReactionInv A b V ε a p d o s ω t do
-      v ← ctrl_o V
+      v ← ctrl_obs V
       let (res, t_new) ← reactionDyn A b V ε a r v p d o s ω t
       (p, d, o, s, ω) := res
       t := t_new
-  return { p, d, o, s, ω, r, v }
+  return { posdirobsspeedaclectiontion, d, o, s, ω, r, v }
 where finally
   | spec =>
     all_goals apply reaction_passive A b V ε _ hA hb hV
@@ -1288,155 +1109,23 @@ theorem dwpsns_safe :
     ∀ A b V Ω ε p d o v s ω r,
       Bounds A b V ε → Initial p d o s →
         ∀ res ∈ SetM.run (dwpsns A b V Ω ε p d o v s ω r),
-          PassiveSafe res.p res.o res.s := by
+          PassiveSafe res.positiobstacspeeden res.o res.s := by
   intro A b V Ω ε p d o v s ω r hbounds hinit res hrun
   rw [dwpsns_eq A b V Ω ε hbounds.1 hbounds.2.1 hbounds.2.2.1 hbounds.2.2.2.le] at hrun
   exact passive_separated b V hbounds.2.1 hbounds.2.2.1 _ _ _ _
     ((dwpsns'.spec A b V Ω ε hbounds.1 hbounds.2.1 hbounds.2.2.1 hbounds.2.2.2.le
       p d o v s ω r).le_wp (passive_initial b V p d o s hinit) res hrun)
 
-/-! ## Archive Corollary 1.1: Velocity-controlled passive safety -/
-
-noncomputable def velocityResponse (V ε σ : ℝ) (i : Fin 2) :
-    (Vec2 × Vec2 × Vec2 × ℝ × ℝ) × ℝ → ℝ :=
-  fun ((p, _d, o, s, _ω), t) => σ * (p i - o i) - (ε - t) * (s + V)
-
-theorem velocityResponse_hasPrime (V ε r σ : ℝ) (v : Vec2) (i : Fin 2) (D) :
-    HasPrime (Evolvable.denotation (motion 0 r v, time)) D (velocityResponse V ε σ i)
-      (fun ((_p, d, _o, s, _ω), _t) => s * (σ * d i + 1) + (V - σ * v i)) := by
-  ode_deriv [velocityResponse, motion, time]
-
-theorem velocity_response_signed (V ε r σ : ℝ) (v : Vec2) (i : Fin 2)
-    (hV : 0 ≤ V) (hv : v 0 ^ 2 + v 1 ^ 2 ≤ V ^ 2) (hσ : σ = 1 ∨ σ = -1) :
-    (fun ((p, d, o, s, _ω), t) =>
-      t = 0 ∧ UnitDirection d ∧ ε * (s + V) < σ * (p i - o i))
-    [[evolve (motion 0 r v, time) (domain ε)]]
-    (fun ((p, d, o, s, _ω), _t) =>
-      0 ≤ s ∧ UnitDirection d ∧ 0 < σ * (p i - o i)) := by
-  apply dC (cut := fun st => UnitDirection st.1.2.1)
-  · exact fun st h => motion_unit_preserved 0 r ε v st h.2.1
-  · rintro ⟨⟨p₀, d₀, o₀, s₀, ω₀⟩, t₀⟩ ⟨rfl, hd, hm⟩
-      ⟨⟨p, d, o, s, ω⟩, t⟩ hrun
-    have hstart : 0 < velocityResponse V ε σ i ((p₀, d₀, o₀, s₀, ω₀), 0) := by
-      simpa [velocityResponse] using sub_pos.mpr hm
-    have hend := dIgt (ode := (motion 0 r v, time))
-      (domain := fun st => domain ε st ∧ UnitDirection st.1.2.1)
-      (pre := fun st => 0 < velocityResponse V ε σ i st)
-      (velocityResponse V ε σ i)
-      (fun ((_p, d, _o, s, _ω), _t) => s * (σ * d i + 1) + (V - σ * v i))
-      (velocityResponse_hasPrime V ε r σ v i _)
-      (fun _ h => h)
-      (fun st h => add_nonneg
-        (mul_nonneg h.1.2 (signed_direction_nonneg σ i st.1.2.1 hσ h.2))
-        (velocity_component_bound V σ v i hV hv hσ))
-      ((p₀, d₀, o₀, s₀, ω₀), 0) hstart ((p, d, o, s, ω), t) hrun
-    have hdom := dW (ode := (motion 0 r v, time))
-      (domain := fun st => domain ε st ∧ UnitDirection st.1.2.1)
-      (pre := fun _ => True) (fun _ h => h)
-      ((p₀, d₀, o₀, s₀, ω₀), 0) trivial ((p, d, o, s, ω), t) hrun
-    have hreserve := mul_nonneg (sub_nonneg.mpr hdom.1.1) (add_nonneg hdom.1.2 hV)
-    exact ⟨hdom.1.2, hdom.2, by dsimp [velocityResponse] at hend; linarith⟩
-
-@[reducible] def VelocityInv (p d o : Vec2) (s : ℝ) : Prop :=
-  0 ≤ s ∧ UnitDirection d ∧ PassiveSafe p o s
-
-@[reducible] def VelocityReady (V ε : ℝ) (p d o : Vec2) (s : ℝ) : Prop :=
-  UnitDirection d ∧ (s = 0 ∨ VelocitySafe V ε p o s)
-
-theorem velocity_phase (V ε r : ℝ) (hV : 0 ≤ V) (v p d o : Vec2) (s ω : ℝ)
-    (hv : v 0 ^ 2 + v 1 ^ 2 ≤ V ^ 2) (hd : UnitDirection d)
-    (hready : s = 0 ∨ VelocitySafe V ε p o s) :
-    ∀ res ∈ SetM.run (evolve (motion 0 r v, time) (domain ε) ((p, d, o, s, ω), 0)),
-      let ((pr, dr, or_, sr, _ω), _t) := res
-      VelocityInv pr dr or_ sr := by
-  rintro ⟨⟨pr, dr, or_, sr, ωr⟩, t⟩ hrun
-  have hdom := dW (ode := (motion 0 r v, time)) (domain := domain ε)
-    (pre := fun _ => True) (fun _ h => h)
-    ((p, d, o, s, ω), 0) trivial ((pr, dr, or_, sr, ωr), t) hrun
-  have hdr := motion_unit_preserved 0 r ε v
-    ((p, d, o, s, ω), 0) hd ((pr, dr, or_, sr, ωr), t) hrun
-  apply And.intro hdom.2 (And.intro hdr ?_)
-  intro hpos
-  rcases hready with rfl | hsafe
-  · have hs := speed_upper 0 r ε 0 v le_rfl
-      ((p, d, o, 0, ω), 0) le_rfl ((pr, dr, or_, sr, ωr), t) hrun
-    exact False.elim (not_lt_of_ge hs hpos)
-  · obtain ⟨i, σ, hσ, hm⟩ := signed_witness (ε * (s + V)) (p - o) hsafe
-    have h := velocity_response_signed V ε r σ v i hV hv hσ
-      ((p, d, o, s, ω), 0) ⟨rfl, hd, by simpa using hm⟩
-      ((pr, dr, or_, sr, ωr), t) hrun
-    exact (infNorm_pos_iff_distanceSq pr or_).mp
-      (h.2.2.trans_le (by simpa using signed_le_infNorm (pr - or_) i σ hσ))
-
-noncomputable def instantVelocityControl (V Ω ε : ℝ) (p _d o : Vec2) (s ω r : ℝ) :=
-  velocityRobotControl V Ω ε p o s ω r
-
-@[spec] theorem instantVelocityControl_spec (V Ω ε : ℝ) (p d o : Vec2) (s ω r : ℝ) :
-    ⦃UnitDirection d⦄ instantVelocityControl V Ω ε p d o s ω r
-    ⦃fun (s, _ω, _r, o) => VelocityReady V ε p d o s⦄ := by
-  unfold instantVelocityControl velocityRobotControl
-  vcgen
-  constructor
-  all_goals vcgen
-  all_goals simp_all
-
-noncomputable def velocityDyn (_V ε r : ℝ) (v p d o : Vec2) (s ω : ℝ) :=
-  dyn ε 0 r v p d o s ω
-
-@[spec] theorem velocityDyn_spec (V ε r : ℝ) (hV : 0 ≤ V) (v p d o : Vec2) (s ω : ℝ) :
-    ⦃v 0 ^ 2 + v 1 ^ 2 ≤ V ^ 2 ∧ VelocityReady V ε p d o s⦄
-    velocityDyn V ε r v p d o s ω
-    ⦃fun (p, d, o, s, _ω) => VelocityInv p d o s⦄ := by
-  unfold velocityDyn dyn
-  vcgen (errorOnMissingSpec := false)
-  rename_i hpre
-  simp only [SetM.wp_pure, binderNameHint]
-  exact velocity_phase V ε r hV v p d o s ω hpre.1 hpre.2.1 hpre.2.2
-
-noncomputable def dwps_velocity' (V Ω ε : ℝ) (hV : 0 ≤ V)
-    (p d o v : Vec2) (s ω r : ℝ) : SetM Result
-    requires VelocityInv p d o s
-    ensures res => VelocityInv res.p res.d res.o res.s
-    := do
-  let mut (p, d, o, s, ω, r, v) := (p, d, o, s, ω, r, v)
-  let n ← choose ℕ
-  for _ in [:n]
-      invariant _pref _suff => VelocityInv p d o s do
-    v ← ctrl_o V
-    let (s_new, ω_new, r_new, o_new) ← instantVelocityControl V Ω ε p d o s ω r
-    s := s_new
-    ω := ω_new
-    r := r_new
-    o := o_new
-    (p, d, o, s, ω) ← velocityDyn V ε r v p d o s ω
-  return { p, d, o, s, ω, r, v }
-
-theorem dwps_velocity_eq (V Ω ε : ℝ) (hV : 0 ≤ V)
-    (p d o v : Vec2) (s ω r : ℝ) :
-    dwps_velocity V Ω ε p d o v s ω r = dwps_velocity' V Ω ε hV p d o v s ω r := by rfl
-
-/-- Archive "Corollary 1.1: Velocity-controlled passive safety". -/
-theorem dwps_velocity_safe :
-    ∀ V Ω ε p d o v s ω r,
-      (0 ≤ V ∧ 0 < ε) → Initial p d o s →
-        ∀ res ∈ SetM.run (dwps_velocity V Ω ε p d o v s ω r),
-          PassiveSafe res.p res.o res.s := by
-  intro V Ω ε p d o v s ω r hb hi res hrun
-  have hinit : VelocityInv p d o s := by
-    rcases hi with ⟨rfl, _, hd⟩
-    exact ⟨le_rfl, hd, by simp [PassiveSafe]⟩
-  exact ((dwps_velocity'.spec V Ω ε hb.1 p d o v s ω r).le_wp hinit res hrun).2.2
-
 def orientationProjection : (Vec2 × Vec2 × Vec2 × ℝ × ℝ × ℝ) × ℝ →
     (Vec2 × Vec2 × Vec2 × ℝ × ℝ) × ℝ :=
   fun ((p, d, o, s, ω, _β), t) => ((p, d, o, s, ω), t)
 
 theorem orientation_projection (a r ε : ℝ) (v p d o : Vec2) (s ω β t : ℝ) :
-    ∀ res ∈ SetM.run (evolve (orientationMotion a r v, time) (orientationDomain ε)
+    ∀ res ∈ SetM.run (evolve (orientationMotion a r v, timeODE) (orientationDomain ε)
       ((p, d, o, s, ω, β), t)),
-      orientationProjection res ∈ SetM.run (evolve (motion a r v, time) (domain ε)
+      orientationProjection res ∈ SetM.run (evolve (motionODE a r timeODEime) (domain ε)
         ((p, d, o, s, ω), t)) := by
-  exact (evolveSemantic_spec (Evolvable.denotation (orientationMotion a r v, time))
+  exact (evolveSemantic_spec (Evolvable.denotation (orientationMotion a r v, timeODE))
     (orientationDomain ε) ((p, d, o, s, ω, β), t)).le_wp (by
     intro T hT path hevol
     apply SemanticODE.mem_evolveSemantic _ (domain ε) ((p, d, o, s, ω), t) T
@@ -1456,10 +1145,10 @@ noncomputable def curveError (r : ℝ) : (Vec2 × Vec2 × Vec2 × ℝ × ℝ × 
 
 theorem orientation_curve (a r ε : ℝ) (v : Vec2) (hr : r ≠ 0) :
     (fun st => curveError r st = 0)
-    [[evolve (orientationMotion a r v, time) (orientationDomain ε)]]
+    [[evolve (orientationMotion a r v, timeODE) (orientationDomain ε)]]
     (fun st => curveError r st = 0) := by
   apply dIeq (curveError r) (fun _ => 0)
-  · ode_deriv [curveError, orientationMotion, time]
+  · ode_deriv [curveError, orientationMotion, timeODE]
     field_simp
     ring
   · exact fun _ h => h
@@ -1471,20 +1160,20 @@ noncomputable def angularResponse (M b ε γ r σ : ℝ) :
     (M / b + 1) * (M / 2 * (ε - t) ^ 2 + (ε - t) * s)
 
 theorem angularResponse_hasPrime (M b ε γ r σ : ℝ) (v : Vec2) (D) :
-    HasPrime (Evolvable.denotation (orientationMotion M r v, time)) D
+    HasPrime (Evolvable.denotation (orientationMotion M r v, timeODE)) D
       (angularResponse M b ε γ r σ)
       (fun ((_p, _d, _o, s, ω, _β), _t) => s - σ * r * ω) := by
-  ode_deriv [angularResponse, stopDist, orientationMotion, time]
+  ode_deriv [angularResponse, stopDist, orientationMotion, timeODE]
 
 theorem angular_response (M b ε γ r σ : ℝ) (v : Vec2) (hb : 0 < b)
     (hr : r ≠ 0) (hM : M = -b ∨ 0 ≤ M) (hσ : σ = 1 ∨ σ = -1) :
     (fun st => curveError r st = 0 ∧ 0 < angularResponse M b ε γ r σ st)
-    [[evolve (orientationMotion M r v, time) (orientationDomain ε)]]
+    [[evolve (orientationMotion M r v, timeODE) (orientationDomain ε)]]
     (fun ((_p, _d, _o, s, _ω, β), _t) => σ * r * β + stopDist b s < γ * |r|) := by
   apply dC (cut := fun st => curveError r st = 0)
   · exact fun st h => orientation_curve M r ε v hr st h.1
   · intro st h res hrun
-    have hend := dIgt (ode := (orientationMotion M r v, time))
+    have hend := dIgt (ode := (orientationMotion M r v, timeODE))
       (domain := fun st => orientationDomain ε st ∧ curveError r st = 0)
       (pre := fun st => 0 < angularResponse M b ε γ r σ st)
       (angularResponse M b ε γ r σ)
@@ -1492,7 +1181,7 @@ theorem angular_response (M b ε γ r σ : ℝ) (v : Vec2) (hb : 0 < b)
       (angularResponse_hasPrime M b ε γ r σ v _)
       (fun _ h => h) ?_ st h.2 res hrun
     · rcases res with ⟨⟨p, d, o, s, ω, β⟩, t⟩
-      have hdom := dW (ode := (orientationMotion M r v, time))
+      have hdom := dW (ode := (orientationMotion M r v, timeODE))
         (domain := fun st => orientationDomain ε st ∧ curveError r st = 0)
         (pre := fun _ => True) (fun _ h => h) st trivial ((p, d, o, s, ω, β), t) hrun
       have hreserve : 0 ≤ (M / b + 1) * (M / 2 * (ε - t) ^ 2 + (ε - t) * s) :=
@@ -1521,7 +1210,7 @@ def OrientationReady (A b V ε γ : ℝ) (p d o : Vec2) (s a r β visible : ℝ)
   (a = -b ∧ OrientationInv b V γ p d o s r β visible) ∨
   (s = 0 ∧ a = 0 ∧ UnitDirection d ∧ r ≠ 0) ∨
   (a = A ∧ 0 ≤ s ∧ UnitDirection d ∧ r ≠ 0 ∧ β = 0 ∧
-    (0 < visible → Safe A b V ε p o s) ∧ stoppingMargin A b 0 ε s < γ * |r|)
+    (0 < visible → EnoughClearanceSS A b V ε p o s) ∧ stoppingMargin A b 0 ε s < γ * |r|)
 
 noncomputable def orientControl (A b V ε γ : ℝ) (p _d o : Vec2) (s ω r β visible : ℝ) :=
   orientationControl A b V ε γ p o s ω r β visible
@@ -1544,14 +1233,14 @@ theorem orientation_step (A b V ε γ a r visible : ℝ)
     (hA : 0 ≤ A) (hb : 0 < b) (hV : 0 ≤ V)
     (v p d o : Vec2) (s ω β : ℝ) (hv : v 0 ^ 2 + v 1 ^ 2 ≤ V ^ 2)
     (hcurve : ω * r = s) (hready : OrientationReady A b V ε γ p d o s a r β visible) :
-    ∀ res ∈ SetM.run (evolve (orientationMotion a r v, time) (orientationDomain ε)
+    ∀ res ∈ SetM.run (evolve (orientationMotion a r v, timeODE) (orientationDomain ε)
       ((p, d, o, s, ω, β), 0)),
       let ((pr, dr, or_, sr, _ω, βr), _t) := res
       OrientationInv b V γ pr dr or_ sr r βr visible := by
   rintro ⟨⟨pr, dr, or_, sr, ωr, βr⟩, t⟩ hrun
   have hproj := orientation_projection a r ε v p d o s ω β 0
     ((pr, dr, or_, sr, ωr, βr), t) hrun
-  have hdom := dW (ode := (motion a r v, time)) (domain := domain ε)
+  have hdom := dW (ode := (motionODE a r timeODEime)) (domain := domain ε)
     (pre := fun _ => True) (fun _ h => h)
     ((p, d, o, s, ω), 0) trivial ((pr, dr, or_, sr, ωr), t) hproj
   have hcurve' : curveError r ((p, d, o, s, ω, β), 0) = 0 := by
@@ -1570,7 +1259,7 @@ theorem orientation_step (A b V ε γ a r visible : ℝ)
     rcases hinv hstartpos with hclear | ⟨hvis, hturn⟩
     · exact Or.inl ((passive_response_clearance (-b) b V ε (-b) r hb hV (.inl rfl)
         le_rfl v p d o s ω hv hd
-        (by simpa [Safe, stoppingMargin, hb.ne'] using hclear)
+        (by simpa [EnoughClearanceSS, stoppingMargin, hb.ne'] using hclear)
         ((pr, dr, or_, sr, ωr), t) hproj).2.2 hpos)
     · have hturnres : TurnSafe b γ r sr βr := by
         intro σ hσ
@@ -1606,7 +1295,7 @@ theorem orientation_step (A b V ε γ a r visible : ℝ)
 
 noncomputable def orientStep (_A _b _V ε _γ a r _visible : ℝ)
     (v p d o : Vec2) (s ω β : ℝ) :=
-  evolve (orientationMotion a r v, time) (orientationDomain ε) ((p, d, o, s, ω, β), 0)
+  evolve (orientationMotion a r v, timeODE) (orientationDomain ε) ((p, d, o, s, ω, β), 0)
 
 @[spec] theorem orientStep_spec (A b V ε γ a r visible : ℝ)
     (hA : 0 ≤ A) (hb : 0 < b) (hV : 0 ≤ V) (v p d o : Vec2) (s ω β : ℝ) :
@@ -1622,13 +1311,13 @@ noncomputable def dwpos' (A b V ε γ : ℝ) (hA : 0 ≤ A) (hb : 0 < b) (hV : 0
     (p d o v : Vec2) (s ω r β visible : ℝ) :
     SetM OrientationResult
     requires OrientationInv b V γ p d o s r β visible
-    ensures res => OrientationInv b V γ res.p res.d res.o res.s res.r res.β res.visible
+    ensures res => OrientationInv b V γ res.positidirectobstacspeedeonn res.d res.o res.s res.r res.β res.visible
     := do
   let mut (p, d, o, s, ω, r, v, β, visible) := (p, d, o, s, ω, r, v, β, visible)
   let n ← choose ℕ
   for _ in [:n]
       invariant _pref _suff => OrientationInv b V γ p d o s r β visible do
-    v ← ctrl_o V
+    v ← ctrl_obs V
     let (a, ω_new, r_new, o_new, β_new, visible_new) ←
       orientControl A b V ε γ p d o s ω r β visible
     ω := ω_new
@@ -1640,7 +1329,7 @@ noncomputable def dwpos' (A b V ε γ : ℝ) (hA : 0 ≤ A) (hb : 0 < b) (hV : 0
     ensure (ω * r = s)
     let (res, _t) ← orientStep A b V ε γ a r visible v p d o s ω β
     (p, d, o, s, ω, β) := res
-  return { p, d, o, s, ω, r, v, β, visible }
+  return { posdirobsspeedaclectiontion, d, o, s, ω, r, v, β, visible }
 
 theorem dwpos_eq (A b V ε γ : ℝ) (hA : 0 ≤ A) (hb : 0 < b) (hV : 0 ≤ V)
     (p d o v : Vec2) (s ω r β visible : ℝ) :
@@ -1670,7 +1359,7 @@ theorem dwpos_safe :
       Bounds A b V ε → 0 < γ →
       (Initial p d o s ∧ β = 0 ∧ r ≠ 0) →
         ∀ res ∈ SetM.run (dwpos A b V ε γ p d o v s ω r β visible),
-          0 < res.s → 0 < distanceSq res.p res.o ∨
+          0 < res.speed → 0 < distanceSq res.positiobstaclen res.o ∨
             (¬0 < res.visible ∧ |res.β| < γ) := by
   intro A b V ε γ p d o v s ω r β visible hbounds _hγ hinit res hrun
   rw [dwpos_eq A b V ε γ hbounds.1 hbounds.2.1 hbounds.2.2.1] at hrun
@@ -1680,182 +1369,21 @@ theorem dwpos_safe :
   rcases hinit with ⟨⟨rfl, _, hd⟩, _, hr⟩
   exact ⟨le_rfl, hd, hr, by simp⟩
 
-/-! ## Archive Corollary 2: Velocity-controlled passive orientation safety -/
-
-noncomputable def velocityAngularResponse (ε γ r σ : ℝ) :
-    (Vec2 × Vec2 × Vec2 × ℝ × ℝ × ℝ) × ℝ → ℝ :=
-  fun ((_p, _d, _o, s, _ω, β), t) => γ * |r| - σ * r * β - (ε - t) * s
-
-theorem velocityAngularResponse_hasPrime (ε γ r σ : ℝ) (v : Vec2) (D) :
-    HasPrime (Evolvable.denotation (orientationMotion 0 r v, time)) D
-      (velocityAngularResponse ε γ r σ)
-      (fun ((_p, _d, _o, s, ω, _β), _t) => s - σ * r * ω) := by
-  ode_deriv [velocityAngularResponse, orientationMotion, time]
-
-theorem velocity_angular_signed (ε γ r σ : ℝ) (v : Vec2)
-    (hr : r ≠ 0) (hσ : σ = 1 ∨ σ = -1) :
-    (fun st => curveError r st = 0 ∧ 0 < velocityAngularResponse ε γ r σ st)
-    [[evolve (orientationMotion 0 r v, time) (orientationDomain ε)]]
-    (fun ((_p, _d, _o, _s, _ω, β), _t) => σ * r * β < γ * |r|) := by
-  apply dC (cut := fun st => curveError r st = 0)
-  · exact fun st h => orientation_curve 0 r ε v hr st h.1
-  · intro st h res hrun
-    have hend := dIgt (ode := (orientationMotion 0 r v, time))
-      (domain := fun st => orientationDomain ε st ∧ curveError r st = 0)
-      (pre := fun st => 0 < velocityAngularResponse ε γ r σ st)
-      (velocityAngularResponse ε γ r σ)
-      (fun ((_p, _d, _o, s, ω, _β), _t) => s - σ * r * ω)
-      (velocityAngularResponse_hasPrime ε γ r σ v _)
-      (fun _ h => h) ?_ st h.2 res hrun
-    · rcases res with ⟨⟨p, d, o, s, ω, β⟩, t⟩
-      have hdom := dW (ode := (orientationMotion 0 r v, time))
-        (domain := fun st => orientationDomain ε st ∧ curveError r st = 0)
-        (pre := fun _ => True) (fun _ h => h) st trivial ((p, d, o, s, ω, β), t) hrun
-      have hreserve := mul_nonneg (sub_nonneg.mpr hdom.1.1) hdom.1.2
-      dsimp [velocityAngularResponse] at hend ⊢
-      linarith
-    · rintro ⟨⟨p, d, o, s, ω, β⟩, t⟩ ⟨hdom, hcurve⟩
-      dsimp [curveError] at hcurve
-      rcases hσ with rfl | rfl <;> dsimp <;> nlinarith [hdom.2]
-
-@[reducible] def VelocityOrientationInv (γ : ℝ) (p d o : Vec2)
-    (s r β visible : ℝ) : Prop :=
-  0 ≤ s ∧ UnitDirection d ∧ r ≠ 0 ∧
-    (0 < s → 0 < distanceSq p o ∨ (¬0 < visible ∧ |β| < γ))
-
-@[reducible] def VelocityOrientationReady (V ε γ : ℝ) (p d o : Vec2)
-    (s r β visible : ℝ) : Prop :=
-  UnitDirection d ∧ r ≠ 0 ∧ (s = 0 ∨
-    (β = 0 ∧ (0 < visible → VelocitySafe V ε p o s) ∧ ε * s < γ * |r|))
-
-theorem velocity_orientation_phase (V ε γ r visible : ℝ) (hV : 0 ≤ V)
-    (v p d o : Vec2) (s ω β : ℝ) (hv : v 0 ^ 2 + v 1 ^ 2 ≤ V ^ 2)
-    (hcurve : ω * r = s) (hready : VelocityOrientationReady V ε γ p d o s r β visible) :
-    ∀ res ∈ SetM.run (evolve (orientationMotion 0 r v, time) (orientationDomain ε)
-      ((p, d, o, s, ω, β), 0)),
-      let ((pr, dr, or_, sr, _ω, βr), _t) := res
-      VelocityOrientationInv γ pr dr or_ sr r βr visible := by
-  rintro ⟨⟨pr, dr, or_, sr, ωr, βr⟩, t⟩ hrun
-  rcases hready with ⟨hd, hr, hready⟩
-  have hproj := orientation_projection 0 r ε v p d o s ω β 0
-    ((pr, dr, or_, sr, ωr, βr), t) hrun
-  have hdom := dW (ode := (motion 0 r v, time)) (domain := domain ε)
-    (pre := fun _ => True) (fun _ h => h)
-    ((p, d, o, s, ω), 0) trivial ((pr, dr, or_, sr, ωr), t) hproj
-  have hdr := motion_unit_preserved 0 r ε v
-    ((p, d, o, s, ω), 0) hd ((pr, dr, or_, sr, ωr), t) hproj
-  apply And.intro hdom.2 (And.intro hdr (And.intro hr ?_))
-  intro hpos
-  rcases hready with rfl | ⟨rfl, hvis, hturn⟩
-  · have hs := speed_upper 0 r ε 0 v le_rfl
-      ((p, d, o, 0, ω), 0) le_rfl ((pr, dr, or_, sr, ωr), t) hproj
-    exact False.elim (not_lt_of_ge hs hpos)
-  · by_cases hvisible : 0 < visible
-    · exact Or.inl ((velocity_phase V ε r hV v p d o s ω hv hd (.inr (hvis hvisible))
-        ((pr, dr, or_, sr, ωr), t) hproj).2.2 hpos)
-    · have hbound (σ : ℝ) (hσ : σ = 1 ∨ σ = -1) : σ * r * βr < γ * |r| := by
-        apply velocity_angular_signed ε γ r σ v hr hσ
-          ((p, d, o, s, ω, 0), 0) ?_ ((pr, dr, or_, sr, ωr, βr), t) hrun
-        constructor
-        · dsimp [curveError]
-          nlinarith [hcurve]
-        · dsimp [velocityAngularResponse]
-          simp only [mul_zero, sub_zero]
-          linarith
-      have hab : |r * βr| < γ * |r| :=
-        abs_lt.mpr ⟨by nlinarith [hbound (-1) (.inr rfl)],
-          by nlinarith [hbound 1 (.inl rfl)]⟩
-      rw [abs_mul] at hab
-      have hβ : |βr| < γ := by nlinarith [abs_pos.mpr hr]
-      exact Or.inr ⟨hvisible, hβ⟩
-
-noncomputable def instantOrientationControl (V ε γ : ℝ) (p _d o : Vec2)
-    (s ω r β visible : ℝ) :=
-  velocityOrientationControl V ε γ p o s ω r β visible
-
-@[spec] theorem instantOrientationControl_spec (V ε γ : ℝ) (p d o : Vec2)
-    (s ω r β visible : ℝ) :
-    ⦃UnitDirection d ∧ r ≠ 0⦄ instantOrientationControl V ε γ p d o s ω r β visible
-    ⦃fun (s, _ω, r, o, β, visible) => VelocityOrientationReady V ε γ p d o s r β visible⦄ := by
-  unfold instantOrientationControl velocityOrientationControl
-  vcgen
-  constructor
-  all_goals vcgen
-  all_goals simp_all
-
-noncomputable def velocityOrientationStep (_V ε _γ r _visible : ℝ)
-    (v p d o : Vec2) (s ω β : ℝ) :=
-  evolve (orientationMotion 0 r v, time) (orientationDomain ε) ((p, d, o, s, ω, β), 0)
-
-@[spec] theorem velocityOrientationStep_spec (V ε γ r visible : ℝ) (hV : 0 ≤ V)
-    (v p d o : Vec2) (s ω β : ℝ) :
-    ⦃v 0 ^ 2 + v 1 ^ 2 ≤ V ^ 2 ∧ ω * r = s ∧
-      VelocityOrientationReady V ε γ p d o s r β visible⦄
-    velocityOrientationStep V ε γ r visible v p d o s ω β
-    ⦃fun ((p, d, o, s, _ω, β), _t) => VelocityOrientationInv γ p d o s r β visible⦄ := by
-  exact ⟨fun h => velocity_orientation_phase V ε γ r visible hV
-    v p d o s ω β h.1 h.2.1 h.2.2⟩
-
-noncomputable def dwpos_velocity' (V ε γ : ℝ) (hV : 0 ≤ V)
-    (p d o v : Vec2) (s ω r β visible : ℝ) :
-    SetM OrientationResult
-    requires VelocityOrientationInv γ p d o s r β visible
-    ensures res =>
-      VelocityOrientationInv γ res.p res.d res.o res.s res.r res.β res.visible
-    := do
-  let mut (p, d, o, s, ω, r, v, β, visible) := (p, d, o, s, ω, r, v, β, visible)
-  let n ← choose ℕ
-  for _ in [:n]
-      invariant _pref _suff => VelocityOrientationInv γ p d o s r β visible do
-    v ← ctrl_o V
-    let (s_new, ω_new, r_new, o_new, β_new, visible_new) ←
-      instantOrientationControl V ε γ p d o s ω r β visible
-    s := s_new
-    ω := ω_new
-    r := r_new
-    o := o_new
-    β := β_new
-    visible := visible_new
-    ω ← choose ℝ
-    ensure (ω * r = s)
-    let (res, _t) ← velocityOrientationStep V ε γ r visible v p d o s ω β
-    (p, d, o, s, ω, β) := res
-  return { p, d, o, s, ω, r, v, β, visible }
-
-theorem dwpos_velocity_eq (V ε γ : ℝ) (hV : 0 ≤ V)
-    (p d o v : Vec2) (s ω r β visible : ℝ) :
-    dwpos_velocity V ε γ p d o v s ω r β visible =
-      dwpos_velocity' V ε γ hV p d o v s ω r β visible := by rfl
-
-/-- Archive "Corollary 2: Velocity-controlled passive orientation safety". -/
-theorem dwpos_velocity_safe :
-    ∀ V ε γ p d o v s ω r β visible,
-      (0 ≤ V ∧ 0 < ε ∧ 0 < γ) → (Initial p d o s ∧ β = 0 ∧ r ≠ 0) →
-        ∀ res ∈ SetM.run (dwpos_velocity V ε γ p d o v s ω r β visible),
-          0 < res.s → 0 < distanceSq res.p res.o ∨
-            (¬0 < res.visible ∧ |res.β| < γ) := by
-  intro V ε γ p d o v s ω r β visible hb hi res hrun
-  have hinit : VelocityOrientationInv γ p d o s r β visible := by
-    rcases hi with ⟨⟨rfl, _, hd⟩, _, hr⟩
-    exact ⟨le_rfl, hd, hr, by simp⟩
-  exact ((dwpos_velocity'.spec V ε γ hb.1 p d o v s ω r β visible).le_wp
-    hinit res hrun).2.2.2
-
 theorem passiveResponse_offset_preserved (M b V ε a r σ C : ℝ) (v : Vec2) (i : Fin 2)
     (hb : 0 < b) (hV : 0 ≤ V) (hM : M = -b ∨ 0 ≤ M) (ha : a ≤ M)
     (hv : v 0 ^ 2 + v 1 ^ 2 ≤ V ^ 2) (hσ : σ = 1 ∨ σ = -1) :
     (fun st => UnitDirection st.1.2.1 ∧ C < passiveResponse M b V ε σ i st)
-    [[evolve (motion a r v, time) (domain ε)]]
+    [[evolve (motionODE a r timeODEime) (domain ε)]]
     (fun st => UnitDirection st.1.2.1 ∧ C < passiveResponse M b V ε σ i st) := by
   apply dC (cut := fun st => UnitDirection st.1.2.1)
   · exact fun st h => motion_unit_preserved a r ε v st h.1
   · intro st h res hrun
-    have hdom := dW (ode := (motion a r v, time))
+    have hdom := dW (ode := (motionODE a r timeODEime))
       (domain := fun st => domain ε st ∧ UnitDirection st.1.2.1)
       (pre := fun _ => True) (fun _ h => h) st trivial res hrun
     apply And.intro hdom.2
     apply sub_pos.mp
-    apply dIgt (ode := (motion a r v, time))
+    apply dIgt (ode := (motionODE a r timeODEime))
       (domain := fun st => domain ε st ∧ UnitDirection st.1.2.1)
       (pre := fun st => C < passiveResponse M b V ε σ i st)
       (fun st => passiveResponse M b V ε σ i st - C)
@@ -1882,7 +1410,7 @@ theorem friendly_clearance (M b V ε a r C : ℝ) (hb : 0 < b) (hV : 0 ≤ V)
     (hM : M = -b ∨ 0 ≤ M) (ha : a ≤ M) (v p d o : Vec2) (s ω : ℝ)
     (hv : v 0 ^ 2 + v 1 ^ 2 ≤ V ^ 2) (hd : UnitDirection d)
     (hsafe : stoppingMargin M b V ε s + C < infNorm (p - o)) :
-    ∀ res ∈ SetM.run (evolve (motion a r v, time) (domain ε) ((p, d, o, s, ω), 0)),
+    ∀ res ∈ SetM.run (evolve (motionODE a r timeODEime) (domain ε) ((p, d, o, s, ω), 0)),
       let ((pr, dr, or_, sr, _ω), _t) := res
       FriendlyInv b V C pr dr or_ sr := by
   obtain ⟨i, σ, hσ, hmargin⟩ := signed_witness (stoppingMargin M b V ε s + C) (p - o) hsafe
@@ -1893,7 +1421,7 @@ theorem friendly_clearance (M b V ε a r C : ℝ) (hb : 0 < b) (hV : 0 ≤ V)
   rintro ⟨⟨pr, dr, or_, sr, ωr⟩, t⟩ hrun
   have h := passiveResponse_offset_preserved M b V ε a r σ C v i hb hV hM ha hv hσ
     ((p, d, o, s, ω), 0) ⟨hd, hstart⟩ ((pr, dr, or_, sr, ωr), t) hrun
-  have hdom := dW (ode := (motion a r v, time)) (domain := domain ε)
+  have hdom := dW (ode := (motionODE a r timeODEime)) (domain := domain ε)
     (pre := fun _ => True) (fun _ h => h)
     ((p, d, o, s, ω), 0) trivial ((pr, dr, or_, sr, ωr), t) hrun
   have hreserve : 0 ≤ (M / b + 1) * (M / 2 * (ε - t) ^ 2 + (ε - t) * (sr + V)) :=
@@ -1906,11 +1434,11 @@ theorem friendly_clearance (M b V ε a r C : ℝ) (hb : 0 < b) (hV : 0 ≤ V)
 
 theorem stopped_friendly (b V C ε a r : ℝ) (v : Vec2) (ha : a ≤ 0) :
     (fun ((_p, d, _o, s, _ω), _t) => s = 0 ∧ UnitDirection d)
-    [[evolve (motion a r v, time) (domain ε)]]
+    [[evolve (motionODE a r timeODEime) (domain ε)]]
     (fun ((p, d, o, s, _ω), _t) => FriendlyInv b V C p d o s) := by
   intro st h res hrun
   have hspeed := speed_upper a r ε 0 v ha st h.1.le res hrun
-  have hdom := dW (ode := (motion a r v, time)) (domain := domain ε)
+  have hdom := dW (ode := (motionODE a r timeODEime)) (domain := domain ε)
     (pre := fun _ => True) (fun _ h => h) st trivial res hrun
   exact ⟨hdom.2, motion_unit_preserved a r ε v st h.2 res hrun,
     fun hpos => False.elim (not_lt_of_ge hspeed hpos)⟩
@@ -1922,7 +1450,7 @@ def FriendlyReady (A b V ε C : ℝ) (p d o : Vec2) (s a : ℝ) : Prop :=
   (a = A ∧ UnitDirection d ∧ stoppingMargin A b V ε s + C < infNorm (p - o))
 
 noncomputable def friendlyControl (A b V Ω ε C : ℝ) (p _d o : Vec2) (s sm ω r : ℝ) :=
-  ctrl_r b Ω (pure A) (fun p o s _ => stoppingMargin A b V ε s + C < infNorm (p - o)) p o s sm ω r
+  ctrl_robot b Ω (pure A) (fun p o s _ => stoppingMargin A b V ε s + C < infNorm (p - o)) p o s sm ω r
 
 noncomputable def friendlyDyn (_A _b _V ε _C a r : ℝ) (v p d o : Vec2) (s ω : ℝ) :=
   dyn ε a r v p d o s ω
@@ -1930,7 +1458,7 @@ noncomputable def friendlyDyn (_A _b _V ε _C a r : ℝ) (v p d o : Vec2) (s ω 
 @[spec] theorem friendlyControl_spec (A b V Ω ε C : ℝ) (p d o : Vec2) (s sm ω r : ℝ) :
     ⦃sm = s ∧ FriendlyInv b V C p d o s⦄ friendlyControl A b V Ω ε C p d o s sm ω r
     ⦃fun (a, _ω, _r, o) => FriendlyReady A b V ε C p d o s a⦄ := by
-  unfold friendlyControl ctrl_r
+  unfold friendlyControl ctrl_robot
   vcgen
   constructor
   · vcgen
@@ -1963,7 +1491,7 @@ noncomputable def dwpfs' (A b bo τ V Ω ε : ℝ) (hA : 0 ≤ A) (hb : 0 < b) (
     (p d o v : Vec2) (s ω r : ℝ) : SetM Result
     requires FriendlyInv b V (friendlyMargin bo τ V) p d o s ∧ v 0 ^ 2 + v 1 ^ 2 ≤ V ^ 2
     ensures res =>
-      FriendlyInv b V (friendlyMargin bo τ V) res.p res.d res.o res.s ∧
+      FriendlyInv b V (friendlyMargin bo τ V) res.positidirectobstacspeedeonn res.d res.o res.s ∧
         res.v 0 ^ 2 + res.v 1 ^ 2 ≤ V ^ 2
     := do
   let mut (p, d, o, s, ω, r, v) := (p, d, o, s, ω, r, v)
@@ -1972,7 +1500,7 @@ noncomputable def dwpfs' (A b bo τ V Ω ε : ℝ) (hA : 0 ≤ A) (hb : 0 < b) (
       invariant _pref _suff =>
         FriendlyInv b V (friendlyMargin bo τ V) p d o s ∧ v 0 ^ 2 + v 1 ^ 2 ≤ V ^ 2 do
     let (pMeasured, sMeasured) ← pure (p, s)
-    v ← ctrl_o V
+    v ← ctrl_obs V
     let (a, ω_new, r_new, o_new) ←
       friendlyControl A b V Ω ε (friendlyMargin bo τ V) pMeasured d o s sMeasured ω r
     ω := ω_new
@@ -1980,7 +1508,7 @@ noncomputable def dwpfs' (A b bo τ V Ω ε : ℝ) (hA : 0 ≤ A) (hb : 0 < b) (
     o := o_new
     let aActual ← pure a
     (p, d, o, s, ω) ← friendlyDyn A b V ε (friendlyMargin bo τ V) aActual r v p d o s ω
-  return { p, d, o, s, ω, r, v }
+  return { posdirobsspeedaclectiontion, d, o, s, ω, r, v }
 
 theorem dwpfs_eq (A b bo τ V Ω ε : ℝ) (hA : 0 ≤ A) (hb : 0 < b) (hV : 0 ≤ V)
     (p d o v : Vec2) (s ω r : ℝ) :
@@ -2039,7 +1567,7 @@ theorem reach_run {σ : Type} (step : σ → SetM σ) (x y : σ)
 noncomputable def obstacleStep (bo V ε : ℝ) (do_ : Vec2) (st : Vec2 × ℝ) : SetM (Vec2 × ℝ) := do
   let ao ← choose ℝ
   ensure (-bo ≤ ao ∧ st.2 + ao * ε ≤ V)
-  let (res, _t) ← evolve (obstacleMotion do_ ao, time) (obstacleDomain ε) (st, 0)
+  let (res, _t) ← evolve (obstacleMotion do_ ao, timeODE) (obstacleDomain ε) (st, 0)
   return res
 
 theorem obstacle_eq_loop (bo V ε : ℝ) (do_ o : Vec2) (so : ℝ) :
@@ -2051,7 +1579,7 @@ theorem obstacle_eq_loop (bo V ε : ℝ) (do_ o : Vec2) (so : ℝ) :
 theorem obstacle_brake_evolution (bo ε so T : ℝ) (do_ o : Vec2)
     (hbo : 0 < bo) (hT : 0 ≤ T) (hTε : T ≤ ε) (hstop : 0 ≤ so - bo * T) :
     ((o + (so * T - bo / 2 * T ^ 2) • do_, so - bo * T), T) ∈
-      SetM.run (evolve (obstacleMotion do_ (-bo), time) (obstacleDomain ε) ((o, so), 0)) := by
+      SetM.run (evolve (obstacleMotion do_ (-bo), timeODE) (obstacleDomain ε) ((o, so), 0)) := by
   apply SemanticODE.mem_evolveSemantic _ (obstacleDomain ε) ((o, so), 0) T
     (fun t => ((o + (so * t - bo / 2 * t ^ 2) • do_, so - bo * t), t)) hT
   constructor
@@ -2189,7 +1717,7 @@ theorem dwpfs_safe :
     ∀ A b bo τ V Ω ε p d o v s ω r,
       Bounds A b V ε → 0 ≤ τ → 0 < bo → FriendlyInitial bo τ V p d o v s →
         ∀ res ∈ SetM.run (dwpfs A b bo τ V Ω ε p d o v s ω r),
-          PassiveFriendlySafe bo τ V ε res.p res.o res.v res.s := by
+          PassiveFriendlySafe bo τ V ε res.positiobstaclen respeed.o res.v res.s := by
   intro A b bo τ V Ω ε p d o v s ω r hbounds hτ hbo hinit res hrun
   rw [dwpfs_eq A b bo τ V Ω ε hbounds.1 hbounds.2.1 hbounds.2.2.1] at hrun
   have hinv := (dwpfs'.spec A b bo τ V Ω ε hbounds.1 hbounds.2.1 hbounds.2.2.1
@@ -2202,7 +1730,7 @@ theorem dwpfs_safe :
     apply clearance_sq (friendlyMargin bo τ V) _ _
       (add_nonneg (div_nonneg (sq_nonneg V) (by positivity)) (mul_nonneg hτ hbounds.2.2.1))
     have hclear := hinv.1.2.2 hpos
-    have hstop : 0 ≤ stopDist b res.s :=
+    have hstop : 0 ≤ stopDist b res.speed :=
       div_nonneg (sq_nonneg _) (mul_nonneg (by norm_num) hbounds.2.1.le)
     have hmove := div_nonneg (mul_nonneg hbounds.2.2.1 hinv.1.1) hbounds.2.1.le
     linarith
@@ -2217,35 +1745,35 @@ noncomputable def linePositionError (a p₀ s₀ : ℝ) : (ℝ × ℝ) × ℝ �
   fun ((p, _s), t) => p - p₀ - s₀ * t - a / 2 * t ^ 2
 
 theorem line_exact (a ε p₀ s₀ : ℝ) :
-    ∀ res ∈ SetM.run (evolve (lineMotion a, time) (lineDomain ε) ((p₀, s₀), 0)),
+    ∀ res ∈ SetM.run (evolve (lineMotion a, timeODE) (lineDomain ε) ((p₀, s₀), 0)),
       let ((p, s), t) := res
       0 ≤ t ∧ t ≤ ε ∧ 0 ≤ s ∧ s = s₀ + a * t ∧ p = p₀ + s₀ * t + a / 2 * t ^ 2 := by
-  have hsprime : HasPrime (Evolvable.denotation (lineMotion a, time)) (lineDomain ε)
+  have hsprime : HasPrime (Evolvable.denotation (lineMotion a, timeODE)) (lineDomain ε)
       (lineSpeedError a s₀) (fun _ => 0) := by
-    ode_deriv [lineSpeedError, lineMotion, time]
-  have hspeed := dIeq (ode := (lineMotion a, time)) (domain := lineDomain ε)
+    ode_deriv [lineSpeedError, lineMotion, timeODE]
+  have hspeed := dIeq (ode := (lineMotion a, timeODE)) (domain := lineDomain ε)
     (pre := fun st => lineSpeedError a s₀ st = 0)
     (lineSpeedError a s₀) (fun _ => 0) hsprime (fun _ h => h) (fun _ _ => rfl)
   have hposition :
       (fun st => lineSpeedError a s₀ st = 0 ∧ linePositionError a p₀ s₀ st = 0)
-      [[evolve (lineMotion a, time) (lineDomain ε)]]
+      [[evolve (lineMotion a, timeODE) (lineDomain ε)]]
       (fun st => linePositionError a p₀ s₀ st = 0) := by
     apply dC (cut := fun st => lineSpeedError a s₀ st = 0)
     · exact fun st h => hspeed st h.1
     · apply dIeq (linePositionError a p₀ s₀) (lineSpeedError a s₀)
-      · ode_deriv [linePositionError, lineSpeedError, lineMotion, time]
+      · ode_deriv [linePositionError, lineSpeedError, lineMotion, timeODE]
         grind
       · exact fun _ h => h.2
       · exact fun _ h => h.2
-  have htprime : HasPrime (Evolvable.denotation (lineMotion a, time)) (lineDomain ε)
-      (fun st => st.2) (fun _ => 1) := by ode_deriv [lineMotion, time]
+  have htprime : HasPrime (Evolvable.denotation (lineMotion a, timeODE)) (lineDomain ε)
+      (fun st => st.2) (fun _ => 1) := by ode_deriv [lineMotion, timeODE]
   rintro ⟨⟨p, s⟩, t⟩ hrun
   have hs := hspeed ((p₀, s₀), 0) (by simp [lineSpeedError]) ((p, s), t) hrun
   have hp := hposition ((p₀, s₀), 0) (by simp [lineSpeedError, linePositionError]) ((p, s), t) hrun
-  have ht := dIge (ode := (lineMotion a, time)) (domain := lineDomain ε)
+  have ht := dIge (ode := (lineMotion a, timeODE)) (domain := lineDomain ε)
     (pre := fun st => 0 ≤ st.2) (fun st => st.2) (fun _ => 1) htprime
     (fun _ h => h) (fun _ _ => by norm_num) ((p₀, s₀), 0) le_rfl ((p, s), t) hrun
-  have hdom := dW (ode := (lineMotion a, time)) (domain := lineDomain ε)
+  have hdom := dW (ode := (lineMotion a, timeODE)) (domain := lineDomain ε)
     (pre := fun _ => True) (fun _ h => h) ((p₀, s₀), 0) trivial ((p, s), t) hrun
   exact ⟨ht, hdom.1, hdom.2, by dsimp [lineSpeedError] at hs; linarith,
     by dsimp [linePositionError] at hp; linarith⟩
@@ -2284,7 +1812,7 @@ noncomputable def waypointCtrl (A b ε g Δg Vg p s : ℝ) :=
 theorem waypoint_phase (A b ε g Δg Vg p s a : ℝ)
     (hbounds : WaypointBounds A b ε Δg Vg)
     (hready : WaypointReady A b ε g Δg Vg p s a) :
-    ∀ res ∈ SetM.run (evolve (lineMotion a, time) (lineDomain ε) ((p, s), 0)),
+    ∀ res ∈ SetM.run (evolve (lineMotion a, timeODE) (lineDomain ε) ((p, s), 0)),
       WaypointInv b g Δg Vg res.1.1 res.1.2 := by
   rcases hbounds with ⟨hA, hb, hε, hVg, hΔg⟩
   have hV : 0 ≤ Vg := by nlinarith
@@ -2328,7 +1856,7 @@ theorem waypoint_phase (A b ε g Δg Vg p s a : ℝ)
     exact ⟨hsr, hsrV, by linarith⟩
 
 noncomputable def waypointDyn (_A _b ε _g _Δg _Vg p s a : ℝ) :=
-  evolve (lineMotion a, time) (lineDomain ε) ((p, s), 0)
+  evolve (lineMotion a, timeODE) (lineDomain ε) ((p, s), 0)
 
 @[spec] theorem waypointDyn_spec (A b ε g Δg Vg p s a : ℝ)
     (hbounds : WaypointBounds A b ε Δg Vg) :
@@ -2356,7 +1884,7 @@ theorem dwwp_eq (A b ε g Δg Vg p s : ℝ) (hbounds : WaypointBounds A b ε Δg
 theorem line_evolution (a ε p s T : ℝ) (hs : 0 ≤ s) (hT : 0 ≤ T) (hTε : T ≤ ε)
     (hsT : 0 ≤ s + a * T) :
     ((p + s * T + a / 2 * T ^ 2, s + a * T), T) ∈
-      SetM.run (evolve (lineMotion a, time) (lineDomain ε) ((p, s), 0)) := by
+      SetM.run (evolve (lineMotion a, timeODE) (lineDomain ε) ((p, s), 0)) := by
   apply SemanticODE.mem_evolveSemantic _ (lineDomain ε) ((p, s), 0) T
     (fun t => ((p + s * t + a / 2 * t ^ 2, s + a * t), t)) hT
   constructor
@@ -2382,7 +1910,7 @@ theorem line_evolution (a ε p s T : ℝ) (hs : 0 ≤ s) (hT : 0 ≤ T) (hTε : 
 
 noncomputable def waypointStep (A b ε g Δg Vg : ℝ) (st : ℝ × ℝ) : SetM (ℝ × ℝ) := do
   let a ← waypointControl A b ε g Δg Vg st.1 st.2
-  let (res, _t) ← evolve (lineMotion a, time) (lineDomain ε) (st, 0)
+  let (res, _t) ← evolve (lineMotion a, timeODE) (lineDomain ε) (st, 0)
   return res
 
 theorem dwwp_eq_loop (A b ε g Δg Vg p s : ℝ) :
@@ -2486,12 +2014,12 @@ def intersectionProjection (robot : Bool) : (ℝ × ℝ × ℝ × ℝ) × ℝ �
   fun ((p, s, o, v), t) => if robot then ((p, s), t) else ((o, v), t)
 
 theorem intersection_projection (robot : Bool) (a ao ε Vmin p s o v : ℝ) (hVmin : 0 ≤ Vmin) :
-    ∀ res ∈ SetM.run (evolve (intersectionMotion a ao, time) (intersectionDomain ε Vmin)
+    ∀ res ∈ SetM.run (evolve (intersectionMotion a ao, timeODE) (intersectionDomain ε Vmin)
       ((p, s, o, v), 0)),
       intersectionProjection robot res ∈ SetM.run
-        (evolve (lineMotion (if robot then a else ao), time) (lineDomain ε)
+        (evolve (lineMotion (if robot then a else ao), timeODE) (lineDomain ε)
           (intersectionProjection robot ((p, s, o, v), 0))) := by
-  exact (evolveSemantic_spec (Evolvable.denotation (intersectionMotion a ao, time))
+  exact (evolveSemantic_spec (Evolvable.denotation (intersectionMotion a ao, timeODE))
     (intersectionDomain ε Vmin) ((p, s, o, v), 0)).le_wp (by
     intro T hT path hevol
     apply SemanticODE.mem_evolveSemantic _ (lineDomain ε)
@@ -2622,7 +2150,7 @@ theorem intersection_phase (A b Vmin ε p s o v a ao : ℝ)
     (hA : 0 < A) (hb : 0 < b) (hV : 0 < Vmin) (hε : 0 < ε)
     (hs₀ : 0 ≤ s) (hv₀ : Vmin ≤ v) (hao : ao ≤ A)
     (hready : IntersectionReady A b Vmin ε p s o v a) :
-    ∀ res ∈ SetM.run (evolve (intersectionMotion a ao, time) (intersectionDomain ε Vmin)
+    ∀ res ∈ SetM.run (evolve (intersectionMotion a ao, timeODE) (intersectionDomain ε Vmin)
       ((p, s, o, v), 0)),
       IntersectionInv A b Vmin res.1.1 res.1.2.1 res.1.2.2.1 res.1.2.2.2 := by
   rintro ⟨⟨pr, sr, or_, vr⟩, t⟩ hrun
@@ -2632,7 +2160,7 @@ theorem intersection_phase (A b Vmin ε p s o v a ao : ℝ)
     ((pr, sr, or_, vr), t) hrun
   obtain ⟨ht, htε, hsr, hsp, hp⟩ := line_exact a ε p s ((pr, sr), t) hr
   obtain ⟨_, _, _, hvr, hop⟩ := line_exact ao ε o v ((or_, vr), t) ho
-  have hdom := dW (ode := (intersectionMotion a ao, time)) (domain := intersectionDomain ε Vmin)
+  have hdom := dW (ode := (intersectionMotion a ao, timeODE)) (domain := intersectionDomain ε Vmin)
     (pre := fun _ => True) (fun _ h => h) ((p, s, o, v), 0) trivial ((pr, sr, or_, vr), t) hrun
   have hvrV : Vmin ≤ vr := hdom.2.2
   have hpp : p ≤ pr := by nlinarith [mul_nonneg ht hs₀, mul_nonneg ht hsr]
@@ -2679,7 +2207,7 @@ theorem intersection_phase (A b Vmin ε p s o v a ao : ℝ)
       exact Or.inr (Or.inl (by linarith))
 
 noncomputable def intersectionDyn (_A _b Vmin ε p s o v a ao : ℝ) :=
-  evolve (intersectionMotion a ao, time) (intersectionDomain ε Vmin) ((p, s, o, v), 0)
+  evolve (intersectionMotion a ao, timeODE) (intersectionDomain ε Vmin) ((p, s, o, v), 0)
 
 @[spec] theorem intersectionDyn_spec (A b Vmin ε p s o v a ao : ℝ)
     (hA : 0 < A) (hb : 0 < b) (hV : 0 < Vmin) (hε : 0 < ε) :
@@ -2719,7 +2247,7 @@ theorem intersection_safe (A b Vmin p s o v : ℝ) (hb : 0 < b)
 theorem intersection_evolution (a ε Vmin p s o v T : ℝ) (hs : 0 ≤ s)
     (hv : Vmin ≤ v) (hT : 0 ≤ T) (hTε : T ≤ ε) (hsT : 0 ≤ s + a * T) :
     ((p + s * T + a / 2 * T ^ 2, s + a * T, o + v * T, v), T) ∈
-      SetM.run (evolve (intersectionMotion a 0, time) (intersectionDomain ε Vmin)
+      SetM.run (evolve (intersectionMotion a 0, timeODE) (intersectionDomain ε Vmin)
         ((p, s, o, v), 0)) := by
   apply SemanticODE.mem_evolveSemantic _ (intersectionDomain ε Vmin) ((p, s, o, v), 0) T
     (fun t => ((p + s * t + a / 2 * t ^ 2, s + a * t, o + v * t, v), t)) hT
@@ -2777,7 +2305,7 @@ noncomputable def intersectionStep (A b Vmin ε : ℝ) (st : ℝ × ℝ × ℝ �
     SetM (ℝ × ℝ × ℝ × ℝ) := do
   let ao ← driveActual A b
   let a ← intersectionControl A b Vmin ε st.1 st.2.1 st.2.2.1 st.2.2.2
-  let (res, _t) ← evolve (intersectionMotion a ao, time) (intersectionDomain ε Vmin) (st, 0)
+  let (res, _t) ← evolve (intersectionMotion a ao, timeODE) (intersectionDomain ε Vmin) (st, 0)
   return res
 
 theorem dwcx_eq_loop (A b Vmin ε p s o v : ℝ) :

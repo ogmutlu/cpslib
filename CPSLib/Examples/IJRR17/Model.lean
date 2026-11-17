@@ -2,40 +2,44 @@ import CPSLib.Core.QODE
 import Mathlib.Analysis.InnerProductSpace.PiL2
 
 /-!
-# IJRR 2017: ground-robot obstacle avoidance and navigation
+# IJRR17 Case Study: Ground-Robot Obstacle Avoidance and Navigation
 
-Sources: Mitsch, Ghorbal, Vogelbacher, and Platzer, *Formal verification of obstacle
-avoidance and navigation of ground robots*, IJRR 36(12), 1312--1340 (2017), and the
-authors' `keymaera/IJRR17/keYmaeraX/robix.kyx` archive at revision
-`b9d7cb584e8fd1c3cc4f30644e82ba12cbb1d6fe`.
+We consider a ground robot that moves among obstacles along circular paths.
+The robot repeatedly chooses whether to brake, remain stopped, or follow a new path,
+then moves continuously until its next control step. The models identify conditions
+under which these choices avoid collisions, given bounds on acceleration, braking,
+obstacle speed, and the time between control steps. For moving obstacles, passive
+safety requires the robot to be stopped whenever a collision occurs.
 
-This replaces the earlier RSS 2013 transcription. The scope is all main journal
-Theorems 1--12 and archive Corollaries 1.1--1.3 and 2. The archive supplies
-Theorems 1--9 and 11--12; Model 12 / Theorem 10
-is transcribed directly from journal Section 7.4, since it is absent from the
-KeYmaera X archive. Supplementary Theorems 13--15 are outside this scope.
+The case study begins with a parametric robot controller and a model for static
+obstacles, then progressively extends it to moving obstacles, limited visibility,
+sensing and actuator uncertainty, and asynchronous control.
+The final models address navigation: reaching a waypoint and crossing an intersection.
 
-The archive supplies the exact program choices and initial assumptions where the
-printed article differs. See `keymaera/IJRR17/README.md` for the correspondence and
-discrepancies, including refined-obstacle control, orientation control, and waypoint
-bounds. No semantic equivalence with a KeYmaera encoding is proved by this file.
-
-`p d o v` are planar vectors: robot position/direction and obstacle position/velocity.
-`s` is robot speed, `ω` angular velocity, and `r` a signed curve radius. A continuous
-phase keeps `r`, acceleration, and obstacle velocity fixed. Direction is preserved
-at control steps. Norms are Euclidean; `infNorm` is the maximum absolute coordinate.
-There are no trailing collision tests. Every physical phase permits arbitrary
-stopping times. Finite repetitions include zero iterations.
+Let us start with some definitions that will be useful for the robot models.
 -/
 
 open CPSLib
 
 namespace IJRR17
 
-noncomputable section
-
-/-- Positions and directions in the two-dimensional plane. -/
 abbrev Vec2 := EuclideanSpace ℝ (Fin 2)
+
+/--
+Rotate a planar direction counterclockwise by a right angle.
+-/
+@[simp] def perp (dir : Vec2) : Vec2 := !₂[-dir 1, dir 0]
+
+/--
+The maximum absolute coordinate, used to express conservative clearance guards.
+-/
+def infNorm (pos : Vec2) : ℝ := max |pos 0| |pos 1|
+
+/--
+Squared Euclidean separation, matching the polynomial archive postconditions.
+-/
+def distanceSq (pos obs : Vec2) : ℝ :=
+  (pos 0 - obs 0) ^ 2 + (pos 1 - obs 1) ^ 2
 
 /-!
 ## Model 1: Parametric Robot Controller
@@ -45,605 +49,681 @@ path. It may brake at any time. It may remain stopped only when its speed is zer
 and it may take a new path only when the supplied safety condition holds.
 
 The model has two parameters that later models will specify: `drive` chooses the
-acceleration, and `safe` checks whether that choice leaves enough room to avoid an
+acceleration, and `Safe` checks whether that choice leaves enough room to avoid an
 obstacle. The robot steers by choosing a radius instead of tracking the circle's
 center.
 
-For a new path, the controller also chooses an obstacle point `o` nondeterministically.
-This abstracts the search for an obstacle point against which to check the path.
+The model chooses an obstacle point nondeterministically instead of modeling the
+nearest-obstacle search. Safety must hold for every choice, including the closest
+boundary point of the nearest obstacle.
 (see Section 6.1.1, Model 1)
 -/
 
 /--
-Journal (5): a signed nonzero radius, without a curve-center variable.
-The relation `r * ω = s` links forward speed `s`, angular velocity `ω`, and radius `r`.
-A positive radius gives a counterclockwise turn; a negative radius gives a clockwise turn.
--/
-@[reducible]
-def Curve (s ω r : ℝ) : Prop := r ≠ 0 ∧ r * ω = s
+Choose between braking, remaining stopped, and following a new circular path.
+A new path must satisfy the curve relation and pass the safety test.
+Returns the chosen acceleration, angular velocity, radius, and obstacle point.
+(see Model 1, Eqs. (1)--(5))
 
-/--
-Journal Model 1 / archive robot controller. `b` is the braking magnitude, and `Ω`
-bounds the angular velocity chosen for a new path. `drive` supplies acceleration `a`;
-`safe pMeasured o sMeasured a` checks the chosen path against obstacle point `o`.
-
-The actual speed controls the stopped branch and curve consistency. Only the safety
-guard uses sensed speed and position. Returns acceleration, angular velocity, radius,
-and reselected obstacle position. (see Eqs. (1)--(5))
+- `b`: braking magnitude; the braking branch chooses acceleration `-b`.
+- `Ω`: bound on the absolute value of the angular velocity chosen for a new path.
+- `posMeas`: robot position reported by the sensor, used by the safety test.
+- `speedMeas`: robot speed reported by the sensor, used by the safety test.
+- `obs`: current chosen obstacle point, represents the relevant part of an obstacle.
+- `ω`: current angular velocity, `ω > 0` means turning left (counterclockwise)
+- `r`: current signed curve radius.
 -/
-def ctrl_r (b Ω : ℝ) (drive : SetM ℝ) (safe : Vec2 → Vec2 → ℝ → ℝ → Prop)
-    (pMeasured o : Vec2) (s sMeasured ω r : ℝ) : SetM (ℝ × ℝ × ℝ × Vec2) :=
+def ctrl_robot (b Ω : ℝ) (drive : SetM ℝ) (Safe : Vec2 → Vec2 → ℝ → ℝ → Prop)
+    (posMeas obs : Vec2) (speed speedMeas ω r : ℝ) :=
   -- Brake on the current path.
   (do
-    return (-b, ω, r, o))
+    let a := -b
+    return (a, ω, r, obs))
     <|>
   -- Remain stopped, without turning.
   (do
-    ensure (s = 0)
-    return (0, 0, r, o))
+    unless (speed = 0) do abort
+    let a := 0
+    let ω := 0
+    return (a, ω, r, obs))
     <|>
   -- Choose acceleration and a new path that pass the supplied safety test.
   (do
     let a ← drive
-    let ω ← choose ℝ
-    ensure (-Ω ≤ ω ∧ ω ≤ Ω)
-    let r ← choose ℝ
-    let o ← choose Vec2
-    ensure (Curve s ω r ∧ safe pMeasured o sMeasured a)
-    return (a, ω, r, o))
+    let ω ← chooseFrom {ω : ℝ | -Ω ≤ ω ∧ ω ≤ Ω}
+    let r ← chooseFrom {r : ℝ | r ≠ 0 ∧ r * ω = speed}
+    let obs ← choose Vec2
+    ensure (Safe posMeas obs speedMeas a)
+    return (a, ω, r, obs))
 
-/-! ## Model 2: Static Safety with Maximum Acceleration -/
+/-!
+## Model 2: Static Safety with Maximum Acceleration
 
-/-- Natural-number labels and an arbitrary active set represent finite as well
-as countably infinite obstacle populations. No finite enumeration is assumed. -/
-abbrev Obstacle := ℕ
+The robot now checks its path against stationary obstacles. Before accelerating at
+`A` for up to `ε` time units, it reserves enough distance to brake with magnitude
+`b` afterward. The same motion and control loop will be reused for moving obstacles
+and uncertain measurements by changing the obstacle control, safety guard, sensing,
+and actuation. (see Section 6.1)
+-/
 
+/--
+The state returned after robot and obstacle motion.
+- `pos`, `dir`: robot position and direction in the plane.
+- `obs`, `vObs`: selected obstacle position and velocity.
+- `speed`, `ω`, `r`: robot speed, angular velocity, and signed curve radius.
+-/
 structure Result where
-  p : Vec2
-  d : Vec2
-  o : Vec2
-  s : ℝ
+  pos : Vec2
+  dir : Vec2
+  obs : Vec2
+  speed : ℝ
   ω : ℝ
   r : ℝ
-  v : Vec2
+  vObs : Vec2
 
+/--
+Distance traveled while braking from `speed` with constant braking magnitude `b`.
+-/
+noncomputable def stopDist (b speed : ℝ) : ℝ := speed ^ 2 / (2 * b)
+
+/--
+Clearance reserved for the robot to accelerate at `A` for up to `ε` time units,
+then brake with magnitude `b`, while an obstacle approaches at speed `Vobs`.
+Setting `Vobs = 0` gives the static-obstacle margin. (see Eqs. (7), (23))
+-/
+noncomputable def stoppingMargin (A b Vobs ε speed : ℝ) : ℝ :=
+  stopDist b speed + Vobs * speed / b + (A / b + 1) * (A / 2 * ε ^ 2 + ε * (speed + Vobs))
+
+/--
+Holds when the robot and obstacle have more clearance than the stopping margin.
+The margin accounts for robot acceleration and obstacle travel before the robot stops.
+-/
+@[reducible]
+def EnoughClearance (A b Vobs ε : ℝ) (pos obs : Vec2) (speed : ℝ) : Prop :=
+  stoppingMargin A b Vobs ε speed < infNorm (pos - obs)
+
+/--
+Joint robot and obstacle motion with constant acceleration `a`, radius `r`, and
+obstacle velocity `vObs`. The robot follows its `dir`, which rotates at angular
+velocity `ω`; changing speed also changes angular velocity by `a / r`. (see Eq. (24))
+-/
+noncomputable def motionODE (a r : ℝ) (vObs : Vec2)
+  | ((_pos : Vec2), dir, (_obs : Vec2), (speed : ℝ), (ω : ℝ)) =>
+    (speed • dir, ω • perp dir, vObs, a, a / r)
+
+@[simp] def timeODE : ℝ → ℝ := fun _t => 1
+
+/--
+Continuous motion lasts at most `ε` time units after a clock reset and keeps
+robot speed nonnegative. It may stop at any earlier time.
+-/
+def domain (ε : ℝ) : (Vec2 × Vec2 × Vec2 × ℝ × ℝ) × ℝ → Prop
+  | ((_pos, _dir, _obs, speed, _ω), t) => t ≤ ε ∧ 0 ≤ speed
+
+/-!
+We now define a generic `dynamicWindow` loop that later models specialize.
+Its safety condition `Safe` is supplied by each model: it checks whether the chosen
+acceleration is safe for the measured robot position and speed and the selected
+obstacle point. The loop itself does not prescribe a particular safety formula.
+
+The other generic components describe how choices and measurements are made.
+`obstacleControl` chooses the obstacle velocity, and `drive` chooses the robot's
+commanded acceleration. The function `sense` maps actual position and speed to
+measured values, while `actuate` maps commanded acceleration to actual acceleration.
+These components let later models reuse the loop with different control choices,
+sensing errors, and actuator behavior.
+-/
+
+/--
+Run the generic dynamic-window loop with the supplied control, safety, sensing,
+and actuation components. Each iteration senses the robot state, chooses obstacle
+and robot controls, applies actuation, and evolves their joint motion for at most `ε`
+time units with a fresh clock. Control steps preserve the robot's physical direction.
+Any finite number of iterations, including zero, is allowed. Returns the final state,
+including curve radius and obstacle velocity.
+-/
+def dynamicWindow (b Ω ε : ℝ) (obstacleControl : SetM Vec2) (drive : SetM ℝ)
+    (Safe : Vec2 → Vec2 → ℝ → ℝ → Prop)
+    (sense : Vec2 → ℝ → SetM (Vec2 × ℝ)) (actuate : ℝ → SetM ℝ)
+    (pos dir obs vObs : Vec2) (speed ω r : ℝ) : SetM Result := do
+  let mut (pos, dir, obs, speed, ω, r, vObs, a) := (pos, dir, obs, speed, ω, r, vObs, 0)
+  let n ← choose ℕ
+  for _ in [:n] do
+    let (posMeas, speedMeas) ← sense pos speed
+    vObs ← obstacleControl
+    (a, ω, r, obs) ← ctrl_robot b Ω drive Safe posMeas obs speed speedMeas ω r
+    let aActual ← actuate a
+    ((pos, dir, obs, speed, ω), _) ← evolve (motionODE aActual r vObs, timeODE) (domain ε)
+                                            ((pos, dir, obs, speed, ω), 0)
+  return { pos, dir, obs, speed, ω, r, vObs }
+
+/--
+Static Safety Model.
+Repeated control and motion with stationary obstacles and exact sensing and actuation.
+A new path uses acceleration `A` and the static-obstacle clearance guard.
+See `IJRR17.dwss_safe` in `CPSLib.Examples.IJRR17.Challenge`.
+-/
+def dynamicWindowSS (A b Ω ε : ℝ) (pos dir obs : Vec2) (speed ω r : ℝ) :=
+  dynamicWindow b Ω ε
+    (obstacleControl := pure 0) -- obstacle static
+    (drive := pure A) -- maximum accelaration for robot
+    (Safe := fun pos obs speed _a => EnoughClearance A b (Vobs := 0) ε pos obs speed)
+    (sense := fun pos speed => pure (pos, speed)) -- measurement exact
+    (actuate := fun a => pure a) -- measurement exact
+    pos dir obs 0 speed ω r
+
+/-!
+## Model 3: Passive Safety
+
+Obstacles now choose a velocity with magnitude at most `Vobs` at each control step.
+The clearance margin includes their possible travel while the robot reacts and
+brakes. As before, the robot accelerates at `A` when selecting a new path.
+(see Theorem 2)
+-/
+
+/--
+Choose an obstacle velocity whose speed (Euclidean norm) is at most `Vobs`.
+The velocity remains fixed during the following physical phase. (see Eq. (22))
+-/
+def ctrl_obs (Vobs : ℝ) : SetM Vec2 := do
+  let vObs ← chooseFrom {vObs : Vec2 | ‖vObs‖ ≤ Vobs }
+  return vObs
+
+/--
+Repeated obstacle control, robot control, and joint motion for moving obstacles.
+-/
+def dynamicWindowPS (A b Vobs Ω ε : ℝ) (pos dir obs vObs : Vec2) (speed ω r : ℝ) :=
+  dynamicWindow b Ω ε
+    (obstacleControl := ctrl_obs Vobs) -- moving obstacle
+    (drive := pure A) -- maximum accelaration for robot
+    (Safe := fun pos obs speed _a => EnoughClearance A b Vobs ε pos obs speed)
+    (sense := fun pos speed => pure (pos, speed)) -- measurement exact
+    (actuate := fun a => pure a) -- measurement exact
+    pos dir obs vObs speed ω r
+
+/-!
+## Model 4: Passive-Friendly Safety
+
+The robot leaves additional room for an obstacle to react and brake after the robot
+stops. This model adds the obstacle's reaction and braking distance to the robot's
+clearance guard. (see Theorem 3)
+-/
+
+/--
+Distance reserved for an obstacle traveling at speed `Vobs` to react for `τ` time
+units and then brake with magnitude `bo`.
+-/
+noncomputable def friendlyMargin (bo τ Vobs : ℝ) : ℝ := Vobs ^ 2 / (2 * bo) + τ * Vobs
+
+/--
+Repeated robot and obstacle control with additional clearance for the obstacle's
+reaction and braking distance.
+See `IJRR17.dwpfs_safe` in `CPSLib.Examples.IJRR17.Challenge`.
+-/
+def dynamicWindowPFS (A b bo τ Vobs Ω ε : ℝ) (pos dir obs vObs : Vec2) (speed ω r : ℝ) :=
+  dynamicWindow b Ω ε
+    (obstacleControl := ctrl_obs Vobs)
+    (drive := pure A)
+    (Safe := fun pos obs speed _ =>
+      stoppingMargin A b Vobs ε speed + friendlyMargin bo τ Vobs < infNorm (pos - obs))
+    (sense := fun pos speed => pure (pos, speed))
+    (actuate := fun a => pure a)
+    pos dir obs vObs speed ω r
+
+/-!
+## Model 5: Refined Obstacle Motion
+
+To express the obstacle's ability to stop, we describe its motion separately while
+the robot stays fixed. The obstacle follows a fixed direction and chooses an
+acceleration at each step, with braking magnitude at most `bo`. Each physical phase
+lasts at most `ε`; the reaction allowance `τ` is used in the clearance margin above.
+(see Theorem 3 and the archive's refined-obstacle program)
+-/
+
+/--
+An obstacle moves in the fixed direction `obsDir`, with speed `obsSpeed`
+and constant acceleration `obsAcceleration` during each physical phase.
+-/
+def obstacleMotion (obsDir : Vec2) (obsAcceleration : ℝ) : Vec2 × ℝ → Vec2 × ℝ :=
+  fun (_obs, obsSpeed) => (obsSpeed • obsDir, obsAcceleration)
+
+/--
+The obstacle keeps nonnegative speed and evolves for at most `ε` time units.
+-/
+def obstacleDomain (ε : ℝ) : (Vec2 × ℝ) × ℝ → Prop :=
+  fun ((_obs, obsSpeed), t) => 0 ≤ obsSpeed ∧ t ≤ ε
+
+/--
+Repeated obstacle acceleration choices and motion along a fixed direction.
+Each choice is at least `-bo` and satisfies `obsSpeed + obsAcceleration * ε ≤ Vobs`.
+Motion may end before `ε`; any finite number of control steps, including zero, is permitted.
+-/
+def obstacle (bo Vobs ε : ℝ) (obsDir obs : Vec2) (obsSpeed : ℝ) := do
+  let mut (obs, obsSpeed) := (obs, obsSpeed)
+  let n ← choose ℕ
+  for _ in [:n] do
+    let obsAcceleration ← chooseFrom
+      {a : ℝ | -bo ≤ a ∧ obsSpeed + a * ε ≤ Vobs}
+    let (res, _t) ← evolve (obstacleMotion obsDir obsAcceleration, timeODE)
+      (obstacleDomain ε) ((obs, obsSpeed), 0)
+    (obs, obsSpeed) := res
+  return (obs, obsSpeed)
+
+/-!
+## Model 6: Passive Orientation Safety
+
+The robot may have a limited field of view. When an obstacle is visible, the usual
+clearance test applies. For a new curve, the robot also reserves enough visible arc
+to stop before leaving the angular range `γ`. The state tracks angular progress `β`
+since the curve was selected and a visibility indicator `visible`. (see Theorem 4)
+-/
+
+/--
+The robot and obstacle state, extended with angular progress `β` on the current
+curve and a visibility indicator. Positive `visible` means the obstacle is visible.
+-/
 structure OrientationResult extends Result where
   β : ℝ
   visible : ℝ
 
-structure NobsResult where
-  p : Vec2
-  d : Vec2
-  o : Obstacle → Vec2
-  s : ℝ
-  ω : ℝ
-  r : ℝ
-  v : Obstacle → Vec2
+/--
+Joint motion with an additional angular-progress variable: `β` changes at rate `ω`.
+The remaining components evolve as in `motion`.
+-/
+noncomputable def orientationMotion (a r : ℝ) (vObs : Vec2) :=
+  fun ((_pos : Vec2), dir, (_obs : Vec2), (speed : ℝ), (ω : ℝ), (_β : ℝ)) =>
+    (speed • dir, ω • perp dir, vObs, a, a / r, ω)
 
-structure WaypointResult where
-  p : ℝ
-  s : ℝ
-
-structure IntersectionResult extends WaypointResult where
-  o : ℝ
-  v : ℝ
-
-@[simp] def perp (d : Vec2) : Vec2 := !₂[-d 1, d 0]
-
-def infNorm (p : Vec2) : ℝ := max |p 0| |p 1|
-
-/-- Squared Euclidean separation, matching the polynomial archive postconditions. -/
-def distanceSq (p o : Vec2) : ℝ := (p 0 - o 0) ^ 2 + (p 1 - o 1) ^ 2
-
-@[reducible]
-def UnitDirection (d : Vec2) : Prop := d 0 ^ 2 + d 1 ^ 2 = 1
-
-/-- Bounds shared by archive Theorems 1--9. `Ω` only bounds steering choices. -/
-@[reducible]
-def Bounds (A b V ε : ℝ) : Prop := 0 ≤ A ∧ 0 < b ∧ 0 ≤ V ∧ 0 < ε
-
-/-- Initial state of archive Theorems 1, 2, and 5--9 (no extra radius assumption). -/
-@[reducible]
-def Initial (p d o : Vec2) (s : ℝ) : Prop :=
-  s = 0 ∧ 0 < distanceSq p o ∧ UnitDirection d
-
-def stopDist (b s : ℝ) : ℝ := s ^ 2 / (2 * b)
-
-/-- Journal (23), also the archive's stopDist + accelComp. Setting `V = 0`
-gives static safety (7). `A` is replaced by the chosen acceleration in (43). -/
-def stoppingMargin (A b V ε s : ℝ) : ℝ :=
-  stopDist b s + V * s / b + (A / b + 1) * (A / 2 * ε ^ 2 + ε * (s + V))
-
-@[reducible]
-def Safe (A b V ε : ℝ) (p o : Vec2) (s : ℝ) : Prop :=
-  stoppingMargin A b V ε s < infNorm (p - o)
-
-/-- The shared collision-exclusion target, journal (26), archive Theorems 2, 5--9. -/
-@[reducible]
-def PassiveSafe (p o : Vec2) (s : ℝ) : Prop := 0 < s → 0 < distanceSq p o
-
-/-- Joint motion (24), with fixed radius `r`; the clock is composed separately. -/
-def motion (a r : ℝ) (v : Vec2) :=
-  fun ((_p : Vec2), d, (_o : Vec2), (s : ℝ), (ω : ℝ)) =>
-    (s • d, ω • perp d, v, a, a / r)
-
-@[simp] def time : ℝ → ℝ := fun _ => 1
-
-def domain (ε : ℝ) : (Vec2 × Vec2 × Vec2 × ℝ × ℝ) × ℝ → Prop :=
-  fun ((_p, _d, _o, s, _ω), t) => t ≤ ε ∧ 0 ≤ s
-
-def dyn (ε a r : ℝ) (v p d o : Vec2) (s ω : ℝ) := do
-  let (res, _t) ← evolve (motion a r v, time) (domain ε) ((p, d, o, s, ω), 0)
-  return res
-
-/-- Obstacle control (22). Squared speed bound as in the archive. -/
-def ctrl_o (V : ℝ) : SetM Vec2 := do
-  let v ← choose Vec2
-  ensure (v 0 ^ 2 + v 1 ^ 2 ≤ V ^ 2)
-  return v
-
-/-- Shared loop for Models 2--4 and 7--10. Control retains the physical direction.
-`sense` precedes obstacle/robot control; `act` follows it. Returns
-`{ p, d, o, s, ω, r, v }`, retaining the current radius and obstacle velocity. -/
-def dynamicWindow (b Ω ε : ℝ) (obstacleControl : SetM Vec2) (drive : SetM ℝ)
-    (safe : Vec2 → Vec2 → ℝ → ℝ → Prop)
-    (sense : Vec2 → ℝ → SetM (Vec2 × ℝ)) (act : ℝ → SetM ℝ)
-    (p d o v : Vec2) (s ω r : ℝ) : SetM Result := do
-  let mut (p, d, o, s, ω, r, v) := (p, d, o, s, ω, r, v)
-  let n ← choose ℕ
-  for _ in [:n] do
-    let (pMeasured, sMeasured) ← sense p s
-    v ← obstacleControl
-    let (a, ω_new, r_new, o_new) ← ctrl_r b Ω drive safe pMeasured o s sMeasured ω r
-    ω := ω_new
-    r := r_new
-    o := o_new
-    let aActual ← act a
-    (p, d, o, s, ω) ← dyn ε aActual r v p d o s ω
-  return { p, d, o, s, ω, r, v }
-
-/-- Model 2 / archive Theorem 1: stationary obstacles. -/
-def dwss (A b Ω ε : ℝ) (p d o : Vec2) (s ω r : ℝ) :=
-  dynamicWindow b Ω ε (pure 0) (pure A) (fun p o s _ => Safe A b 0 ε p o s)
-    (fun p s => pure (p, s)) (fun a => pure a) p d o 0 s ω r
-
-/-! ### Corollaries 1.2 and 1.3: margins for imperfect trajectories -/
-
-/-- Archive "Corollary 1.2: Static safety with margin for imperfect trajectories":
-the squared direction length is within `Δd` of one. -/
-@[reducible]
-def ApproxDirection (Δd : ℝ) (d : Vec2) : Prop :=
-  1 - Δd ≤ d 0 ^ 2 + d 1 ^ 2 ∧ d 0 ^ 2 + d 1 ^ 2 ≤ 1 + Δd
-
-@[reducible]
-def ImperfectInitial (Δd : ℝ) (p d o : Vec2) (s : ℝ) : Prop :=
-  s = 0 ∧ 0 < distanceSq p o ∧ ApproxDirection Δd d
-
-/-- Corollary 1.2's margin scales both stopping and reaction distance by `1 + Δd`. -/
-@[reducible]
-def ImperfectSafe (A b ε Δd : ℝ) (p o : Vec2) (s : ℝ) : Prop :=
-  (1 + Δd) * stoppingMargin A b 0 ε s < infNorm (p - o)
-
-/-- Archive "Corollary 1.2: Static safety with margin for imperfect trajectories". -/
-def dwss_imperfect (A b Ω ε Δd : ℝ) (p d o : Vec2) (s ω r : ℝ) :=
-  dynamicWindow b Ω ε (pure 0) (pure A) (fun p o s _ => ImperfectSafe A b ε Δd p o s)
-    (fun p s => pure (p, s)) (fun a => pure a) p d o 0 s ω r
-
-/-- Archive "Corollary 1.3: Static safety with margin for imperfect trajectories
-(no division)": the polynomial clearance guard, before division by `2*b`. -/
-@[reducible]
-def ImperfectSafeNoDiv (A b ε Δd : ℝ) (p o : Vec2) (s : ℝ) : Prop :=
-  (1 + Δd) * s ^ 2 + (1 + Δd) * (A + b) * (A * ε ^ 2 + 2 * ε * s) <
-    2 * b * infNorm (p - o)
-
-/-- Archive "Corollary 1.3: Static safety with margin for imperfect trajectories
-(no division)". As in the other models, acceleration and the reset clock are local;
-their source initial values `a = t = 0` do not affect this projected safety program.
-The source's initial `ω = 0` and `r = 1` are retained in its challenge theorem. -/
-def dwss_imperfect_no_div (A b Ω ε Δd : ℝ) (p d o : Vec2) (s ω r : ℝ) :=
-  dynamicWindow b Ω ε (pure 0) (pure A) (fun p o s _ => ImperfectSafeNoDiv A b ε Δd p o s)
-    (fun p s => pure (p, s)) (fun a => pure a) p d o 0 s ω r
-
-/-- Model 3 / archive Theorem 2: passive safety with maximum acceleration. -/
-def dwps (A b V Ω ε : ℝ) (p d o v : Vec2) (s ω r : ℝ) :=
-  dynamicWindow b Ω ε (ctrl_o V) (pure A) (fun p o s _ => Safe A b V ε p o s)
-    (fun p s => pure (p, s)) (fun a => pure a) p d o v s ω r
-
-/-! ### Corollary 1.1: instantaneous velocity control -/
-
-/-- Archive "Corollary 1.1: Velocity-controlled passive safety": no braking
-distance is needed because the controller can set the speed to zero instantly. -/
-@[reducible]
-def VelocitySafe (V ε : ℝ) (p o : Vec2) (s : ℝ) : Prop :=
-  ε * (s + V) < infNorm (p - o)
-
-/-- Corollary 1.1's stop-or-select-velocity controller. -/
-def velocityRobotControl (V Ω ε : ℝ) (p o : Vec2) (_s _ω r : ℝ) :=
-  (pure (0, 0, r, o)) <|> (do
-    let s ← choose ℝ
-    ensure (0 ≤ s)
-    let ω ← choose ℝ
-    ensure (-Ω ≤ ω ∧ ω ≤ Ω)
-    let r ← choose ℝ
-    let o ← choose Vec2
-    ensure (Curve s ω r ∧ VelocitySafe V ε p o s)
-    return (s, ω, r, o))
-
-/-- Archive "Corollary 1.1: Velocity-controlled passive safety". Using `motion 0`
-keeps the selected speed and angular velocity fixed during each physical phase. -/
-def dwps_velocity (V Ω ε : ℝ) (p d o v : Vec2) (s ω r : ℝ) : SetM Result := do
-  let mut (p, d, o, s, ω, r, v) := (p, d, o, s, ω, r, v)
-  let n ← choose ℕ
-  for _ in [:n] do
-    v ← ctrl_o V
-    let (s_new, ω_new, r_new, o_new) ← velocityRobotControl V Ω ε p o s ω r
-    s := s_new
-    ω := ω_new
-    r := r_new
-    o := o_new
-    (p, d, o, s, ω) ← dyn ε 0 r v p d o s ω
-  return { p, d, o, s, ω, r, v }
-
-/-! ## Models 4--5: passive-friendly safety -/
-
-def friendlyMargin (bo τ V : ℝ) : ℝ := V ^ 2 / (2 * bo) + τ * V
-
-def dwpfs (A b bo τ V Ω ε : ℝ) (p d o v : Vec2) (s ω r : ℝ) :=
-  dynamicWindow b Ω ε (ctrl_o V) (pure A)
-    (fun p o s _ => stoppingMargin A b V ε s + friendlyMargin bo τ V < infNorm (p - o))
-    (fun p s => pure (p, s)) (fun a => pure a) p d o v s ω r
-
-/-- Archive Theorem 3's refined obstacle: fixed direction, acceleration at least
-`-bo`, and positive physical step bound `ε` (not the possibly zero allowance `τ`). -/
-def obstacleMotion (do_ : Vec2) (ao : ℝ) : Vec2 × ℝ → Vec2 × ℝ :=
-  fun (_o, so) => (so • do_, ao)
-
-def obstacleDomain (ε : ℝ) : (Vec2 × ℝ) × ℝ → Prop :=
-  fun ((_o, so), t) => 0 ≤ so ∧ t ≤ ε
-
-def obstacle (bo V ε : ℝ) (do_ o : Vec2) (so : ℝ) := do
-  let mut (o, so) := (o, so)
-  let n ← choose ℕ
-  for _ in [:n] do
-    let ao ← choose ℝ
-    ensure (-bo ≤ ao ∧ so + ao * ε ≤ V)
-    let (res, _t) ← evolve (obstacleMotion do_ ao, time) (obstacleDomain ε) ((o, so), 0)
-    (o, so) := res
-  return (o, so)
-
-/-- Archive Theorem 3's initial state, including stoppedness and bounded coarse
-obstacle velocity. These are stronger than the printed formula (36). -/
-@[reducible]
-def FriendlyInitial (bo τ V : ℝ) (p d o v : Vec2) (s : ℝ) : Prop :=
-  s = 0 ∧ friendlyMargin bo τ V < infNorm (p - o) ∧
-    v 0 ^ 2 + v 1 ^ 2 ≤ V ^ 2 ∧ UnitDirection d
-
-/-- Exact polynomial/vector form of the archived safety-and-diamond target.
-The robot is fixed in the separate obstacle-stopping program. The diamond is
-conditional on clearance and velocity/direction consistency, not robot stoppedness. -/
-@[reducible]
-def PassiveFriendlySafe (bo τ V ε : ℝ) (p o v : Vec2) (s : ℝ) : Prop :=
-  (0 < s → friendlyMargin bo τ V ^ 2 < distanceSq p o) ∧
-  (∀ (so : ℝ) (do_ : Vec2),
-    (0 ≤ so ∧ so ^ 2 = v 0 ^ 2 + v 1 ^ 2 ∧ so • do_ = v ∧
-      friendlyMargin bo τ V ^ 2 < distanceSq p o) →
-      ∃ res ∈ SetM.run (obstacle bo V ε do_ o so), 0 < distanceSq p res.1 ∧ res.2 = 0)
-
-/-! ## Model 6: passive orientation safety -/
-
-def orientationMotion (a r : ℝ) (v : Vec2) :=
-  fun ((_p : Vec2), d, (_o : Vec2), (s : ℝ), (ω : ℝ), (_β : ℝ)) =>
-    (s • d, ω • perp d, v, a, a / r, ω)
-
+/--
+Motion keeps robot speed nonnegative and the local clock at most `ε`.
+-/
 def orientationDomain (ε : ℝ) : (Vec2 × Vec2 × Vec2 × ℝ × ℝ × ℝ) × ℝ → Prop :=
-  fun ((_p, _d, _o, s, _ω, _β), t) => t ≤ ε ∧ 0 ≤ s
+  fun ((_pos, _dir, _obs, speed, _ω, _β), t) => t ≤ ε ∧ 0 ≤ speed
 
-/-- Archive Theorem 4's controller. It resets angular progress on a new curve,
-and reestablishes `r * ω = s` before every evolution, without a steering bound. -/
-def orientationControl (A b V ε γ : ℝ) (p o : Vec2) (s ω r β visible : ℝ) :=
-  (pure (-b, ω, r, o, β, visible))
-    <|>
+/--
+Choose braking, remaining stopped, or a new curve with enough visible arc to stop.
+For a visible obstacle, the new curve must also satisfy the usual clearance guard.
+A new curve resets angular progress. The surrounding program establishes `r * ω = speed`
+before motion; this controller places no bound on angular velocity. (see Theorem 4)
+-/
+def orientationControl (A b Vobs ε γ : ℝ) (pos obs : Vec2) (speed ω r β visible : ℝ) :=
+  -- Brake on the current path.
   (do
-    ensure (s = 0)
-    return (0, 0, r, o, β, visible))
+    let a := -b
+    return (a, ω, r, obs, β, visible))
     <|>
+  -- Remain stopped, without turning.
   (do
-    let r ← choose ℝ
-    ensure (r ≠ 0)
-    let o ← choose Vec2
+    unless (speed = 0) do abort
+    let a := 0
+    let ω := 0
+    return (a, ω, r, obs, β, visible))
+    <|>
+  -- Choose a new path with enough clearance and visible arc.
+  (do
+    let r ← chooseFrom {r : ℝ | r ≠ 0}
+    let obs ← choose Vec2
     let visible ← choose ℝ
-    ensure (0 < visible → Safe A b V ε p o s)
-    ensure (stoppingMargin A b 0 ε s < γ * |r|)
-    return (A, ω, r, o, 0, visible))
+    if 0 < visible then
+      ensure (EnoughClearance A b Vobs ε pos obs speed)
+    unless (stoppingMargin A b 0 ε speed < γ * |r|) do abort
+    let a := A
+    let β := 0
+    return (a, ω, r, obs, β, visible))
 
-def dwpos (A b V ε γ : ℝ) (p d o v : Vec2) (s ω r β visible : ℝ) : SetM OrientationResult := do
-  let mut (p, d, o, s, ω, r, v, β, visible) := (p, d, o, s, ω, r, v, β, visible)
+/--
+Repeated obstacle control, orientation-aware robot control, and joint motion.
+Before evolving, the program chooses angular velocity consistent with speed and
+radius. A new path resets angular progress `β`.
+See `IJRR17.dwpos_safe` in `CPSLib.Examples.IJRR17.Challenge`.
+-/
+def dynamicWindowPOS (A b Vobs ε γ : ℝ) (pos dir obs vObs : Vec2)
+    (speed ω r β visible : ℝ) : SetM OrientationResult := do
+  let mut (pos, dir, obs, speed, ω, r, vObs, β, visible) :=
+    (pos, dir, obs, speed, ω, r, vObs, β, visible)
   let n ← choose ℕ
   for _ in [:n] do
-    v ← ctrl_o V
-    let (a, ω_new, r_new, o_new, β_new, visible_new) ←
-      orientationControl A b V ε γ p o s ω r β visible
-    ω := ω_new
-    r := r_new
-    o := o_new
-    β := β_new
-    visible := visible_new
-    ω ← choose ℝ
-    ensure (ω * r = s)
-    let (res, _t) ← evolve (orientationMotion a r v, time) (orientationDomain ε)
-      ((p, d, o, s, ω, β), 0)
-    (p, d, o, s, ω, β) := res
-  return { p, d, o, s, ω, r, v, β, visible }
+    vObs ← ctrl_obs Vobs
+    let (a, ωNew, rNew, obsNew, βNew, visibleNew) ←
+      orientationControl A b Vobs ε γ pos obs speed ω r β visible
+    ω := ωNew
+    r := rNew
+    obs := obsNew
+    β := βNew
+    visible := visibleNew
+    ω ← chooseFrom {ω : ℝ | ω * r = speed}
+    let (res, _t) ← evolve (orientationMotion a r vObs, timeODE) (orientationDomain ε)
+      ((pos, dir, obs, speed, ω, β), 0)
+    (pos, dir, obs, speed, ω, β) := res
+  return { pos, dir, obs, speed, ω, r, vObs, β, visible }
 
-/-! ### Corollary 2: velocity-controlled passive orientation safety -/
+/-!
+## Model 7: Actual Acceleration
 
-/-- Archive "Corollary 2: Velocity-controlled passive orientation safety".
-The archive does not test `0 ≤ s` here; the subsequent evolution domain does. -/
-def velocityOrientationControl (V ε γ : ℝ) (p o : Vec2) (_s ω r β visible : ℝ) :=
-  (pure (0, 0, r, o, β, visible)) <|> (do
-    let s ← choose ℝ
-    let r ← choose ℝ
-    ensure (r ≠ 0)
-    let o ← choose Vec2
-    let visible ← choose ℝ
-    ensure (0 < visible → VelocitySafe V ε p o s)
-    ensure (ε * s < γ * |r|)
-    return (s, ω, r, o, 0, visible))
+Instead of always using maximum acceleration in the clearance calculation, the robot
+chooses an acceleration between `-b` and `A` and checks that particular choice. If it
+would stop before `ε`, the margin uses its shorter stopping time. (see Theorem 5)
+-/
 
-/-- Archive "Corollary 2: Velocity-controlled passive orientation safety".
-Every iteration resets the clock and reestablishes `ω*r = s` before evolution. -/
-def dwpos_velocity (V ε γ : ℝ) (p d o v : Vec2) (s ω r β visible : ℝ) : SetM OrientationResult := do
-  let mut (p, d, o, s, ω, r, v, β, visible) := (p, d, o, s, ω, r, v, β, visible)
-  let n ← choose ℕ
-  for _ in [:n] do
-    v ← ctrl_o V
-    let (s_new, ω_new, r_new, o_new, β_new, visible_new) ←
-      velocityOrientationControl V ε γ p o s ω r β visible
-    s := s_new
-    ω := ω_new
-    r := r_new
-    o := o_new
-    β := β_new
-    visible := visible_new
-    ω ← choose ℝ
-    ensure (ω * r = s)
-    let (res, _t) ← evolve (orientationMotion 0 r v, time) (orientationDomain ε)
-      ((p, d, o, s, ω, β), 0)
-    (p, d, o, s, ω, β) := res
-  return { p, d, o, s, ω, r, v, β, visible }
-
-/-! ## Models 7--10: actual acceleration and uncertainty -/
-
+/--
+Choose an acceleration between braking at `-b` and accelerating at `A`.
+-/
 def driveActual (A b : ℝ) : SetM ℝ := do
-  let a ← choose ℝ
-  ensure (-b ≤ a ∧ a ≤ A)
+  let a ← chooseFrom {a : ℝ | -b ≤ a ∧ a ≤ A}
   return a
 
-/-- Archive Theorem 5's piecewise stopping margin, journal (42)--(44). -/
-def actualMargin (b V ε s a : ℝ) : ℝ :=
-  if 0 ≤ s + a * ε then stoppingMargin a b V ε s
-  else -(s ^ 2) / (2 * a) - V * s / a
+/--
+Clearance required for the chosen acceleration `a`. If speed stays nonnegative
+through `ε`, use the usual reaction-and-braking margin. Otherwise use the distance
+until the robot stops, including obstacle travel during that time. (see Eqs. (42)--(44))
+-/
+noncomputable def actualMargin (b Vobs ε speed a : ℝ) : ℝ :=
+  if 0 ≤ speed + a * ε then stoppingMargin a b Vobs ε speed
+  else -(speed ^ 2) / (2 * a) - Vobs * speed / a
 
-def dwpsa (A b V Ω ε : ℝ) (p d o v : Vec2) (s ω r : ℝ) :=
-  dynamicWindow b Ω ε (ctrl_o V) (driveActual A b)
-    (fun p o s a => actualMargin b V ε s a < infNorm (p - o))
-    (fun p s => pure (p, s)) (fun a => pure a) p d o v s ω r
+/--
+Repeated control and motion using the clearance required by the selected acceleration.
+See `IJRR17.dwpsa_safe` in `CPSLib.Examples.IJRR17.Challenge`.
+-/
+def dynamicWindowPSA (A b Vobs Ω ε : ℝ) (pos dir obs vObs : Vec2) (speed ω r : ℝ) :=
+  dynamicWindow b Ω ε
+    (obstacleControl := ctrl_obs Vobs)
+    (drive := driveActual A b)
+    (Safe := fun pos obs speed a =>
+      actualMargin b Vobs ε speed a < infNorm (pos - obs))
+    (sense := fun pos speed => pure (pos, speed))
+    (actuate := fun a => pure a)
+    pos dir obs vObs speed ω r
 
-def locate (Δp : ℝ) (p : Vec2) (s : ℝ) : SetM (Vec2 × ℝ) := do
-  let measured ← choose Vec2
-  ensure (distanceSq measured p ≤ Δp ^ 2)
-  return (measured, s)
+/-!
+## Model 8: Location Uncertainty
 
-def dwpslu (A b V Ω ε Δp : ℝ) (p d o v : Vec2) (s ω r : ℝ) :=
-  dynamicWindow b Ω ε (ctrl_o V) (pure A)
-    (fun p o s _ => stoppingMargin A b V ε s + Δp < infNorm (p - o))
-    (locate Δp) (fun a => pure a) p d o v s ω r
+The measured robot position may differ from its actual position by up to `Δp`.
+The controller adds this error allowance to the clearance margin. (see Theorem 6)
+-/
 
-def act (Δa a : ℝ) : SetM ℝ := do
-  let δa ← choose ℝ
-  ensure (Δa ≤ δa ∧ δa ≤ 1)
+/--
+Choose a measured position within Euclidean distance `Δp` of the actual position.
+Speed is measured exactly in this model.
+-/
+def locate (Δp : ℝ) (pos : Vec2) (speed : ℝ) : SetM (Vec2 × ℝ) := do
+  let posMeas ← chooseFrom
+    {posMeas : Vec2 | distanceSq posMeas pos ≤ Δp ^ 2}
+  return (posMeas, speed)
+
+/--
+Repeated control and motion with uncertain robot position and an enlarged guard.
+See `IJRR17.dwpslu_safe` in `CPSLib.Examples.IJRR17.Challenge`.
+-/
+def dynamicWindowPSLU (A b Vobs Ω ε Δp : ℝ) (pos dir obs vObs : Vec2) (speed ω r : ℝ) :=
+  dynamicWindow b Ω ε
+    (obstacleControl := ctrl_obs Vobs)
+    (drive := pure A)
+    (Safe := fun pos obs speed _ =>
+      stoppingMargin A b Vobs ε speed + Δp < infNorm (pos - obs))
+    (sense := locate Δp)
+    (actuate := fun a => pure a)
+    pos dir obs vObs speed ω r
+
+/-!
+## Model 9: Actuator Uncertainty
+
+The actuator applies only a fraction of the commanded acceleration. The guard
+uses the guaranteed braking magnitude `b * Δa`. (see Theorem 7)
+-/
+
+/--
+Apply a fraction `δa` of the commanded acceleration, with `Δa ≤ δa ≤ 1`.
+-/
+def actuate (Δa a : ℝ) : SetM ℝ := do
+  let δa ← chooseFrom {δa : ℝ | Δa ≤ δa ∧ δa ≤ 1}
   return δa * a
 
-def dwpsap (A b V Ω ε Δa : ℝ) (p d o v : Vec2) (s ω r : ℝ) :=
-  dynamicWindow b Ω ε (ctrl_o V) (pure A)
-    (fun p o s _ => Safe A (b * Δa) V ε p o s)
-    (fun p s => pure (p, s)) (act Δa) p d o v s ω r
+/--
+Repeated control and motion with uncertain actuation and reduced guaranteed braking.
+See `IJRR17.dwpsap_safe` in `CPSLib.Examples.IJRR17.Challenge`.
+-/
+def dynamicWindowPSAP (A b Vobs Ω ε Δa : ℝ) (pos dir obs vObs : Vec2) (speed ω r : ℝ) :=
+  dynamicWindow b Ω ε
+    (obstacleControl := ctrl_obs Vobs)
+    (drive := pure A)
+    (Safe := fun pos obs speed _ => EnoughClearance A (b * Δa) Vobs ε pos obs speed)
+    (sense := fun pos speed => pure (pos, speed))
+    (actuate := actuate Δa)
+    pos dir obs vObs speed ω r
 
-/-- Returns the maximum speed consistent with the measured nonnegative speed. -/
-def sense (Δs : ℝ) (p : Vec2) (s : ℝ) : SetM (Vec2 × ℝ) := do
-  let measured ← choose ℝ
-  ensure (0 ≤ measured ∧ s - Δs ≤ measured ∧ measured ≤ s + Δs)
-  return (p, measured + Δs)
+/-!
+## Model 10: Velocity Uncertainty
 
-def dwpsvu (A b V Ω ε Δs : ℝ) (p d o v : Vec2) (s ω r : ℝ) :=
-  dynamicWindow b Ω ε (ctrl_o V) (pure A) (fun p o s _ => Safe A b V ε p o s)
-    (sense Δs) (fun a => pure a) p d o v s ω r
+The controller uses an upper estimate of speed consistent with the measurement
+and its error bound `Δs`. Physical motion still uses the actual speed. (see Theorem 8)
+-/
 
-/-! ## Model 11: asynchronous obstacle control -/
+/--
+Returns the maximum speed consistent with the measured nonnegative speed.
+-/
+def sense (Δs : ℝ) (pos : Vec2) (speed : ℝ) : SetM (Vec2 × ℝ) := do
+  let speedMeas ← chooseFrom
+    {speedMeas : ℝ |
+      0 ≤ speedMeas ∧ speed - Δs ≤ speedMeas ∧ speedMeas ≤ speed + Δs}
+  return (pos, speedMeas + Δs)
 
-/-- The clock is reset only at the outer robot-control step. Each inner obstacle
-step continues that same clock, preserving the total reaction bound `ε`. -/
-def dwpsns (A b V Ω ε : ℝ) (p d o v : Vec2) (s ω r : ℝ) : SetM Result := do
-  let mut (p, d, o, s, ω, r, v) := (p, d, o, s, ω, r, v)
+/--
+Repeated control and motion using a conservative speed estimate in the safety guard.
+See `IJRR17.dwpsvu_safe` in `CPSLib.Examples.IJRR17.Challenge`.
+-/
+def dynamicWindowPSVU (A b Vobs Ω ε Δs : ℝ) (pos dir obs vObs : Vec2) (speed ω r : ℝ) :=
+  dynamicWindow b Ω ε
+    (obstacleControl := ctrl_obs Vobs)
+    (drive := pure A)
+    (Safe := fun pos obs speed _ => EnoughClearance A b Vobs ε pos obs speed)
+    (sense := sense Δs)
+    (actuate := fun a => pure a)
+    pos dir obs vObs speed ω r
+
+/-!
+## Model 11: Asynchronous Obstacle Control
+
+Obstacles may change velocity several times between robot control steps. A shared
+clock limits the combined duration of those motion segments to `ε`, while robot
+acceleration and curve radius remain fixed. Both loops allow any finite number of
+iterations, including zero. (see Theorem 9)
+-/
+
+/--
+The clock is reset only at the outer robot-control step. Each inner obstacle
+step continues that same clock, preserving the total reaction bound `ε`.
+-/
+def dynamicWindowPSNS (A b Vobs Ω ε : ℝ) (pos dir obs vObs : Vec2)
+    (speed ω r : ℝ) : SetM Result := do
+  let mut (pos, dir, obs, speed, ω, r, vObs) :=
+    (pos, dir, obs, speed, ω, r, vObs)
   let n ← choose ℕ
   for _ in [:n] do
-    let (a, ω_new, r_new, o_new) ←
-      ctrl_r b Ω (pure A) (fun p o s _ => Safe A b V ε p o s) p o s s ω r
-    ω := ω_new
-    r := r_new
-    o := o_new
+    let (a, ωNew, rNew, obsNew) ←
+      ctrl_robot b Ω (pure A) (fun pos obs speed _ => EnoughClearance A b Vobs ε pos obs speed)
+        pos obs speed speed ω r
+    ω := ωNew
+    r := rNew
+    obs := obsNew
     let mut t : ℝ := 0
     let m ← choose ℕ
     for _ in [:m] do
-      v ← ctrl_o V
-      let (res, t_new) ← evolve (motion a r v, time) (domain ε) ((p, d, o, s, ω), t)
-      (p, d, o, s, ω) := res
-      t := t_new
-  return { p, d, o, s, ω, r, v }
+      vObs ← ctrl_obs Vobs
+      let (res, tNew) ← evolve (motionODE a r vObs, timeODE) (domain ε)
+        ((pos, dir, obs, speed, ω), t)
+      (pos, dir, obs, speed, ω) := res
+      t := tNew
+  return { pos, dir, obs, speed, ω, r, vObs }
 
-/-! ## Model 12: countably many explicitly tracked obstacles -/
+/-!
+## Model 13: Waypoint Navigation
 
-/-- Equation (56): any finite number of active obstacles may update velocity.
-An obstacle's position is never reselected. Unselected velocities retain their
-previous values, including when the chosen number of updates is zero. -/
-def ctrl_o_nobs (O : Set Obstacle) (V : Obstacle → ℝ) (v : Obstacle → Vec2) := do
-  let mut v := v
-  let n ← choose ℕ
-  for _ in [:n] do
-    let i ← chooseFrom O
-    let vi ← choose Vec2
-    ensure (‖vi‖ ≤ V i)
-    v := Function.update v i vi
-  return v
+On a straight path, the robot aims to enter a waypoint region around `g` while
+remaining below its far boundary `g + Δg`. Its controller can brake, stay stopped,
+accelerate fully, or choose an acceleration that respects the approach-speed bound
+`Vg`. (see Theorem 11)
+-/
 
-/-- Equation (57): the actual-acceleration clearance for every tracked obstacle. -/
-@[reducible]
-def SafeNobs (b ε : ℝ) (O : Set Obstacle) (V : Obstacle → ℝ)
-    (p : Vec2) (o : Obstacle → Vec2) (s a : ℝ) : Prop :=
-  ∀ i ∈ O, actualMargin b (V i) ε s a < infNorm (p - o i)
+/--
+The position `pos` and speed `speed` of a robot moving along a straight path.
+-/
+structure WaypointResult where
+  pos : ℝ
+  speed : ℝ
 
-/-- Equation (55), specializing the parametric robot controller to tracked
-positions: unlike the summary-obstacle models, there is no `o := *` assignment. -/
-def ctrl_r_nobs (A b Ω ε : ℝ) (O : Set Obstacle) (V : Obstacle → ℝ)
-    (p : Vec2) (o : Obstacle → Vec2) (s ω r : ℝ) : SetM (ℝ × ℝ × ℝ) :=
-  (pure (-b, ω, r))
-    <|>
-  (do
-    ensure (s = 0)
-    return (0, 0, r))
-    <|>
-  (do
-    let a ← driveActual A b
-    let ω ← choose ℝ
-    ensure (-Ω ≤ ω ∧ ω ≤ Ω)
-    let r ← choose ℝ
-    ensure (Curve s ω r ∧ SafeNobs b ε O V p o s a)
-    return (a, ω, r))
+/--
+Straight-line motion: position changes at speed `speed`, and speed at acceleration `a`.
+-/
+def lineMotion (a : ℝ) : ℝ × ℝ → ℝ × ℝ := fun (_pos, speed) => (speed, a)
 
-/-- Robot part of printed (58). Its negative angular sign is retained literally;
-earlier journal models and the KeYmaera X archive use a positive sign instead. -/
-def robotMotionNobs (a r : ℝ) : Vec2 × Vec2 × ℝ × ℝ → Vec2 × Vec2 × ℝ × ℝ :=
-  fun (_p, d, s, ω) => (s • d, (-ω) • perp d, a, a / r)
-
-/-- Obstacle part of (58): coordinatewise evolution of every active position.
-This QODE needs no norm on the infinite collection of obstacle positions. -/
-def obstaclesMotionNobs (O : Set Obstacle) (v : Obstacle → Vec2) :
-    Set Obstacle × ((Obstacle → Vec2) → (Obstacle → Vec2)) :=
-  (O, fun _o => v)
-
-def nobsDomain (ε : ℝ) :
-    ((Vec2 × Vec2 × ℝ × ℝ) × (Obstacle → Vec2)) × ℝ → Prop :=
-  fun (((_p, _d, s, _ω), _o), t) => 0 ≤ s ∧ t ≤ ε
-
-/-- One shared physical duration for the robot ODE, all active obstacle QODE
-coordinates, and clock. Inactive coordinates are not constrained by the QODE. -/
-def dyn_nobs (ε a r : ℝ) (O : Set Obstacle) (v : Obstacle → Vec2)
-    (p d : Vec2) (o : Obstacle → Vec2) (s ω : ℝ) := do
-  let (((p, d, s, ω), o), _t) ← evolve
-    ((robotMotionNobs a r, obstaclesMotionNobs O v), time) (nobsDomain ε)
-    (((p, d, s, ω), o), 0)
-  return (p, d, o, s, ω)
-
-/-- Model 12, equation (55). Returns `{ p, d, o, s, ω, r, v }`, with total
-position/velocity functions and the current radius. The printed initial state
-(59) imposes no obstacle-velocity bound; no such bound is silently added here. -/
-def dwnobs (A b Ω ε : ℝ) (O : Set Obstacle) (V : Obstacle → ℝ)
-    (p d : Vec2) (o v : Obstacle → Vec2) (s ω r : ℝ) : SetM NobsResult := do
-  let mut (p, d, o, s, ω, r, v) := (p, d, o, s, ω, r, v)
-  let n ← choose ℕ
-  for _ in [:n] do
-    v ← ctrl_o_nobs O V v
-    let (a, ω_new, r_new) ← ctrl_r_nobs A b Ω ε O V p o s ω r
-    ω := ω_new
-    r := r_new
-    (p, d, o, s, ω) ← dyn_nobs ε a r O v p d o s ω
-  return { p, d, o, s, ω, r, v }
-
-/-! ## Models 13--14: waypoint and intersection liveness -/
-
-def lineMotion (a : ℝ) : ℝ × ℝ → ℝ × ℝ := fun (_p, s) => (s, a)
-
+/--
+Straight-line motion keeps speed nonnegative and lasts at most `ε` time units.
+-/
 def lineDomain (ε : ℝ) : (ℝ × ℝ) × ℝ → Prop :=
-  fun ((_p, s), t) => t ≤ ε ∧ 0 ≤ s
+  fun ((_pos, speed), t) => t ≤ ε ∧ 0 ≤ speed
 
-/-- Archive Theorem 11's four control branches. The last branch uses independent
-bounds `a ≤ (Vg-s)/ε` and `a ≤ A`, as in the executable archive. -/
-def waypointControl (A b ε g Δg Vg p s : ℝ) : SetM ℝ :=
-  (pure (-b))
-    <|>
+/--
+Archive Theorem 11's four control branches. The last branch uses independent
+bounds `a ≤ (Vg-speed)/ε` and `a ≤ A`, as in the executable archive.
+-/
+def waypointControl (A b ε g Δg Vg pos speed : ℝ) : SetM ℝ :=
+  -- Brake.
   (do
-    ensure (s = 0)
-    return 0)
+    let a := -b
+    return a)
     <|>
+  -- Remain stopped.
   (do
-    ensure (p + stoppingMargin A b 0 ε s < g + Δg ∧ s + A * ε ≤ Vg)
-    return A)
+    unless (speed = 0) do abort
+    let a := 0
+    return a)
     <|>
+  -- Accelerate fully if there is enough room and the speed limit is respected.
   (do
-    ensure (p ≤ g - Δg ∧ s ≤ Vg)
-    let a ← choose ℝ
-    ensure (-b ≤ a ∧ a ≤ (Vg - s) / ε ∧ a ≤ A)
+    unless (pos + stoppingMargin A b 0 ε speed < g + Δg ∧
+      speed + A * ε ≤ Vg) do abort
+    let a := A
+    return a)
+    <|>
+  -- Choose an acceleration within the approach-speed and actuator bounds.
+  (do
+    unless (pos ≤ g - Δg ∧ speed ≤ Vg) do abort
+    let a ← chooseFrom {a : ℝ | -b ≤ a ∧ a ≤ (Vg - speed) / ε ∧ a ≤ A}
     return a)
 
-def dwwp (A b ε g Δg Vg p s : ℝ) : SetM WaypointResult := do
-  let mut (p, s) := (p, s)
+/--
+Repeated waypoint control and straight-line motion, with a fresh clock each step.
+The program permits any finite number of iterations, including zero.
+See `IJRR17.dwwp_live` in `CPSLib.Examples.IJRR17.Challenge`.
+-/
+def dynamicWindowWP (A b ε g Δg Vg pos speed : ℝ) : SetM WaypointResult := do
+  let mut (pos, speed) := (pos, speed)
   let n ← choose ℕ
   for _ in [:n] do
-    let a ← waypointControl A b ε g Δg Vg p s
-    let (res, _t) ← evolve (lineMotion a, time) (lineDomain ε) ((p, s), 0)
-    (p, s) := res
-  return { p, s }
+    let a ← waypointControl A b ε g Δg Vg pos speed
+    let (res, _t) ← evolve (lineMotion a, timeODE) (lineDomain ε) ((pos, speed), 0)
+    (pos, speed) := res
+  return { pos, speed }
 
-/-- Archive Theorem 11's parameter conditions, stronger than printed (69). -/
+/-!
+## Model 14: Intersection Navigation
+
+The robot and an obstacle approach an intersection along separate straight paths.
+The robot chooses whether to accelerate through, coast through, or fall back to
+braking or waiting. The branch order gives priority to the crossing tests.
+(see Theorem 12)
+-/
+
+/--
+The robot's position and speed, together with obstacle position `obs` and speed `vObs`.
+Both paths place the intersection at coordinate zero.
+-/
+structure IntersectionResult extends WaypointResult where
+  obs : ℝ
+  vObs : ℝ
+
+/--
+Holds when either the robot or the obstacle has already passed the intersection.
+-/
 @[reducible]
-def WaypointBounds (A b ε Δg Vg : ℝ) : Prop :=
-  0 < A ∧ 0 < b ∧ 0 < ε ∧ 2 * A * ε ≤ Vg ∧ Vg * ε + stopDist b Vg < Δg
+def AfterX (pos obs : ℝ) : Prop := 0 < pos ∨ 0 < obs
 
-/-- Intersections are at zero on both one-dimensional paths, as in the archive. -/
+/--
+Holds when the robot is moving and the crossing test permits acceleration.
+The alternatives compare obstacle position at the robot's coasting arrival time
+or use the obstacle's minimum speed and the robot's increased speed.
+-/
 @[reducible]
-def AfterX (p o : ℝ) : Prop := 0 < p ∨ 0 < o
+def PassFaster (A Vmin ε pos speed obs vObs : ℝ) : Prop :=
+  0 < speed ∧ (obs + vObs * (-pos / speed) + A / 2 * (-pos / speed) ^ 2 < 0 ∨
+    0 < obs + Vmin * (-pos) / (speed + A * ε))
 
+/--
+Holds when the robot is moving and, using the obstacle's minimum speed, the obstacle
+will have passed the intersection by the robot's coasting arrival time.
+-/
 @[reducible]
-def PassFaster (A Vmin ε p s o v : ℝ) : Prop :=
-  0 < s ∧ (o + v * (-p / s) + A / 2 * (-p / s) ^ 2 < 0 ∨
-    0 < o + Vmin * (-p) / (s + A * ε))
+def PassCoast (Vmin pos speed obs : ℝ) : Prop :=
+  0 < speed ∧ 0 < obs + Vmin * (-pos) / speed
 
-@[reducible]
-def PassCoast (Vmin p s o : ℝ) : Prop := 0 < s ∧ 0 < o + Vmin * (-p) / s
-
-/-- Ordered controller branches of archive Theorem 12, not nondeterministic tests
-that would also permit the fallback when an earlier condition holds. -/
-def intersectionControl (A b Vmin ε p s o v : ℝ) : SetM ℝ := do
-  if AfterX p o then
+/--
+Ordered controller branches of archive Theorem 12, not nondeterministic tests
+that would also permit the fallback when an earlier condition holds.
+-/
+def intersectionControl (A b Vmin ε pos speed obs vObs : ℝ) : SetM ℝ := do
+  if AfterX pos obs then
     driveActual A b
-  else if PassFaster A Vmin ε p s o v then
-    let a ← choose ℝ
-    ensure (0 ≤ a ∧ a ≤ A)
+  else if PassFaster A Vmin ε pos speed obs vObs then
+    let a ← chooseFrom {a : ℝ | 0 ≤ a ∧ a ≤ A}
     return a
-  else if PassCoast Vmin p s o then
-    return 0
+  else if PassCoast Vmin pos speed obs then
+    let a := 0
+    return a
   else
-    (pure (-b)) <|>
-      (do ensure (s = 0); return 0) <|>
-      (do ensure (p + stoppingMargin A b 0 ε s < 0); return A)
+    (do
+      let a := -b
+      return a)
+      <|>
+    (do
+      unless (speed = 0) do abort
+      let a := 0
+      return a)
+      <|>
+    (do
+      unless (pos + stoppingMargin A b 0 ε speed < 0) do abort
+      let a := A
+      return a)
 
-def intersectionMotion (a ao : ℝ) : ℝ × ℝ × ℝ × ℝ → ℝ × ℝ × ℝ × ℝ :=
-  fun (_p, s, _o, v) => (s, a, v, ao)
+/--
+Straight-line robot and obstacle motion, with constant accelerations `a` and `obsAcceleration`.
+Each position changes at its corresponding speed.
+-/
+def intersectionMotion (a obsAcceleration : ℝ) : ℝ × ℝ × ℝ × ℝ → ℝ × ℝ × ℝ × ℝ :=
+  fun (_pos, speed, _obs, vObs) => (speed, a, vObs, obsAcceleration)
 
+/--
+Motion keeps robot speed nonnegative, obstacle speed at least `Vmin`, and the
+local clock at most `ε`.
+-/
 def intersectionDomain (ε Vmin : ℝ) : (ℝ × ℝ × ℝ × ℝ) × ℝ → Prop :=
-  fun ((_p, s, _o, v), t) => t ≤ ε ∧ 0 ≤ s ∧ Vmin ≤ v
+  fun ((_pos, speed, _obs, vObs), t) => t ≤ ε ∧ 0 ≤ speed ∧ Vmin ≤ vObs
 
-def dwcx (A b Vmin ε p s o v : ℝ) : SetM IntersectionResult := do
-  let mut (p, s, o, v) := (p, s, o, v)
+/--
+Repeated obstacle acceleration choices, intersection control, and joint motion.
+Each continuous phase starts with clock zero; any finite number of iterations,
+including zero, is permitted.
+See `IJRR17.dwcx_live` in `CPSLib.Examples.IJRR17.Challenge`.
+-/
+def dynamicWindowCX (A b Vmin ε pos speed obs vObs : ℝ) : SetM IntersectionResult := do
+  let mut (pos, speed, obs, vObs) := (pos, speed, obs, vObs)
   let n ← choose ℕ
   for _ in [:n] do
-    let ao ← driveActual A b
-    let a ← intersectionControl A b Vmin ε p s o v
-    let (res, _t) ← evolve (intersectionMotion a ao, time) (intersectionDomain ε Vmin)
-      ((p, s, o, v), 0)
-    (p, s, o, v) := res
-  return { p, s, o, v }
-
-end
+    let obsAcceleration ← driveActual A b
+    let a ← intersectionControl A b Vmin ε pos speed obs vObs
+    let (res, _t) ← evolve (intersectionMotion a obsAcceleration, timeODE)
+      (intersectionDomain ε Vmin) ((pos, speed, obs, vObs), 0)
+    (pos, speed, obs, vObs) := res
+  return { pos, speed, obs, vObs }
 
 end IJRR17

@@ -1,13 +1,17 @@
 # Theorem 10: checked counterexample and proved correction
 
 The original `dwnobs_safe` challenge is false for the current direct transcription
-of journal equations (55)--(60). `Theorem10.lean` proves its negation as
+of journal equations (55)--(60). [`Counterexample.lean`](Counterexample.lean) proves
+its negation as
 `IJRR17.Theorem10.journal_claim_false`, with no admitted lemmas. This is a
 successful run of the actual model, not just a failed proof strategy.
 
-The same file proves `IJRR17.Theorem10.safe_of_initial_velocity_bounds` for
-the unchanged hybrid program, adding the explicit premise
-`forall i in O, norm(v i) <= V i`. Model, Challenge, and config are unchanged.
+[`Proof.lean`](Proof.lean) proves `IJRR17.Theorem10.safe_of_initial_velocity_bounds`
+for the unchanged hybrid program, adding the explicit premise
+`forall i in O, norm(v i) <= V i`. Its statement is in
+[`Challenge.lean`](Challenge.lean), alongside the four corollaries.
+`config.json` selects those five targets; the counterexample is separate from the
+challenge and is not imported by its proof.
 
 ## Why the original statement fails
 
@@ -19,7 +23,7 @@ into the continuous phase, whose safety guard uses the declared bounds `V i`.
 
 The surrounding prose calls these values maximum velocities. Treating that as a
 persistent environmental assumption would rule out the counterexample. That
-assumption is absent from the explicit initial formula and current Lean target.
+assumption is absent from the printed initial formula.
 The result here concerns that exact formal statement; it does not claim to have
 replayed or refuted the predecessor KeYmaera artifact mentioned in the article.
 Theorem 10 is absent from the supplied `robix.kyx` archive.
@@ -70,20 +74,25 @@ No initial position separation is needed when the robot is stopped. No finite
 enumeration of the obstacle population is introduced. Inactive coordinates
 remain unconstrained and are outside the safety quantifiers.
 
-## Deferred modeling choice
+## Specification organization
 
-The original challenge is deliberately retained. A later revision can adopt the
-proved initial-velocity premise, or explicitly change the program/environment
-to enforce bounds before every evolution. These are different specification
-choices; neither has been applied silently. No user input was requested.
+The main challenge omits Theorem 10. The challenge in this `Extra` folder states
+only its corrected safety theorem with the explicit initial-velocity premise.
+The negation of the printed claim and its concrete witness are kept separately
+in `Counterexample.lean`. The hybrid program itself is unchanged.
 
 ## Verification
 
 The local build and axiom checks cover the counterexample and corrected theorem.
-Both use only `propext`, `Classical.choice`, and `Quot.sound`. The original eleven
-targets remain proved in `Proof.lean`. Comparator was not run for this attempt,
-as requested.
+Both use only `propext`, `Classical.choice`, and `Quot.sound`. The eleven main
+targets remain in `../Proof.lean`; the four corollaries and corrected Theorem 10
+are proved in `Proof.lean`. Comparator was not run.
 
-Rebuild with `lake build CPSLib.Examples.IJRR17.Theorem10`. The principal checked
-declarations are `IJRR17.Theorem10.journal_claim_false` and
+Rebuild the proofs and counterexample with:
+
+```sh
+lake build CPSLib.Examples.IJRR17.Extra.Proof CPSLib.Examples.IJRR17.Extra.Counterexample
+```
+
+The principal checked declarations are `IJRR17.Theorem10.journal_claim_false` and
 `IJRR17.Theorem10.safe_of_initial_velocity_bounds`.
