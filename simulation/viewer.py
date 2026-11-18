@@ -90,6 +90,7 @@ SCHEMA = "acasx-model1-segments-v2"
 SAFEABLE_SCHEMA = "acasx-model5-segments-v1"
 BLUE, RED, TEAL = "#2563eb", "#dc4444", "#0f8278"
 PROOF_NAMESPACE = "ACASX.Extra.Immediate.Simulation."
+SAFEABLE_PROOF_NAMESPACE = "ACASX.Extra.Safeable.Simulation."
 
 
 @dataclass(frozen=True)
@@ -106,12 +107,13 @@ class Verification:
     refinement_proved: bool = False
     model: str = "immediate"
     execution_theorem: str | None = None
+    safety_theorem: str | None = None
     witness_time: Fraction | None = None
 
     @classmethod
     def read(cls, value: object, *, model: str = "immediate") -> Verification:
         if value is None:
-            return cls()
+            return cls(model=model)
         raw = json_object(value)
         outcome = raw["outcome"]
         if outcome not in ("safe", "counterexample", "safety_violation", "execution"):
@@ -135,17 +137,37 @@ class Verification:
         if initial_safe != (outcome in ("safe", "safety_violation")):
             raise ValueError("outcome contradicts initial safe-region metadata")
         execution = raw["execution_theorem"]
+        safety = raw.get("safety_theorem")
+        if not bounds and (execution is not None or safety is not None):
+            raise ValueError("failed bounds cannot claim a theorem")
+        expected_safety = None
         if model == "safeable":
-            if raw.get("refinement_proved") is not False or execution is not None:
-                raise ValueError("Model 5 simulator has no refinement proof")
-        elif bounds:
-            if execution != PROOF_NAMESPACE + "progQ_refines_original":
-                raise ValueError("unknown execution theorem in result metadata")
-        elif execution is not None:
-            raise ValueError(
-                "failed bounds cannot claim the execution refinement theorem"
+            refinement = raw["refinement_proved"]
+            if not isinstance(refinement, bool):
+                raise TypeError("refinement_proved must be a boolean")
+            if refinement and not bounds:
+                raise ValueError("failed bounds cannot claim an execution theorem")
+            expected_execution = (
+                SAFEABLE_PROOF_NAMESPACE + "progQ_refines_original"
+                if refinement
+                else None
             )
-        execution_name = execution if isinstance(execution, str) else None
+            expected_safety = (
+                SAFEABLE_PROOF_NAMESPACE + "accepted_endpoint_safe"
+                if refinement and outcome == "safe"
+                else None
+            )
+            if safety != expected_safety:
+                raise ValueError("unexpected Model 5 safety theorem")
+        else:
+            refinement = bounds
+            expected_execution = (
+                PROOF_NAMESPACE + "progQ_refines_original" if bounds else None
+            )
+            if safety is not None:
+                raise ValueError("unexpected Model 1 safety theorem")
+        if execution != expected_execution:
+            raise ValueError("unknown execution theorem in result metadata")
         witness = raw["witness_time"]
         if outcome in ("counterexample", "safety_violation"):
             witness_time = rational(witness)
@@ -159,9 +181,10 @@ class Verification:
             bounds_satisfied=bounds,
             initial_region=lexpl,
             clock_satisfied=clock,
-            refinement_proved=model == "immediate" and bounds,
+            refinement_proved=refinement,
             model=model,
-            execution_theorem=execution_name,
+            execution_theorem=expected_execution,
+            safety_theorem=expected_safety,
             witness_time=witness_time,
         )
 
@@ -181,6 +204,7 @@ class Verification:
             "refinement_proved": self.refinement_proved,
             "model": self.model,
             "execution_theorem": self.execution_theorem,
+            "safety_theorem": self.safety_theorem,
             "witness_time": float(self.witness_time)
             if self.witness_time is not None
             else None,
@@ -843,13 +867,17 @@ def padded(values: list[float]) -> list[float]:
 
 
 def render(traces: list[Trace], output: Path) -> None:
-    """Combine Python-generated plots with the adjacent HTML/JavaScript template."""
+    """Bundle the template, scripts, and trace data into standalone HTML."""
     data = json.dumps([figure_payload(t) for t in traces], allow_nan=False).replace(
         "<", "\\u003c"
     )
-    template = Path(__file__).with_name("viewer.html").read_text()
-    html = template.replace("__PLOTLY_JS__", get_plotlyjs()).replace(
-        "__TRACE_DATA__", data
+    source = Path(__file__)
+    template = source.with_name("viewer.html").read_text(encoding="utf-8")
+    viewer_js = source.with_name("viewer.js").read_text(encoding="utf-8")
+    html = (
+        template.replace("__PLOTLY_JS__", get_plotlyjs())
+        .replace("__VIEWER_JS__", viewer_js)
+        .replace("__TRACE_DATA__", data)
     )
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(html, encoding="utf-8")

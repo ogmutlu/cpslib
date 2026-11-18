@@ -138,7 +138,7 @@ def classifyOutcome (initialSafe collision : Bool) : String :=
 /-- Export successful Q executions, recording which safety assumptions hold. -/
 def exportSimulation (name : String) (p : Parameters) (initial : State)
     (advisory : AdvisoryQ) (choices : List Choice) : Option Lean.Json := do
-  let trace ← immediateResponseProgQ p initial advisory choices
+  let trace ← immediateResponseProgQ p.rp p.hp p.rv p.alo initial advisory choices
   let mut state := initial
   let mut active := advisory
   let mut elapsed : ℚ := 0
@@ -272,10 +272,12 @@ def scenarios : List Scenario := [lateRecovery,
   closeRecovery.mirror "close_descending_recovery", maneuverCollision, collisionWithoutBounds]
 
 private def exportScenario (s : Scenario) (output : Option System.FilePath) : IO Unit := do
-  match exportSimulation s.name s.parameters s.initial s.advisory s.choices with
+  let p := s.parameters
+  match exportSimulation s.name p s.initial s.advisory s.choices with
   | none =>
     for n in List.range (s.choices.length + 1) do
-      if (immediateResponseProgQ s.parameters s.initial s.advisory (s.choices.take n)).isNone then
+      if (immediateResponseProgQ p.rp p.hp p.rv p.alo s.initial s.advisory
+          (s.choices.take n)).isNone then
         throw (IO.userError s!"{s.name}: Q rejected prefix of length {n}")
   | some json =>
     if let some directory := output then

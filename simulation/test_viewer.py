@@ -7,6 +7,7 @@ from typing import Any
 
 from viewer import (
     PROOF_NAMESPACE,
+    SAFEABLE_PROOF_NAMESPACE,
     SCHEMA,
     State,
     Trace,
@@ -131,6 +132,60 @@ class ContinuousTraceTests(unittest.TestCase):
                 metadata["initial_safe_region"] = not safe
                 with self.assertRaisesRegex(ValueError, "initial"):
                     Verification.read(metadata)
+
+    def test_safeable_proof_metadata_requires_theorem_names_and_assumptions(
+        self,
+    ) -> None:
+        execution = SAFEABLE_PROOF_NAMESPACE + "progQ_refines_original"
+        safety = SAFEABLE_PROOF_NAMESPACE + "accepted_endpoint_safe"
+        metadata: dict[str, object] = {
+            "outcome": "safe",
+            "initial_safe_region": True,
+            "bounds_satisfied": True,
+            "initial_safeable": True,
+            "clock_satisfied": True,
+            "execution_theorem": execution,
+            "safety_theorem": safety,
+            "refinement_proved": True,
+            "witness_time": None,
+        }
+        verified = Verification.read(metadata, model="safeable")
+        self.assertTrue(verified.refinement_proved)
+        self.assertEqual(verified.display()["safety_theorem"], safety)
+        with self.assertRaisesRegex(ValueError, "safety theorem"):
+            Verification.read(dict(metadata, safety_theorem=None), model="safeable")
+        with self.assertRaisesRegex(ValueError, "execution theorem"):
+            Verification.read(
+                dict(
+                    metadata,
+                    execution_theorem=PROOF_NAMESPACE + "progQ_refines_original",
+                ),
+                model="safeable",
+            )
+        expired = dict(
+            metadata,
+            clock_satisfied=False,
+            initial_safe_region=False,
+            outcome="execution",
+        )
+        with self.assertRaisesRegex(ValueError, "safety theorem"):
+            Verification.read(expired, model="safeable")
+        execution_only = Verification.read(
+            dict(expired, safety_theorem=None), model="safeable"
+        )
+        self.assertEqual(execution_only.execution_theorem, execution)
+        self.assertIsNone(execution_only.safety_theorem)
+        legacy = Verification.read(
+            dict(
+                metadata,
+                refinement_proved=False,
+                execution_theorem=None,
+                safety_theorem=None,
+            ),
+            model="safeable",
+        )
+        self.assertFalse(legacy.refinement_proved)
+        self.assertIsNone(legacy.safety_theorem)
 
     def test_bounds_ablation_keeps_q_collision_without_refinement_claim(self) -> None:
         raw = example()

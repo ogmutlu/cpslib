@@ -5,12 +5,17 @@ It produces one standalone HTML file that opens offline. Select a Lean-generated
 encounter and watch two aircraft approach, respond to advisories, and pass. A time
 slider, numeric time input, play/pause/reset, and playback speed control the animation.
 No Python server or live Lean process is needed during playback.
+The viewer source lives in `viewer.js`. The Python exporter bundles it, Plotly,
+and the trace data into the standalone HTML output.
 
 From the repository root:
 
 ```sh
-lake build CPSLib.Examples.ACASX.Extra.Simulation.Immediate.Main
+lake build CPSLib.Examples.ACASX.Extra.Simulation.Immediate.Main \
+  CPSLib.Examples.ACASX.Extra.Simulation.Safeable.Main
 lake env lean --run CPSLib/Examples/ACASX/Extra/Simulation/Immediate/Main.lean \
+  --output simulation/output/traces
+lake env lean --run CPSLib/Examples/ACASX/Extra/Simulation/Safeable/Main.lean \
   --output simulation/output/traces
 uv run --project simulation python simulation/viewer.py simulation/output/traces \
   --output simulation/output/acasx.html --open
@@ -37,7 +42,7 @@ segment choices and Lean theorem names are available in separate expandable sect
 
 ## Lean results
 
-The six Lean-generated encounters are:
+The six Model 1 encounters are:
 
 - **Late recovery with reversals**, and its descending mirror: initially moving
   toward the intruder's altitude, followed by changing responses and advisories.
@@ -75,6 +80,25 @@ Both collision labels include a **Go to collision witness** button.
 Endpoint collision detection is not an exhaustive search for interior collisions.
 No classification is inferred from a sampled chart. The general refinement proofs
 use only `propext`, `Classical.choice`, and `Quot.sound`.
+
+### Model 5 Safeable
+
+Model 5 includes recovery and reselection, its descending mirror, a close pass
+with empty advisory rounds, and **Dive then climb**. In the last encounter the
+ownship initially accelerates downward toward the intruder. Two successive
+advisories arrest the dive, reaching zero vertical velocity at elapsed time
+`3` with `r = 1/4` and `h = -107/100`. The vertical gap is then just
+`7/100` beyond the NMAC threshold, while the aircraft overlap horizontally.
+The ownship climbs away and selects a downward advisory after the horizontal
+pass.
+
+For a successful Model 5 export with `BoundsQ`, Lean's
+`progQ_refines_original` places its final encounter, advisory, and clock in the
+original hybrid program's result set. When the initial SafeableQ check and
+clock bound also pass, the viewer shows **Final endpoint proved safe**. The
+`accepted_endpoint_safe` theorem uses `ACASX.safeable_safe` to establish the
+exact rational endpoint result. The Model 5 region shading uses exported
+expressions on a floating-point mesh.
 
 ## Continuous motion
 

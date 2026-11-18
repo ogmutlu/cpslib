@@ -302,7 +302,7 @@ private theorem roundsR_mem (p : Parameters) (bounds : BoundsQ p) (horizon : 0 �
         simpa only [Option.some.injEq, Prod.mk.injEq, and_assoc, exists_and_left,
           exists_eq_left', exists_eq_left, Option.bind_eq_bind, Option.bind_some] using
           ih after round.advisory
-            (⟨round.advisory, state, after, flights.reverse⟩ :: prior) (by simp [finish])
+            (⟨round.advisory, state, after, flights.reverse⟩ :: prior) (by simp [finish, finishQ])
     · simp [show ¬SafeableQ p { state with clock := 0 } round.advisory = true from hguard]
 
 /-- Under parameter bounds, Q and R agree on the final encounter, advisory, and clock. -/
@@ -530,5 +530,68 @@ theorem progR_equiv_original (p : Parameters) (horizon : 0 ≤ p.horizon) :
       fun current => choose RoundR >>= fun round => roundR p horizon round current :=
     funext (originalRound_eq p horizon)
   simp only [progR_eq_runList, roundEq, runCount_eq, bind_assoc]
+
+/-- Every accepted bounded Q result is an outcome of the original Model 5 HP. -/
+theorem progQ_refines_original (p : Parameters) (rounds : List Round) (bounds : BoundsQ p) :
+    Refines (rationalExecution p rounds)
+      (fun (state : TimedState) (advisory : AdvisoryQ) =>
+        safeableResponseProg p.rp p.hp p.rv p.alo p.aup (p.duration bounds.2.2)
+          p.vloEx p.vupEx state.encounter.toReal advisory.toReal state.clock)
+      (fun _ => True) := by
+  rintro ⟨initial, advisory⟩ _ result run
+  have realRun := (progQ_equiv_real p rounds bounds).refines_left
+    (initial, advisory) trivial run
+  apply (progR_equiv_original p bounds.2.2).refines_left
+    (initial.encounter.toReal, advisory.toReal, (initial.clock : ℝ)) trivial
+  exact (mem_bind_iff _ _ _).mpr
+    ⟨rounds.map Round.toReal, Set.mem_univ _, realRun⟩
+
+/-- At a clock within the horizon, the executable initial guard agrees with the HP guard. -/
+theorem initial_safeable_cast (p : Parameters) (bounds : BoundsQ p)
+    (state : TimedState) (advisory : AdvisoryQ) (clock : state.clock ≤ p.horizon) :
+    SafeableQ p state advisory = true ↔
+      advisory.toReal.SafeableFor state.encounter.toReal p.rp p.hp p.rv p.alo p.aup
+        (p.duration bounds.2.2) state.clock p.vloEx p.vupEx := by
+  let remaining := { p with horizon := p.horizon - state.clock }
+  have remainingBounds : BoundsQ remaining := ⟨bounds.1, bounds.2.1, sub_nonneg.mpr clock⟩
+  have hremain : (0 : ℝ) ≤ (p.horizon : ℝ) - (state.clock : ℝ) := by
+    exact_mod_cast (sub_nonneg.mpr clock : 0 ≤ p.horizon - state.clock)
+  have hp : (0 : ℝ) ≤ p.horizon := by exact_mod_cast bounds.2.2
+  have check : SafeableQ p state advisory =
+      SafeableQ remaining { state with clock := 0 } advisory := by
+    simp only [SafeableQ, remaining, sub_zero]
+  rw [check]
+  refine (safeable_cast remaining remainingBounds remainingBounds.2.2 state advisory).trans ?_
+  simp only [Representation.safeableFor_iff, Parameters.duration, remaining, Rat.cast_sub,
+    Scalar.CimplSafeable, Scalar.LimplBounded, Scalar.UimplBounded, sub_zero,
+    not_lt.mpr hremain, not_lt.mpr hp, or_false]
+
+/-- An accepted run whose initial checks pass ends outside NMAC in exact Q arithmetic. -/
+theorem accepted_endpoint_safe (p : Parameters) (initial : TimedState)
+    (advisory : AdvisoryQ) (rounds : List Round) (trace : List Entry)
+    (bounds : BoundsQ p) (clock : initial.clock ≤ p.horizon)
+    (region : SafeableQ p initial advisory = true)
+    (accepted : safeableResponseProgQ p initial advisory rounds = some trace) :
+    let final := (finishQ initial advisory trace).1.encounter
+    ¬ (|final.r| ≤ p.rp ∧ |final.h| ≤ p.hp) := by
+  have realBounds := (Immediate.Simulation.bounds_cast ⟨p.rp, p.hp, p.rv, p.alo⟩).mpr bounds.1
+  have haccel : (p.alo : ℝ) ≤ p.aup := by exact_mod_cast bounds.2.1
+  have hclock : (initial.clock : ℝ) ≤ (p.duration bounds.2.2).val := by
+    change (initial.clock : ℝ) ≤ (p.horizon : ℝ)
+    exact_mod_cast clock
+  have run := progQ_refines_original p rounds bounds (initial, advisory) trivial
+    (show finish initial advisory trace ∈ SetM.run (rationalExecution p rounds initial advisory)
+      from ⟨trace, accepted, rfl⟩)
+  have safe := (safeable_safe _ _ _ _ _ _ _ _ _ _ _
+    realBounds haccel hclock ((initial_safeable_cast p bounds initial advisory clock).mp region)
+    _ run).1
+  let final := (finishQ initial advisory trace).1.encounter
+  change ¬ (|final.r| ≤ p.rp ∧ |final.h| ≤ p.hp)
+  change NoNMAC p.rp p.hp final.toReal at safe
+  dsimp only [NoNMAC, Immediate.Simulation.State.toReal] at safe
+  rintro ⟨hr, hh⟩
+  have r_le : |(final.r : ℝ)| ≤ p.rp := by exact_mod_cast hr
+  have h_le : |(final.h : ℝ)| ≤ p.hp := by exact_mod_cast hh
+  exact safe.elim (not_lt_of_ge r_le) (not_lt_of_ge h_le)
 
 end ACASX.Extra.Safeable.Simulation

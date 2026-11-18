@@ -90,14 +90,17 @@ noncomputable def safeableResponseProgR (p : Parameters) (horizon : 0 ≤ p.hori
     (currentEncounter, currentClock) := state
   return { encounter := currentEncounter, advisory := active, t := currentClock }
 
+/-- The last rational state and advisory, with the initial values for an empty run. -/
+def finishQ (initial : TimedState) (advisory : AdvisoryQ) (trace : List Entry) :
+    TimedState × AdvisoryQ :=
+  match trace.getLast? with
+  | none => (initial, advisory)
+  | some entry => (entry.after, entry.advisory)
+
 /-- The final timed result represented by a successful rational trace. -/
 def finish (initial : TimedState) (advisory : AdvisoryQ) (trace : List Entry) : TimedResult :=
-  match trace.getLast? with
-  | none =>
-    { encounter := initial.encounter.toReal, advisory := advisory.toReal, t := initial.clock }
-  | some entry =>
-    { encounter := entry.after.encounter.toReal, advisory := entry.advisory.toReal,
-      t := entry.after.clock }
+  let (state, active) := finishQ initial advisory trace
+  { encounter := state.encounter.toReal, advisory := active.toReal, t := state.clock }
 
 /-- Embed successful rational final results into reals. -/
 def rationalExecution (p : Parameters) (rounds : List Round)

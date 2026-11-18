@@ -141,23 +141,23 @@ private theorem loopQ_history (p : Parameters) (choices : List Choice) (state : 
 
 private theorem simulate_eq_loop (p : Parameters) (state : State) (advisory : AdvisoryQ)
     (choices : List Choice) :
-    immediateResponseProgQ p state advisory choices =
+    immediateResponseProgQ p.rp p.hp p.rv p.alo state advisory choices =
       (loopQ p choices (state, advisory, [])).map (fun s => s.2.2.reverse) := by
   unfold immediateResponseProgQ
   change (loopQ p choices (state, advisory, [])).bind (fun s => some s.2.2.reverse) = _
   cases loopQ p choices (state, advisory, []) <;> rfl
 
 theorem simulate_nil (p : Parameters) (state : State) (advisory : AdvisoryQ) :
-    immediateResponseProgQ p state advisory [] = some [] := by
+    immediateResponseProgQ p.rp p.hp p.rv p.alo state advisory [] = some [] := by
   rw [simulate_eq_loop]
   rfl
 
 /-- Recursive equation of the actual `do`/`for` program; no recursive interpreter is needed. -/
 theorem simulate_cons (p : Parameters) (state : State) (advisory : AdvisoryQ)
     (choice : Choice) (choices : List Choice) :
-    immediateResponseProgQ p state advisory (choice :: choices) =
+    immediateResponseProgQ p.rp p.hp p.rv p.alo state advisory (choice :: choices) =
       if AdmissibleQ p state advisory choice then
-        (immediateResponseProgQ p (exactStep p.rv state choice.toCommand)
+        (immediateResponseProgQ p.rp p.hp p.rv p.alo (exactStep p.rv state choice.toCommand)
           (choice.advisoryAfter advisory) choices).map
           (fun trace => ⟨choice, exactStep p.rv state choice.toCommand⟩ :: trace)
       else none := by
@@ -185,7 +185,7 @@ theorem simulate_cons (p : Parameters) (state : State) (advisory : AdvisoryQ)
 
 theorem simulate_choices (p : Parameters) (initial : State) (advisory : AdvisoryQ)
     (choices : List Choice) (trace : List Entry)
-    (accepted : immediateResponseProgQ p initial advisory choices = some trace) :
+    (accepted : immediateResponseProgQ p.rp p.hp p.rv p.alo initial advisory choices = some trace) :
     trace.map Entry.choice = choices := by
   induction choices generalizing initial advisory trace with
   | nil =>
@@ -237,7 +237,7 @@ theorem responseR_mem (p : Parameters) (choice : ChoiceR)
 
 private theorem progR_eq_loop (p : Parameters) (choices : List ChoiceR)
     (initial : Encounter) (advisory : Advisory) :
-    immediateResponseProgR p choices initial advisory = (do
+    immediateResponseProgR p.rp p.hp p.rv p.alo initial advisory choices = (do
       let mut (state, active) := (initial, advisory)
       for choice in choices do
         (state, active) ← responseR p choice state active
@@ -253,14 +253,15 @@ private theorem progR_eq_loop (p : Parameters) (choices : List ChoiceR)
   split <;> simp only [bind_assoc, pure_bind]
 
 @[simp] theorem progR_nil (p : Parameters) (initial : Encounter) (advisory : Advisory) :
-    immediateResponseProgR p [] initial advisory = pure ⟨initial, advisory⟩ := by
+    immediateResponseProgR p.rp p.hp p.rv p.alo initial advisory [] =
+      pure ⟨initial, advisory⟩ := by
   simp [immediateResponseProgR]
 
 theorem progR_cons (p : Parameters) (choice : ChoiceR) (choices : List ChoiceR)
     (initial : Encounter) (advisory : Advisory) :
-    immediateResponseProgR p (choice :: choices) initial advisory = (do
+    immediateResponseProgR p.rp p.hp p.rv p.alo initial advisory (choice :: choices) = (do
       let (after, next) ← responseR p choice initial advisory
-      immediateResponseProgR p choices after next) := by
+      immediateResponseProgR p.rp p.hp p.rv p.alo after next choices) := by
   simp [progR_eq_loop]
 
 @[simp] theorem advisoryAfter_cast (choice : Choice) (advisory : AdvisoryQ) :
@@ -286,11 +287,11 @@ private theorem admissible_responseR (p : Parameters) (bounds : BoundsQ p)
 
 private theorem simulate_real (p : Parameters) (bounds : BoundsQ p)
     (choices : List Choice) (initial : State) (advisory : AdvisoryQ) (trace : List Entry)
-    (accepted : immediateResponseProgQ p initial advisory choices = some trace) :
+    (accepted : immediateResponseProgQ p.rp p.hp p.rv p.alo initial advisory choices = some trace) :
     (⟨(finish initial advisory trace).1.toReal,
       (finish initial advisory trace).2.toReal⟩ : Result) ∈
-      SetM.run (immediateResponseProgR p (choices.map Choice.toReal)
-        initial.toReal advisory.toReal) := by
+      SetM.run (immediateResponseProgR p.rp p.hp p.rv p.alo
+        initial.toReal advisory.toReal (choices.map Choice.toReal)) := by
   induction choices generalizing initial advisory trace with
   | nil =>
     rw [simulate_nil] at accepted
@@ -313,10 +314,11 @@ private theorem simulate_real (p : Parameters) (bounds : BoundsQ p)
 theorem progQ_refines_real (p : Parameters) (choices : List Choice) (bounds : BoundsQ p) :
     Refines (rationalExecution p choices)
       (fun (s : State) (a : AdvisoryQ) =>
-        immediateResponseProgR p (choices.map Choice.toReal) s.toReal a.toReal)
+        immediateResponseProgR p.rp p.hp p.rv p.alo s.toReal a.toReal (choices.map Choice.toReal))
       (fun _ => True) := by
   rintro ⟨initial, advisory⟩ _ result run
-  change ∃ trace, immediateResponseProgQ p initial advisory choices = some trace ∧
+  change ∃ trace,
+    immediateResponseProgQ p.rp p.hp p.rv p.alo initial advisory choices = some trace ∧
     result = ⟨(finish initial advisory trace).1.toReal,
       (finish initial advisory trace).2.toReal⟩ at run
   obtain ⟨trace, accepted, rfl⟩ := run
@@ -347,9 +349,9 @@ private theorem responseR_admissible (p : Parameters) (bounds : BoundsQ p)
 
 private theorem real_simulate (p : Parameters) (bounds : BoundsQ p)
     (choices : List Choice) (initial : State) (advisory : AdvisoryQ) (result : Result)
-    (run : result ∈ SetM.run (immediateResponseProgR p (choices.map Choice.toReal)
-      initial.toReal advisory.toReal)) :
-    ∃ trace, immediateResponseProgQ p initial advisory choices = some trace ∧
+    (run : result ∈ SetM.run (immediateResponseProgR p.rp p.hp p.rv p.alo
+      initial.toReal advisory.toReal (choices.map Choice.toReal))) :
+    ∃ trace, immediateResponseProgQ p.rp p.hp p.rv p.alo initial advisory choices = some trace ∧
       result = ⟨(finish initial advisory trace).1.toReal,
         (finish initial advisory trace).2.toReal⟩ := by
   induction choices generalizing initial advisory with
@@ -372,7 +374,7 @@ private theorem real_simulate (p : Parameters) (bounds : BoundsQ p)
 theorem real_refines_progQ (p : Parameters) (choices : List Choice) (bounds : BoundsQ p) :
     Refines
       (fun (s : State) (a : AdvisoryQ) =>
-        immediateResponseProgR p (choices.map Choice.toReal) s.toReal a.toReal)
+        immediateResponseProgR p.rp p.hp p.rv p.alo s.toReal a.toReal (choices.map Choice.toReal))
       (rationalExecution p choices) (fun _ => True) := by
   rintro ⟨initial, advisory⟩ _ result run
   exact real_simulate p bounds choices initial advisory result run
@@ -381,7 +383,7 @@ theorem real_refines_progQ (p : Parameters) (choices : List Choice) (bounds : Bo
 theorem progQ_equiv_real (p : Parameters) (choices : List Choice) (bounds : BoundsQ p) :
     Equiv (rationalExecution p choices)
       (fun (s : State) (a : AdvisoryQ) =>
-        immediateResponseProgR p (choices.map Choice.toReal) s.toReal a.toReal)
+        immediateResponseProgR p.rp p.hp p.rv p.alo s.toReal a.toReal (choices.map Choice.toReal))
       (fun _ => True) := by
   intro st hpre
   exact Set.Subset.antisymm
@@ -518,10 +520,12 @@ set_option experimental.vcgen true
 
 /-- Every supplied-choice real execution is an execution of the original HP. -/
 theorem progR_refines_original (p : Parameters) (choices : List ChoiceR) :
-    Refines (immediateResponseProgR p choices)
+    Refines (fun (s : Encounter) (a : Advisory) =>
+      immediateResponseProgR p.rp p.hp p.rv p.alo s a choices)
       (immediateResponseProg p.rp p.hp p.rv p.alo) (fun _ => True) := by
   rintro ⟨initial, advisory⟩ _ result run
-  change result ∈ SetM.run (immediateResponseProgR p choices initial advisory) at run
+  change result ∈ SetM.run
+    (immediateResponseProgR p.rp p.hp p.rv p.alo initial advisory choices) at run
   change result ∈ SetM.run (immediateResponseProg p.rp p.hp p.rv p.alo initial advisory)
   apply SetM.of_wp_run_mem run
   rw [progR_eq_loop]
@@ -634,7 +638,7 @@ private theorem hpLoop_exists_choices (p : Parameters) (l : List ℕ)
       (fun _ state => hpIteration p.rp p.hp p.rv p.alo state))) :
     ∃ choices : List ChoiceR,
       (⟨final.1, final.2⟩ : Result) ∈
-        SetM.run (immediateResponseProgR p choices initial advisory) := by
+        SetM.run (immediateResponseProgR p.rp p.hp p.rv p.alo initial advisory choices) := by
   induction l generalizing initial advisory with
   | nil =>
     rw [List.forIn_nil, mem_pure_iff] at loop
@@ -655,12 +659,12 @@ theorem original_refines_progR (p : Parameters) :
     Refines (immediateResponseProg p.rp p.hp p.rv p.alo)
       (fun (s : Encounter) (a : Advisory) => (do
         let choices ← choose (List ChoiceR)
-        immediateResponseProgR p choices s a : SetM Result))
+        immediateResponseProgR p.rp p.hp p.rv p.alo s a choices : SetM Result))
       (fun _ => True) := by
   rintro ⟨initial, advisory⟩ _ result run
   change result ∈ SetM.run (immediateResponseProg p.rp p.hp p.rv p.alo initial advisory) at run
   change result ∈ SetM.run (choose (List ChoiceR) >>= fun choices =>
-    immediateResponseProgR p choices initial advisory)
+    immediateResponseProgR p.rp p.hp p.rv p.alo initial advisory choices)
   rw [original_eq_loop, mem_bind_iff] at run
   obtain ⟨n, _, run⟩ := run
   rw [mem_bind_iff] at run
@@ -676,14 +680,14 @@ theorem progR_equiv_original (p : Parameters) :
     Equiv
       (fun (s : Encounter) (a : Advisory) => (do
         let choices ← choose (List ChoiceR)
-        immediateResponseProgR p choices s a : SetM Result))
+        immediateResponseProgR p.rp p.hp p.rv p.alo s a choices : SetM Result))
       (immediateResponseProg p.rp p.hp p.rv p.alo)
       (fun _ => True) := by
   rintro ⟨initial, advisory⟩ hpre
   refine Set.Subset.antisymm ?_ (original_refines_progR p (initial, advisory) hpre)
   intro result run
   change result ∈ SetM.run (choose (List ChoiceR) >>= fun choices =>
-    immediateResponseProgR p choices initial advisory) at run
+    immediateResponseProgR p.rp p.hp p.rv p.alo initial advisory choices) at run
   rw [mem_bind_iff] at run
   obtain ⟨choices, _, run⟩ := run
   exact progR_refines_original p choices (initial, advisory) trivial run

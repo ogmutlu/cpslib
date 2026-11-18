@@ -22,50 +22,46 @@ open CPSLib
 namespace ACASX.Extra.Immediate.Simulation
 
 /-- Exact executable counterpart of Model 1, with all nondeterminism supplied as choices. -/
-def immediateResponseProgQ (p : Parameters) (initial : State) (advisory : AdvisoryQ)
+def immediateResponseProgQ (rp hp rv alo : ℚ) (encounter : State) (advisory : AdvisoryQ)
     (choices : List Choice) : Option (List Entry) := do
-  let mut state := initial
-  let mut active := advisory
+  let mut (encounter, advisory) := (encounter, advisory)
   let mut trace : List Entry := []
   for choice in choices do
-    let next := choice.replacement.getD active
+    advisory := choice.replacement.getD advisory
     if choice.replacement.isSome then
-      unless LexplQ p state next do none
+      unless LexplQ ⟨rp, hp, rv, alo⟩ encounter advisory do none
     let a := choice.acceleration
     let T := choice.duration
-    unless 0 ≤ T ∧ Complies next p.alo state.v a ∧
-        Complies next p.alo (state.v + a * T) a do none
-    state := {
-      r := state.r - p.rv * T
-      h := state.h - state.v * T - a * T ^ 2 / 2
-      v := state.v + a * T }
-    active := next
-    trace := ⟨choice, state⟩ :: trace
+    unless 0 ≤ T ∧ Complies advisory alo encounter.v a ∧
+        Complies advisory alo (encounter.v + a * T) a do none
+    encounter := {
+      r := encounter.r - rv * T
+      h := encounter.h - encounter.v * T - a * T ^ 2 / 2
+      v := encounter.v + a * T }
+    trace := ⟨choice, encounter⟩ :: trace
   return trace.reverse
 
 
 /-- Real counterpart consuming a list of real-valued supplied choices. -/
-noncomputable def immediateResponseProgR (p : Parameters) (choices : List ChoiceR)
-    (initial : Encounter) (advisory : Advisory) : SetM Result := do
-  let mut state := initial
-  let mut active := advisory
+def immediateResponseProgR (rp hp rv alo : ℝ) (encounter : Encounter) (advisory : Advisory)
+    (choices : List ChoiceR) : SetM Result := do
+  let mut (encounter, advisory) := (encounter, advisory)
   for choice in choices do
-    let next := choice.replacement.getD active
+    advisory := choice.replacement.getD advisory
     if choice.replacement.isSome then
-      ensure (next.LoSafeFor state p.rp p.hp p.rv p.alo)
+      ensure (advisory.LoSafeFor encounter rp hp rv alo)
     let a := choice.acceleration
     let T := choice.duration
     ensure (0 ≤ T)
-    ensure (∀ t ∈ Set.Icc 0 T, next.IsSatisfiedLo (state.v + a * t) a p.alo)
-    state := {
-      r := state.r - p.rv * T
-      h := state.h - state.v * T - a * T ^ 2 / 2
-      v := state.v + a * T }
-    active := next
-  return ⟨state, active⟩
+    ensure (∀ t ∈ Set.Icc 0 T, advisory.IsSatisfiedLo (encounter.v + a * t) a alo)
+    encounter := {
+      r := encounter.r - rv * T
+      h := encounter.h - encounter.v * T - a * T ^ 2 / 2
+      v := encounter.v + a * T }
+  return { encounter, advisory }
 
 /-- One real flight with the supplied advisory decision, acceleration, and duration. -/
-noncomputable def responseR (p : Parameters) (choice : ChoiceR)
+def responseR (p : Parameters) (choice : ChoiceR)
     (initial : Encounter) (advisory : Advisory) : SetM (Encounter × Advisory) := do
   let next := choice.replacement.getD advisory
   if choice.replacement.isSome then
@@ -79,8 +75,9 @@ noncomputable def responseR (p : Parameters) (choice : ChoiceR)
 /-- Embed the successful Q program's final result into reals for `CPSLib.Refines`. -/
 def rationalExecution (p : Parameters) (choices : List Choice)
     (initial : State) (advisory : AdvisoryQ) : SetM Result :=
-  {result | ∃ trace, immediateResponseProgQ p initial advisory choices = some trace ∧
-    result = ⟨(finish initial advisory trace).1.toReal,
-      (finish initial advisory trace).2.toReal⟩}
+  {result | ∃ trace, immediateResponseProgQ p.rp p.hp p.rv p.alo initial advisory choices =
+      some trace ∧
+    let (finalState, finalAdvisory) := finish initial advisory trace
+    result = ⟨finalState.toReal, finalAdvisory.toReal⟩}
 
 end ACASX.Extra.Immediate.Simulation

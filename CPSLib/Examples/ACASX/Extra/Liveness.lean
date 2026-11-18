@@ -99,6 +99,23 @@ theorem positive_duration_run (rp hp rv alo T : ℝ) (initial : Encounter)
     one_iteration _ _ _ _ _ _ _ _ hT.le
       (fun _ _ => directed_acceleration_complies _ _ _)⟩
 
+/-- The hypotheses of `ACASX.immediate_safe`, with `Bounds` expanded, admit an execution
+that changes vertical velocity. Keep the current advisory and accelerate in its direction
+for one time unit. The initial safe-region hypothesis is only needed for safety. -/
+theorem exists_run_under_safety_assumptions
+    (rp hp rv alo : ℝ) (initial : Encounter) (advisory : Advisory)
+    (bounds : 0 ≤ rp ∧ 0 < hp ∧ 0 ≤ rv ∧ 0 < alo)
+    (_safe : advisory.LoSafeFor initial rp hp rv alo) :
+    ∃ result ∈ SetM.run (immediateResponseProg rp hp rv alo initial advisory),
+      result.encounter.v ≠ initial.v := by
+  let a := advisory.direction.sign * alo
+  let result : Result := ⟨arrival initial rv a 1, advisory⟩
+  have run : result ∈ SetM.run (immediateResponseProg rp hp rv alo initial advisory) :=
+    (positive_duration_run rp hp rv alo 1 initial advisory zero_lt_one).2
+  refine ⟨result, run, ?_⟩
+  cases direction : advisory.direction <;>
+    simp [result, arrival, flight, a, direction, Direction.sign, bounds.2.2.2.ne']
+
 /-- With positive horizontal speed, a positive-duration witness changes the state. -/
 theorem positive_duration_changes_range (initial : Encounter) (rv a T : ℝ)
     (hrv : 0 < rv) (hT : 0 < T) : (arrival initial rv a T).r < initial.r := by

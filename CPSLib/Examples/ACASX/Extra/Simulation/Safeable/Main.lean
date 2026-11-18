@@ -1,8 +1,8 @@
-import CPSLib.Examples.ACASX.Extra.Simulation.Safeable.Progs
+import CPSLib.Examples.ACASX.Extra.Simulation.Safeable.Refinement
 import Lean.Data.Json
 
 /-!
-# Model 5 Q-only scenarios and visualization export
+# Model 5 scenarios and visualization export
 
 Run this file with `--output DIR`. Exports retain every advisory-selection round,
 including rounds with no flights. The program equivalence in `Refinement.lean`
@@ -156,14 +156,13 @@ private def polynomials (p : Parameters) (s : TimedState) (c : Command) : Lean.J
     ("h",coefficients [s.encounter.h,-s.encounter.v,-c.acceleration/2]),
     ("v",coefficients [s.encounter.v,c.acceleration]),("t",coefficients [s.clock,1])]
 
-/-- Export accepted Q rounds, their clock resets, flights, and unproved diagnostics. -/
+/-- Export accepted Q rounds, clock resets, flights, and applicable theorem names. -/
 def exportSimulation (name : String) (p : Parameters) (initial : TimedState)
     (advisory : AdvisoryQ) (rounds : List Round) : Option Lean.Json := do
   let trace ← safeableResponseProgQ p initial advisory rounds
   let mut segments : Array Lean.Json := #[]
   let mut selections : Array Lean.Json := #[]
   let mut state := initial
-  let mut active := advisory
   let mut elapsed : ℚ := 0
   for (entry, roundIndex) in trace.zipIdx do
     selections := selections.push (.mkObj [
@@ -171,7 +170,7 @@ def exportSimulation (name : String) (p : Parameters) (initial : TimedState)
       ("clock_before",rationalJson state.clock),
       ("first_segment",Lean.toJson segments.size),
       ("flight_count",Lean.toJson entry.flights.length)])
-    active := entry.advisory
+    let active := entry.advisory
     state := { state with clock := 0 }
     for (flight, index) in entry.flights.zipIdx do
       let c := flight.command
@@ -185,11 +184,12 @@ def exportSimulation (name : String) (p : Parameters) (initial : TimedState)
         ("polynomials",polynomials p state c),("lo_safe",(safeableExpression p active).json)])
       state := flight.after
       elapsed := elapsed + c.duration
+  let (final, active) := finishQ initial advisory trace
   let bounds := decide (BoundsQ p)
   let region := SafeableQ p initial advisory
   let clock := decide (initial.clock ≤ p.horizon)
   let assumptions := bounds && region && clock
-  let collision := decide (|state.encounter.r| ≤ p.rp ∧ |state.encounter.h| ≤ p.hp)
+  let collision := decide (|final.encounter.r| ≤ p.rp ∧ |final.encounter.h| ≤ p.hp)
   let outcome := if collision then
       (if assumptions then "safety_violation" else "counterexample")
     else if assumptions then "safe" else "execution"
@@ -202,11 +202,14 @@ def exportSimulation (name : String) (p : Parameters) (initial : TimedState)
     ("initial",stateJson initial.encounter),("initial_clock",rationalJson initial.clock),
     ("initial_advisory",advisoryJson advisory),
     ("initial_lo_safe",(safeableExpression p advisory).json),
-    ("final_advisory",advisoryJson active),("final_clock",rationalJson state.clock),
+    ("final_advisory",advisoryJson active),("final_clock",rationalJson final.clock),
     ("final_lo_safe",(safeableExpression p active).json),
     ("rounds",.arr selections),("segments",.arr segments),
-    ("verification",.mkObj [("outcome",.str outcome),("execution_theorem",.null),
-      ("refinement_proved",.bool false),("bounds_satisfied",.bool bounds),
+    ("verification",.mkObj [("outcome",.str outcome),
+      ("execution_theorem",if bounds then .str (toString ``progQ_refines_original) else .null),
+      ("safety_theorem",if assumptions && !collision then
+        .str (toString ``accepted_endpoint_safe) else .null),
+      ("refinement_proved",.bool bounds),("bounds_satisfied",.bool bounds),
       ("initial_safeable",.bool region),("clock_satisfied",.bool clock),
       ("initial_safe_region",.bool assumptions),
       ("witness_time",if collision then rationalJson elapsed else .null)])]
@@ -257,7 +260,21 @@ def closeRecovery : Scenario := {
     ⟨⟨.up,1/2,1⟩,[⟨1/2,1⟩,⟨0,1⟩,⟨-1/4,1/2⟩]⟩,
     ⟨⟨.up,0,1⟩,[]⟩] }
 
-def scenarios := [recovery,recovery.mirror "safeable_descending_recovery",closeRecovery]
+def diveThenClimb : Scenario := {
+  name := "safeable_dive_then_climb"
+  parameters := ⟨1,1,1,1/2,1,1,2,-2⟩
+  initial := ⟨⟨13/4,-151/50,-9/10⟩,1/2⟩
+  advisory := ⟨.up,-1,2⟩
+  rounds := [
+    ⟨⟨.up,-1,2⟩,[⟨-1/10,1⟩]⟩,
+    ⟨⟨.up,0,2⟩,[⟨1/2,1⟩]⟩,
+    ⟨⟨.up,1/2,2⟩,[⟨1/2,1⟩]⟩,
+    ⟨⟨.up,1/2,2⟩,[⟨1,1⟩]⟩,
+    ⟨⟨.up,1/2,2⟩,[⟨0,1/2⟩]⟩,
+    ⟨⟨.down,-1,-2⟩,[⟨-1,1⟩]⟩] }
+
+def scenarios :=
+  [recovery, recovery.mirror "safeable_descending_recovery", closeRecovery, diveThenClimb]
 
 def run (args : List String) : IO Unit := do
   let output ← match args with
@@ -271,7 +288,7 @@ def run (args : List String) : IO Unit := do
     | some json =>
       if let some dir := output then
         IO.FS.writeFile (dir / s!"{s.name}.segments.json") (json.pretty ++ "\n")
-      IO.println s!"{s.name}: {s.rounds.length} accepted rounds (unproved simulator)"
+      IO.println s!"{s.name}: {s.rounds.length} accepted rounds"
 
 end ACASX.Extra.Safeable.Simulation
 
