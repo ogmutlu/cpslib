@@ -2,9 +2,9 @@ import CPSLib.Examples.ACASX.Challenge
 import CPSLib.Examples.ACASX.Extra.Liveness
 
 /-!
-# Model 1: sanity checks on the original specification
+# Models 1 and 5: sanity checks on the original specifications
 
-The imports expose the exact `Bounds` and `NoNMAC` used in `immediate_safe`.
+The imports expose the exact predicates used in `immediate_safe` and `safeable_safe`.
 No theorem here uses the admitted challenge theorem as a premise.
 -/
 
@@ -79,3 +79,58 @@ theorem safe_progress_witness :
     positive_duration_changes_range below 1 1 1 (by norm_num) (by norm_num)⟩
 
 end ACASX.Extra.Immediate
+
+namespace ACASX.Extra.Safeable
+
+/-- A two-sided upward advisory permitting level flight at zero vertical velocity. -/
+def hold : TwoSidedAdvisory := ⟨.up, 0, 0⟩
+
+/-- A safeable region with horizontal overlap and a stationary vertical reference. -/
+theorem below_safeable (duration : Duration) (clock rp rv vupEx : ℝ) :
+    hold.SafeableFor Immediate.below rp 1 rv 1 1 duration clock 0 vupEx := by
+  left
+  constructor
+  · intro t hn hpath
+    exact Immediate.below_safe rp rv t hn hpath.2
+  · intro hn vn endpoint
+    have hn0 : hn = 0 := by
+      rcases endpoint.1 with ⟨_, hlt, _⟩ | ⟨_, heq⟩
+      · norm_num [hold, TwoSidedAdvisory.lowerAdvisory, Advisory.shortfallOf,
+          Direction.sign, Immediate.below] at hlt
+        linarith
+      · simpa [hold, TwoSidedAdvisory.lowerAdvisory, Advisory.shortfallOf,
+          Direction.sign, Immediate.below] using heq
+    have vn0 : vn = 0 := by
+      rcases endpoint.2 with ⟨_, hlt, _⟩ | ⟨_, heq⟩
+      · norm_num [hold, TwoSidedAdvisory.lowerAdvisory, Advisory.shortfallOf,
+          Direction.sign, Immediate.below] at hlt
+        linarith
+      · exact heq
+    dsimp only
+    intro t displacement hpath
+    rcases hpath with ⟨_, hlt, _⟩ | ⟨_, heq⟩
+    · norm_num [hold, vn0, Advisory.shortfallOf, Direction.sign] at hlt
+      linarith
+    · right
+      norm_num [hold, Immediate.below, hn0, vn0, Advisory.shortfallOf,
+        Direction.sign] at heq
+      norm_num [AircraftSeparatedLo, hold, Immediate.below, hn0, heq, Direction.sign]
+
+/-- The complete Model 5 precondition is inhabited with horizontal overlap. -/
+theorem preconditions_inhabited :
+    Bounds 1 1 1 1 ∧ (1 : ℝ) ≤ 1 ∧ (0 : ℝ) ≤ 1 ∧
+      hold.SafeableFor Immediate.below 1 1 1 1 1 ⟨1, by norm_num⟩ 0 0 0 := by
+  exact ⟨by norm_num [Bounds], le_rfl, by norm_num, below_safeable _ _ _ _ _⟩
+
+/-- A safeable encounter has a nontrivial execution reaching the horizon exactly. -/
+theorem safe_progress_witness :
+    ∃ result ∈ SetM.run (safeableResponseProg 1 1 1 1 1 ⟨1, by norm_num⟩ 0 0
+      Immediate.below hold 0), result.t = 1 ∧ result.encounter.r < Immediate.below.r := by
+  apply positive_duration_run 1 1 1 1 1 ⟨1, by norm_num⟩ 0 0
+    Immediate.below hold hold 0 0 1 (by norm_num) (by norm_num) le_rfl
+    (below_safeable _ _ _ _ _)
+  intro t ht
+  norm_num [hold, TwoSidedAdvisory.lowerAdvisory, TwoSidedAdvisory.upperAdvisory,
+    Advisory.IsSatisfiedLo, Advisory.IsSatisfiedUp, Direction.sign, Immediate.below]
+
+end ACASX.Extra.Safeable

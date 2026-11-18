@@ -2,7 +2,7 @@ import CPSLib.Examples.ACASX.Extra.Liveness
 import CPSLib.Examples.ACASX.Extra.Sanity
 
 /-!
-# Model 1: false variants of `immediate_safe`
+# Models 1 and 5: false variants of the safety specifications
 
 Each ablation proves the negation of an explicit weakened safety specification.
 All counterexamples execute the original program. No failed tactic or timeout is
@@ -71,3 +71,57 @@ theorem zero_acceleration_bound_is_insufficient : ¬SafetyWithZeroAccelerationBo
   norm_num [NoNMAC, arrival, flight, falling, displacement] at collision
 
 end ACASX.Extra.Immediate
+
+namespace ACASX.Extra.Safeable
+
+/-- Omit the initial safeable region, retaining the parameter and clock assumptions. -/
+def SafetyWithoutInitialRegion : Prop :=
+  ∀ (rp hp rv alo aup : ℝ) (duration : Duration) (vloEx vupEx : ℝ)
+    (initial : Encounter) (advisory : TwoSidedAdvisory) (clock : ℝ),
+    Bounds rp hp rv alo → alo ≤ aup → clock ≤ duration.val →
+      ∀ result ∈ SetM.run (safeableResponseProg rp hp rv alo aup duration vloEx vupEx
+        initial advisory clock), NoNMAC rp hp result.encounter
+
+/-- The original HP can return an initially colliding state through zero outer iterations. -/
+theorem without_initial_region_is_false : ¬SafetyWithoutInitialRegion := by
+  intro claim
+  have collision := claim 1 1 1 1 1 ⟨1, by norm_num⟩ 0 0 ⟨0, 0, 0⟩ hold 0
+    (by norm_num [Bounds]) le_rfl (by norm_num) _
+    (zero_iterations 1 1 1 1 1 ⟨1, by norm_num⟩ 0 0 ⟨0, 0, 0⟩ hold 0)
+  norm_num [NoNMAC] at collision
+
+/-- Omit only the initial clock bound from the collision-avoidance specification. -/
+def SafetyWithoutInitialClock : Prop :=
+  ∀ (rp hp rv alo aup : ℝ) (duration : Duration) (vloEx vupEx : ℝ)
+    (initial : Encounter) (advisory : TwoSidedAdvisory) (clock : ℝ),
+    Bounds rp hp rv alo → alo ≤ aup →
+      advisory.SafeableFor initial rp hp rv alo aup duration clock vloEx vupEx →
+        ∀ result ∈ SetM.run (safeableResponseProg rp hp rv alo aup duration vloEx vupEx
+          initial advisory clock), NoNMAC rp hp result.encounter
+
+/-- An expired horizon makes both the bounded check and lower follow-up obligation vacuous. -/
+theorem expired_clock_accepts_collision :
+    hold.SafeableFor ⟨0, 0, 0⟩ 1 1 1 1 1 ⟨1, by norm_num⟩ 2 0 0 := by
+  left
+  constructor
+  · intro tn hn hpath
+    norm_num [TimeHorizon.includes] at hpath
+    rcases hpath with ⟨horizon, hdisp⟩
+    rcases hdisp with ⟨nonnegative, _, _⟩ | ⟨nonnegative, _⟩
+    · linarith
+    · norm_num [hold, TwoSidedAdvisory.lowerAdvisory, Advisory.shortfallOf,
+        Direction.sign] at nonnegative
+      linarith
+  · intro hn vn endpoint
+    norm_num [Advisory.EndpointLo, Advisory.DisplacementLo, hold,
+      TwoSidedAdvisory.lowerAdvisory, Advisory.shortfallOf, Direction.sign] at endpoint
+
+/-- Even collision avoidance fails if the initial safeable predicate uses an expired clock. -/
+theorem without_initial_clock_is_false : ¬SafetyWithoutInitialClock := by
+  intro claim
+  have collision := claim 1 1 1 1 1 ⟨1, by norm_num⟩ 0 0 ⟨0, 0, 0⟩ hold 2
+    (by norm_num [Bounds]) le_rfl expired_clock_accepts_collision _
+    (zero_iterations 1 1 1 1 1 ⟨1, by norm_num⟩ 0 0 ⟨0, 0, 0⟩ hold 2)
+  norm_num [NoNMAC] at collision
+
+end ACASX.Extra.Safeable

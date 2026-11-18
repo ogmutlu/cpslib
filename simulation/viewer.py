@@ -63,6 +63,12 @@ class ViewerPayload(TypedDict):
     segments: list[dict[str, object]]
     verification: dict[str, object]
     scene: ScenePayload
+    model: str
+    initial_clock: float
+    final_clock: float | None
+    final_advisory: dict[str, str | float] | None
+    final_lo_safe: list[object] | None
+    rounds: list[dict[str, object]]
 
 
 def json_object(value: object) -> dict[str, object]:
@@ -81,6 +87,7 @@ def json_array(value: object) -> list[object]:
 
 
 SCHEMA = "acasx-model1-segments-v2"
+SAFEABLE_SCHEMA = "acasx-model5-segments-v1"
 BLUE, RED, TEAL = "#2563eb", "#dc4444", "#0f8278"
 PROOF_NAMESPACE = "ACASX.Extra.Immediate.Simulation."
 
@@ -94,12 +101,15 @@ class Verification:
     )
     initial_safe_region: bool | None = None
     bounds_satisfied: bool | None = None
-    initial_lexpl: bool | None = None
+    initial_region: bool | None = None
+    clock_satisfied: bool = True
+    refinement_proved: bool = False
+    model: str = "immediate"
     execution_theorem: str | None = None
     witness_time: Fraction | None = None
 
     @classmethod
-    def read(cls, value: object) -> Verification:
+    def read(cls, value: object, *, model: str = "immediate") -> Verification:
         if value is None:
             return cls()
         raw = json_object(value)
@@ -108,19 +118,27 @@ class Verification:
             raise ValueError("unknown Lean verification outcome")
         initial_safe = raw["initial_safe_region"]
         bounds = raw["bounds_satisfied"]
-        lexpl = raw["initial_lexpl"]
+        lexpl = raw["initial_safeable"] if model == "safeable" else raw["initial_lexpl"]
+        clock = raw["clock_satisfied"] if model == "safeable" else True
+        if not isinstance(clock, bool):
+            raise TypeError("clock_satisfied must be a boolean")
         if (
             not isinstance(initial_safe, bool)
             or not isinstance(bounds, bool)
             or not isinstance(lexpl, bool)
         ):
             raise TypeError("safety assumption results must be booleans")
-        if initial_safe != (bounds and lexpl):
-            raise ValueError("initial safety must mean bounds and Lexpl together")
+        if initial_safe != (bounds and lexpl and clock):
+            raise ValueError(
+                "initial safety must mean bounds, region, and clock assumptions together"
+            )
         if initial_safe != (outcome in ("safe", "safety_violation")):
             raise ValueError("outcome contradicts initial safe-region metadata")
         execution = raw["execution_theorem"]
-        if bounds:
+        if model == "safeable":
+            if raw.get("refinement_proved") is not False or execution is not None:
+                raise ValueError("Model 5 simulator has no refinement proof")
+        elif bounds:
             if execution != PROOF_NAMESPACE + "progQ_refines_original":
                 raise ValueError("unknown execution theorem in result metadata")
         elif execution is not None:
@@ -139,17 +157,29 @@ class Verification:
             outcome=outcome,
             initial_safe_region=initial_safe,
             bounds_satisfied=bounds,
-            initial_lexpl=lexpl,
+            initial_region=lexpl,
+            clock_satisfied=clock,
+            refinement_proved=model == "immediate" and bounds,
+            model=model,
             execution_theorem=execution_name,
             witness_time=witness_time,
         )
+
+    @property
+    def initial_lexpl(self) -> bool | None:
+        """Legacy name for Model 1 callers; use initial_region for model-independent code."""
+        return self.initial_region
 
     def display(self) -> dict[str, object]:
         return {
             "outcome": self.outcome,
             "initial_safe_region": self.initial_safe_region,
             "bounds_satisfied": self.bounds_satisfied,
-            "initial_lexpl": self.initial_lexpl,
+            "initial_lexpl": self.initial_region,
+            "initial_region": self.initial_region,
+            "clock_satisfied": self.clock_satisfied,
+            "refinement_proved": self.refinement_proved,
+            "model": self.model,
             "execution_theorem": self.execution_theorem,
             "witness_time": float(self.witness_time)
             if self.witness_time is not None
@@ -189,6 +219,7 @@ class State:
 class Advisory:
     direction: str
     target: Fraction
+    upper: Fraction | None = None
 
     @classmethod
     def read(cls, value: object) -> Advisory:
@@ -196,10 +227,20 @@ class Advisory:
         direction = raw["direction"]
         if not isinstance(direction, str) or direction not in ("up", "down"):
             raise ValueError("advisory direction must be 'up' or 'down'")
-        return cls(direction, rational(raw["target"]))
+        return cls(
+            direction,
+            rational(raw["target"]),
+            rational(raw["upper"]) if "upper" in raw else None,
+        )
 
     def display(self) -> dict[str, str | float]:
-        return {"direction": self.direction, "target": float(self.target)}
+        result: dict[str, str | float] = {
+            "direction": self.direction,
+            "target": float(self.target),
+        }
+        if self.upper is not None:
+            result["upper"] = float(self.upper)
+        return result
 
 
 def polynomial(coefficients: Sequence[Fraction], time: Fraction) -> Fraction:
@@ -225,9 +266,14 @@ def expression_payload(
     if not predicate and op in ("const", "var") and len(row) == 2:
         if op == "const":
             return [op, float(rational(row[1]))]
-        if row[1] not in ("r", "h", "v"):
+        if row[1] not in ("r", "h", "v", "t"):
             raise ValueError("unknown region variable")
         return [op, row[1]]
+    if not predicate and op == "if_lt" and len(row) == 5:
+        return [
+            op,
+            *(expression_payload(x, predicate=False, depth=depth + 1) for x in row[1:]),
+        ]
     numeric = ("add", "sub", "mul", "div", "min", "max")
     comparisons = ("lt", "le")
     logical = ("and", "or", "implies")
@@ -249,6 +295,7 @@ class Polynomials:
     r: tuple[Fraction, ...]
     h: tuple[Fraction, ...]
     v: tuple[Fraction, ...]
+    clock: tuple[Fraction, ...] | None = None
 
     @classmethod
     def read(cls, value: object) -> Polynomials:
@@ -257,13 +304,23 @@ class Polynomials:
         def coefficients(key: str) -> tuple[Fraction, ...]:
             return tuple(rational(q) for q in json_array(raw[key]))
 
-        return cls(coefficients("r"), coefficients("h"), coefficients("v"))
+        return cls(
+            coefficients("r"),
+            coefficients("h"),
+            coefficients("v"),
+            coefficients("t") if "t" in raw else None,
+        )
 
     def at(self, time: Fraction) -> State:
         return State(*(polynomial(qs, time) for qs in (self.r, self.h, self.v)))
 
     def display(self) -> dict[str, list[float]]:
-        return {key: [float(q) for q in getattr(self, key)] for key in ("r", "h", "v")}
+        result = {
+            key: [float(q) for q in getattr(self, key)] for key in ("r", "h", "v")
+        }
+        if self.clock is not None:
+            result["t"] = [float(q) for q in self.clock]
+        return result
 
 
 @dataclass(frozen=True)
@@ -277,12 +334,47 @@ class Segment:
     replaced: bool
     polynomials: Polynomials
     lo_safe: list[object]
+    clock_initial: Fraction | None = None
+    clock_after: Fraction | None = None
+    round_index: int | None = None
 
     def at(self, elapsed: Fraction) -> State:
         """Evaluate Lean-exported polynomials at local segment time."""
         if not 0 <= elapsed <= self.duration:
             raise ValueError("time is outside this segment")
         return self.polynomials.at(elapsed)
+
+
+@dataclass(frozen=True)
+class RoundEvent:
+    time: Fraction
+    advisory: Advisory
+    clock_before: Fraction
+    first_segment: int
+    flight_count: int
+
+    @classmethod
+    def read(cls, value: object) -> RoundEvent:
+        raw = json_object(value)
+        first, count = raw["first_segment"], raw["flight_count"]
+        if type(first) is not int or type(count) is not int or first < 0 or count < 0:
+            raise ValueError("round segment indices must be nonnegative integers")
+        return cls(
+            rational(raw["time"]),
+            Advisory.read(raw["advisory"]),
+            rational(raw["clock_before"]),
+            first,
+            count,
+        )
+
+    def display(self) -> dict[str, object]:
+        return {
+            "time": float(self.time),
+            "advisory": self.advisory.display(),
+            "clock_before": float(self.clock_before),
+            "first_segment": self.first_segment,
+            "flight_count": self.flight_count,
+        }
 
 
 @dataclass(frozen=True)
@@ -294,6 +386,12 @@ class Trace:
     segments: tuple[Segment, ...]
     initial_lo_safe: list[object]
     verification: Verification = Verification()
+    model: str = "immediate"
+    initial_clock: Fraction = Fraction(0)
+    final_clock: Fraction | None = None
+    final_advisory: Advisory | None = None
+    final_lo_safe: list[object] | None = None
+    rounds: tuple[RoundEvent, ...] = ()
 
     @property
     def duration(self) -> Fraction:
@@ -302,15 +400,19 @@ class Trace:
     @classmethod
     def read(cls, value: object) -> Trace:
         raw = json_object(value)
-        if raw["schema"] != SCHEMA:
+        if raw["schema"] not in (SCHEMA, SAFEABLE_SCHEMA):
             raise ValueError(
                 f"expected schema {SCHEMA!r}; sampled CSV is not a segment trace"
             )
+        model = "safeable" if raw["schema"] == SAFEABLE_SCHEMA else "immediate"
         name = raw["name"]
         if not isinstance(name, str):
             raise TypeError("trace name must be a string")
         parameters = json_object(raw["parameters"])
-        p = {key: rational(parameters[key]) for key in ("rp", "hp", "rv", "alo")}
+        keys = ("rp", "hp", "rv", "alo")
+        if model == "safeable":
+            keys += ("aup", "horizon", "vlo_ex", "vup_ex")
+        p = {key: rational(parameters[key]) for key in keys}
         if not (p["rp"] >= 0 and p["hp"] > 0):
             raise ValueError(
                 "display requires nonnegative horizontal and positive vertical dimensions"
@@ -334,6 +436,9 @@ class Trace:
                 replaced,
                 Polynomials.read(row["polynomials"]),
                 expression_payload(row["lo_safe"]),
+                rational(row["clock_initial"]) if model == "safeable" else None,
+                rational(row["clock_after"]) if model == "safeable" else None,
+                cast(int, row["round"]) if model == "safeable" else None,
             )
             if s.duration < 0 or s.start_time != time or s.initial != state:
                 raise ValueError(
@@ -349,7 +454,7 @@ class Trace:
                 )
             segments.append(s)
             state, advisory, time = s.after, s.advisory, time + s.duration
-        verification = Verification.read(raw.get("verification"))
+        verification = Verification.read(raw.get("verification"), model=model)
         if verification.outcome in ("counterexample", "safety_violation") and (
             verification.witness_time != time
             or abs(state.r) > p["rp"]
@@ -357,6 +462,8 @@ class Trace:
         ):
             raise ValueError("collision metadata does not match the collision endpoint")
         bounds = p["rp"] >= 0 and p["hp"] > 0 and p["rv"] >= 0 and p["alo"] > 0
+        if model == "safeable":
+            bounds = bounds and p["alo"] <= p["aup"] and p["horizon"] >= 0
         if (
             verification.bounds_satisfied is not None
             and verification.bounds_satisfied != bounds
@@ -368,7 +475,7 @@ class Trace:
                 verification.outcome in ("counterexample", "safety_violation")
             ):
                 raise ValueError("outcome contradicts the collision endpoint")
-        return cls(
+        result = cls(
             name,
             p,
             initial,
@@ -376,7 +483,84 @@ class Trace:
             tuple(segments),
             expression_payload(raw["initial_lo_safe"]),
             verification,
+            model,
         )
+        if model == "safeable":
+            result = cls(
+                name,
+                p,
+                initial,
+                initial_advisory,
+                tuple(segments),
+                result.initial_lo_safe,
+                verification,
+                model,
+                rational(raw["initial_clock"]),
+                rational(raw["final_clock"]),
+                Advisory.read(raw["final_advisory"]),
+                expression_payload(raw["final_lo_safe"]),
+                tuple(RoundEvent.read(x) for x in json_array(raw["rounds"])),
+            )
+            result.validate_rounds()
+        return result
+
+    def validate_rounds(self) -> None:
+        index, time, clock, advisory = (
+            0,
+            Fraction(0),
+            self.initial_clock,
+            self.initial_advisory,
+        )
+        if self.verification.clock_satisfied != (clock <= self.parameters["horizon"]):
+            raise ValueError("initial clock metadata contradicts the horizon")
+        for number, event in enumerate(self.rounds):
+            if (
+                event.first_segment != index
+                or event.time != time
+                or event.clock_before != clock
+            ):
+                raise ValueError("disconnected round or clock reset")
+            clock, advisory = Fraction(0), event.advisory
+            for flight in range(event.flight_count):
+                if index >= len(self.segments):
+                    raise ValueError("round flight count exceeds the exported segments")
+                segment = self.segments[index]
+                if (
+                    segment.round_index != number
+                    or segment.advisory != advisory
+                    or segment.replaced != (flight == 0)
+                    or segment.clock_initial != clock
+                    or segment.clock_after != clock + segment.duration
+                    or segment.polynomials.clock is None
+                ):
+                    raise ValueError("round advisory or flight clock mismatch")
+                if (
+                    polynomial(segment.polynomials.clock, Fraction(0)) != clock
+                    or polynomial(segment.polynomials.clock, segment.duration)
+                    != segment.clock_after
+                ):
+                    raise ValueError("clock polynomial disagrees with boundaries")
+                clock += segment.duration
+                time += segment.duration
+                index += 1
+        if (
+            index != len(self.segments)
+            or self.final_clock != clock
+            or self.final_advisory != advisory
+        ):
+            raise ValueError("final round state or clock mismatch")
+
+    def clock_at(self, time: Fraction) -> Fraction | None:
+        index = self.segment_at(time)
+        if self.model != "safeable":
+            return None
+        if time == self.duration:
+            return self.final_clock
+        if index is None:
+            return self.initial_clock
+        segment = self.segments[index]
+        assert segment.polynomials.clock is not None
+        return polynomial(segment.polynomials.clock, time - segment.start_time)
 
     def segment_at(self, time: Fraction) -> int | None:
         if not 0 <= time <= self.duration:
@@ -456,6 +640,25 @@ def figure_payload(trace: Trace) -> ViewerPayload:
         row=2,
         col=2,
     )
+    upper_targets = [
+        float(s.advisory.upper)
+        for s in trace.segments
+        for _ in (0, 1)
+        if s.advisory.upper is not None
+    ]
+    if upper_targets:
+        fig.add_trace(
+            go.Scatter(
+                x=control_t,
+                y=upper_targets,
+                name="Upper target",
+                mode="lines",
+                line={"color": TEAL, "dash": "dot"},
+                showlegend=False,
+            ),
+            row=2,
+            col=2,
+        )
     fig.add_trace(
         go.Scatter(x=control_t, y=accelerations, name="a", **common),
         row=3,
@@ -546,7 +749,7 @@ def figure_payload(trace: Trace) -> ViewerPayload:
         title_text="v · dashed line is target",
         row=2,
         col=2,
-        range=padded(vs + targets),
+        range=padded(vs + targets + upper_targets),
     )
     fig.update_yaxes(title_text="a", row=3, col=1, range=padded(accelerations + [0]))
     fig.update_yaxes(
@@ -579,6 +782,16 @@ def figure_payload(trace: Trace) -> ViewerPayload:
     own_y = [-h for h in hs]
     return {
         "name": trace.name,
+        "model": trace.model,
+        "initial_clock": float(trace.initial_clock),
+        "final_clock": float(trace.final_clock)
+        if trace.final_clock is not None
+        else None,
+        "final_advisory": trace.final_advisory.display()
+        if trace.final_advisory
+        else None,
+        "final_lo_safe": trace.final_lo_safe,
+        "rounds": [event.display() for event in trace.rounds],
         "parameters": {k: float(v) for k, v in trace.parameters.items()},
         "initial": trace.initial.display(),
         "initial_advisory": trace.initial_advisory.display(),

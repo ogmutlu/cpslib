@@ -9,8 +9,8 @@ No Python server or live Lean process is needed during playback.
 From the repository root:
 
 ```sh
-lake build CPSLib.Examples.ACASX.Extra.Simulation.Main
-lake env lean --run CPSLib/Examples/ACASX/Extra/Simulation/Main.lean \
+lake build CPSLib.Examples.ACASX.Extra.Simulation.Immediate.Main
+lake env lean --run CPSLib/Examples/ACASX/Extra/Simulation/Immediate/Main.lean \
   --output simulation/output/traces
 uv run --project simulation python simulation/viewer.py simulation/output/traces \
   --output simulation/output/acasx.html --open
@@ -78,7 +78,7 @@ use only `propext`, `Classical.choice`, and `Quot.sound`.
 
 ## Continuous motion
 
-`CPSLib/Examples/ACASX/Extra/Simulation/Main.lean` exports successful `immediateResponseProgQ`
+`CPSLib/Examples/ACASX/Extra/Simulation/Immediate/Main.lean` exports successful `immediateResponseProgQ`
 results as `acasx-model1-segments-v2` JSON. Rationals are strings, such as `"3/20"`.
 Each file includes:
 
@@ -152,7 +152,7 @@ Python additionally checks that a reported collision witness agrees with the exa
 final state and duration.
 
 The main execution guarantee is `progQ_refines_original` in
-`CPSLib/Examples/ACASX/Extra/Simulation/Refinement.lean`. It assumes `BoundsQ p`
+`CPSLib/Examples/ACASX/Extra/Simulation/Immediate/Refinement.lean`. It assumes `BoundsQ p`
 and composes Q-to-R and R-to-original-HP refinement with the same supplied choice list. Shorter lists or
 a shorter final duration express stopped executions directly. There is no separate
 progress or trace-observation interface. Under those bounds, the real-program

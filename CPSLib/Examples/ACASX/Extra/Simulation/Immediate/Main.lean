@@ -1,10 +1,10 @@
-import CPSLib.Examples.ACASX.Extra.Simulation.Refinement
+import CPSLib.Examples.ACASX.Extra.Simulation.Immediate.Refinement
 import Lean.Data.Json
 
 /-!
 # Model 1 maneuver scenarios
 
-Run with `lake env lean --run CPSLib/Examples/ACASX/Extra/Simulation/Main.lean`.
+Run with `lake env lean --run CPSLib/Examples/ACASX/Extra/Simulation/Immediate/Main.lean`.
 Use `--output DIR` to export accepted executions of the exact Q program as JSON.
 Choices below are actual HP iterations, rather than a numerical sampling grid.
 -/

@@ -1,4 +1,4 @@
-import CPSLib.Examples.ACASX.Extra.Simulation.Definitions
+import CPSLib.Examples.ACASX.Extra.Simulation.Immediate.Definitions
 import CPSLib.Examples.ACASX.Extra.Liveness
 
 /-!
@@ -44,10 +44,30 @@ def immediateResponseProgQ (p : Parameters) (initial : State) (advisory : Adviso
   return trace.reverse
 
 
+/-- Real counterpart consuming a list of real-valued supplied choices. -/
+noncomputable def immediateResponseProgR (p : Parameters) (choices : List ChoiceR)
+    (initial : Encounter) (advisory : Advisory) : SetM Result := do
+  let mut state := initial
+  let mut active := advisory
+  for choice in choices do
+    let next := choice.replacement.getD active
+    if choice.replacement.isSome then
+      ensure (next.LoSafeFor state p.rp p.hp p.rv p.alo)
+    let a := choice.acceleration
+    let T := choice.duration
+    ensure (0 ≤ T)
+    ensure (∀ t ∈ Set.Icc 0 T, next.IsSatisfiedLo (state.v + a * t) a p.alo)
+    state := {
+      r := state.r - p.rv * T
+      h := state.h - state.v * T - a * T ^ 2 / 2
+      v := state.v + a * T }
+    active := next
+  return ⟨state, active⟩
+
 /-- One real flight with the supplied advisory decision, acceleration, and duration. -/
-noncomputable def responseR (p : Parameters) (choice : Choice)
+noncomputable def responseR (p : Parameters) (choice : ChoiceR)
     (initial : Encounter) (advisory : Advisory) : SetM (Encounter × Advisory) := do
-  let next := (choice.replacement.map AdvisoryQ.toReal).getD advisory
+  let next := choice.replacement.getD advisory
   if choice.replacement.isSome then
     ensure (next.LoSafeFor initial p.rp p.hp p.rv p.alo)
   let T : ℝ := choice.duration
@@ -55,15 +75,6 @@ noncomputable def responseR (p : Parameters) (choice : Choice)
   ensure (∀ t ∈ Set.Icc 0 T,
     next.IsSatisfiedLo (initial.v + choice.acceleration * t) choice.acceleration p.alo)
   return (arrival initial p.rv choice.acceleration T, next)
-
-/-- Real counterpart with exactly the same supplied choices as the executable Q program. -/
-noncomputable def immediateResponseProgR (p : Parameters) (choices : List Choice)
-    (initial : Encounter) (advisory : Advisory) : SetM Result := do
-  let mut encounter := initial
-  let mut active := advisory
-  for choice in choices do
-    (encounter, active) ← responseR p choice encounter active
-  return ⟨encounter, active⟩
 
 /-- Embed the successful Q program's final result into reals for `CPSLib.Refines`. -/
 def rationalExecution (p : Parameters) (choices : List Choice)

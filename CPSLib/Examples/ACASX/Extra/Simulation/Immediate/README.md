@@ -67,8 +67,8 @@ scenario omits that assumption and does not refute the original safety theorem.
 From the repository root:
 
 ```sh
-lake build CPSLib.Examples.ACASX.Extra.Simulation.Main
-lake env lean --run CPSLib/Examples/ACASX/Extra/Simulation/Main.lean \
+lake build CPSLib.Examples.ACASX.Extra.Simulation.Immediate.Main
+lake env lean --run CPSLib/Examples/ACASX/Extra/Simulation/Immediate/Main.lean \
   --output /tmp/acasx-model1-traces
 uv run --project simulation python simulation/viewer.py /tmp/acasx-model1-traces \
   --output simulation/output/acasx.html --open
@@ -94,7 +94,7 @@ the latter case away. Endpoint collision detection does not search segment inter
 Inspect proof dependencies with:
 
 ```lean
-import CPSLib.Examples.ACASX.Extra.Simulation.Refinement
+import CPSLib.Examples.ACASX.Extra.Simulation.Immediate.Refinement
 
 #print axioms ACASX.Extra.Immediate.Simulation.progQ_refines_real
 #print axioms ACASX.Extra.Immediate.Simulation.progR_refines_original

@@ -51,6 +51,18 @@ structure Choice extends Command where
 def Choice.advisoryAfter (choice : Choice) (current : AdvisoryQ) : AdvisoryQ :=
   choice.replacement.getD current
 
+/-- Real-valued supplied choice for the real program `immediateResponseProgR`. -/
+structure ChoiceR where
+  acceleration : ℝ
+  duration : ℝ
+  replacement : Option Advisory := none
+
+def ChoiceR.advisoryAfter (choice : ChoiceR) (current : Advisory) : Advisory :=
+  choice.replacement.getD current
+
+def Choice.toReal (choice : Choice) : ChoiceR :=
+  ⟨choice.acceleration, choice.duration, choice.replacement.map AdvisoryQ.toReal⟩
+
 /-- Each returned entry records the supplied choice and its actual resulting encounter. -/
 structure Entry where
   choice : Choice

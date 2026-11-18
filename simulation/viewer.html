@@ -140,6 +140,7 @@
       <span><b>Altitude h</b><output id="h"></output></span>
       <span><b>Velocity v</b><output id="v"></output></span>
       <span><b>Acceleration a</b><output id="a"></output></span>
+      <span id="clock-stat" hidden><b>Advisory clock</b><output id="clock"></output></span>
       <span><b>Advisory / target</b><output id="advisory"></output></span>
       <span><b>Segment</b><output id="segment"></output></span>
       <span><b>Separation</b><output id="separation"></output></span>
@@ -151,10 +152,11 @@
       <span id="region-status" class="muted"></span></div>
     <canvas id="lo-safe" width="1000" height="385" style="width:100%;height:auto"
       aria-label="Intruder relative position: ownship at the origin, blue intruder in green LoSafe region"></canvas>
-    <p class="muted">Green: Lean-exported Lexpl inequalities hold at the current velocity and advisory.
+    <p class="muted">Green: the Lean-exported explicit region formula holds at the current velocity, advisory,
+      and (for Model 5) remaining clock horizon. Model 5 safeability plots are unproved transcriptions.
       This is LoSafe only under BoundsQ; outside those bounds it is an explicit-formula plot.
       Ownship is fixed at (0, 0); the blue intruder moves at relative position (r, h).
-      Green positions are safe for this advisory under the model assumptions. Beige is outside that region.
+      For Model 1, green positions are safe under the model assumptions. Model 5 remains unproved. Beige is outside that region.
       Red box: NMAC around ownship. Gray line: intruder's full relative trajectory.
       The region is drawn on a finite mesh using floats. This visualization export has no correspondence proof.</p>
   </section>
@@ -165,6 +167,10 @@
       Red dots: current values in the time plots.
       Green diamonds: advisory replacements. Path axes use independent scales.</p>
   </details>
+  <details id="round-details" class="card" hidden><summary>Advisory rounds · clock resets</summary>
+    <div class="table-wrap"><table><thead><tr><th>Round</th><th>Time</th><th>Clock before → after selection</th>
+      <th>Advisory lower / upper</th><th>Flights</th></tr></thead><tbody id="rounds"></tbody></table></div>
+  </details>
   <details class="card"><summary>Lean result details</summary>
     <p id="proof-description"></p><ul id="proof-list"></ul>
     <p class="muted">Result metadata comes from the Lean exporter. This browser does not verify proofs or file authenticity.</p>
@@ -173,7 +179,7 @@
     <summary>Segment choices · exact rational export</summary>
     <div class="table-wrap"><table>
       <thead><tr><th>#</th><th>Start</th><th>Duration</th><th>r₀</th><th>h₀</th><th>v₀</th>
-        <th>a</th><th>Direction</th><th>Target</th><th>Replaced</th></tr></thead>
+        <th>a</th><th>Direction</th><th>Lower target</th><th>Upper target</th><th>Clock start</th><th>Selected</th></tr></thead>
       <tbody id="segments"></tbody>
     </table></div>
   </details>
@@ -181,7 +187,8 @@
     The slider evaluates Lean-exported coefficient lists using a generic polynomial evaluator; drawn curves use a finite rendering mesh.
     At a shared boundary, the next segment's choice is displayed; at the final endpoint, the last choice is shown.
     Lean exports exact rationals; display calculations use floating-point numbers.
-    <code>progQ_refines_original</code> establishes execution soundness under BoundsQ.
+    Model 1 has <code>progQ_refines_original</code> under BoundsQ.
+    Model 5 is an unproved Q simulator: no refinement or safety guarantee is claimed.
     Exports outside BoundsQ describe Q-only executions. JSON and this viewer are
     visualization tools, not proof certificates. A safe label requires BoundsQ and the initial LexplQ check;
     collision labels distinguish failure of initial safety from an unexpected collision with initial safety. Other executions are left unclassified.
@@ -197,6 +204,7 @@ const initialIndex = 0;
 let active = traces[initialIndex], time = 0, playing = false, lastTick = null, activeRow = null;
 let frameId = null;
 let drawing = false, pending = null;
+const advisoryLabel = a => `${a.direction} / ${a.target}${a.upper === undefined ? "" : " / " + a.upper}`;
 const fmt = n => Number(n.toPrecision(7)).toString();
 
 // Horner evaluation: ascending coefficients, arbitrary finite degree.
@@ -206,7 +214,12 @@ function polynomial(coefficients, t) {
 
 // Only the exported data grammar is interpreted. No generated JavaScript or eval.
 function numericExpression(node, state) {
-  const [op, a, b] = node;
+  const [op, a, b, c, d] = node;
+  if (op === "if_lt") {
+    const left=numericExpression(a,state), right=numericExpression(b,state);
+    const yes=numericExpression(c,state), no=numericExpression(d,state);
+    return () => left() < right() ? yes() : no();
+  }
   if (op === "const") return () => a;
   if (op === "var") return () => state[a];
   const left = numericExpression(a, state), right = numericExpression(b, state);
@@ -239,7 +252,8 @@ function predicateExpression(node, state) {
 // The last segment whose start is <= t: right-continuous controls at boundaries.
 function stateAt(trace, t) {
   if (!trace.segments.length) return {...trace.initial, a: 0,
-    advisory: trace.initial_advisory, region: trace.initial_lo_safe, index: -1};
+    t: trace.final_clock ?? trace.initial_clock, advisory: trace.final_advisory ?? trace.initial_advisory,
+    region: trace.final_lo_safe ?? trace.initial_lo_safe, index: -1};
   let lo = 0, hi = trace.segments.length;
   while (lo < hi) {
     const mid = (lo + hi) >>> 1;
@@ -249,23 +263,26 @@ function stateAt(trace, t) {
   const tau = Math.max(0, Math.min(s.duration, t - s.start_time));
   const state = Object.fromEntries(Object.entries(s.polynomials).map(
     ([key, coefficients]) => [key, polynomial(coefficients, tau)]));
-  return {...state, a:s.acceleration, advisory:s.advisory, region:s.lo_safe, index};
+  const final = t === trace.duration && trace.model === "safeable";
+  return {...state, t:final ? trace.final_clock : state.t, a:s.acceleration,
+    advisory:final ? trace.final_advisory : s.advisory,
+    region:final ? trace.final_lo_safe : s.lo_safe, index};
 }
 
 const regionLayer = document.createElement("canvas");
-let regionCache = null, regionTest = null, regionEnvironment = {r:0, h:0, v:0};
+let regionCache = null, regionTest = null, regionEnvironment = {r:0, h:0, v:0, t:0};
 function drawRegion(s) {
   const canvas = $("lo-safe"), ctx = canvas.getContext("2d");
   const {r:[rl, rr], h:[hl, hr]} = active.region_bounds;
   const left = 65, top = 25, width = 900, height = 300;
   const point = (r, h) => [left + (r-rl)/(rr-rl)*width, top + (hr-h)/(hr-hl)*height];
-  const cache = [active, s.region, s.v];
+  const cache = [active, s.region, s.v, s.t ?? 0];
   if (!regionCache || cache.some((x,i) => x !== regionCache[i])) {
     if (!regionCache || active !== regionCache[0] || s.region !== regionCache[1]) {
-      regionEnvironment = {r:0, h:0, v:s.v};
+      regionEnvironment = {r:0, h:0, v:s.v, t:s.t ?? 0};
       regionTest = predicateExpression(s.region, regionEnvironment);
     }
-    regionEnvironment.v = s.v;
+    regionEnvironment.v = s.v; regionEnvironment.t = s.t ?? 0;
     regionLayer.width = 180; regionLayer.height = 90;
     const layer = regionLayer.getContext("2d"), pixels = layer.createImageData(180,90);
     for (let y=0; y<90; y++) for (let x=0; x<180; x++) {
@@ -312,9 +329,11 @@ function drawRegion(s) {
   ctx.fillStyle="#334155";ctx.textAlign="center";
   ctx.fillText("r · relative horizontal position",left+width/2,top+height+45);
   ctx.save();ctx.translate(16,top+height/2);ctx.rotate(-Math.PI/2);ctx.fillText("h · relative altitude",0,0);ctx.restore();
-  $("region-title").textContent = active.verification.bounds_satisfied === false
+  $("region-title").textContent = active.model === "safeable"
+    ? "Safeable region · unproved Q simulator" : active.verification.bounds_satisfied === false
     ? "Lexpl region · bounds not satisfied" : "LoSafe region · current velocity and advisory";
   $("region-status").textContent = `v = ${fmt(s.v)} · ${s.advisory.direction} / ${fmt(s.advisory.target)}`
+    + (active.model === "safeable" ? ` · clock ${fmt(s.t)} / ${fmt(active.parameters.horizon)}` : "")
     + (active.verification.bounds_satisfied === false ? " · Bounds fail: Lexpl only" : "");
 }
 
@@ -388,15 +407,24 @@ function showVerification() {
   const v = active.verification;
   $("outcome").dataset.outcome = v.outcome;
   $("outcome").setAttribute("role", v.outcome === "safety_violation" ? "alert" : "status");
+  const regionName = active.model === "safeable" ? "initial SafeableQ" : "initial LexplQ";
   const missing = [v.bounds_satisfied === false ? "BoundsQ" : null,
-    v.initial_lexpl === false ? "initial LexplQ" : null].filter(Boolean).join(" and ");
+    v.initial_region === false ? regionName : null,
+    v.clock_satisfied === false ? "initial clock bound" : null].filter(Boolean).join(" and ");
   const descriptions = {
     safe: ["Safety assumptions satisfied", "BoundsQ and initial LexplQ passed; the final endpoint is outside NMAC."],
     counterexample: ["Collision with missing assumptions", `${missing} failed; the exact Q endpoint is in NMAC at t = ${fmt(v.witness_time ?? 0)}.`],
     safety_violation: ["Unexpected safety violation", `BoundsQ and initial LexplQ passed, but the exact endpoint is in NMAC at t = ${fmt(v.witness_time ?? 0)}. This contradicts the expected safety guarantee and needs investigation.`],
     execution: ["Execution only", "Safety is unclassified; at least one initial safety assumption failed."]
   };
-  const [label, description] = descriptions[v.outcome];
+  let [label, description] = descriptions[v.outcome];
+  if (active.model === "safeable") {
+    if (v.outcome === "safe") label = "Initial checks pass · unproved";
+    description = `${v.outcome === "counterexample" ? missing + " failed; " : ""}`
+      + `${regionName} = ${v.initial_region}; bounds = ${v.bounds_satisfied}; clock bound = ${v.clock_satisfied}. `
+      + (v.witness_time === null ? "No final-endpoint collision detected. " : `Q endpoint is in NMAC at t = ${fmt(v.witness_time)}. `)
+      + "Model 5 Q simulator has no refinement proof or proved safety guarantee.";
+  }
   $("outcome").textContent = label; $("outcome-detail").textContent = description;
   $("proof-description").textContent = description;
   $("witness").hidden = v.witness_time === null;
@@ -405,7 +433,9 @@ function showVerification() {
     const item = document.createElement("li"), code = document.createElement("code");
     code.textContent = theorem; item.appendChild(code); $("proof-list").appendChild(item);
   }
-  if (v.bounds_satisfied === false)
+  if (active.model === "safeable")
+    $("proof-description").textContent += " Clock resets and explicit SafeableQ tests are executable checks only.";
+  else if (v.bounds_satisfied === false)
     $("proof-description").textContent += " Q-only execution: the Q-to-R-to-HP refinement theorem does not apply. No R execution is claimed.";
   else if (!v.execution_theorem)
     $("proof-description").textContent += " This export has no theorem metadata.";
@@ -437,7 +467,9 @@ function setTime(t) {
   const s = stateAt(active, time), p = active.parameters;
   const margin = Math.max(Math.abs(s.r) - p.rp, Math.abs(s.h) - p.hp);
   for (const key of ["r", "h", "v", "a"]) $(key).textContent = fmt(s[key]);
-  $("advisory").textContent = `${s.advisory.direction} / ${fmt(s.advisory.target)}`;
+  $("advisory").textContent = advisoryLabel(s.advisory);
+  $("clock-stat").hidden = active.model !== "safeable";
+  $("clock").textContent = active.model === "safeable" ? `${fmt(s.t)} / ${fmt(p.horizon)}` : "—";
   $("segment").textContent = s.index < 0 ? "empty execution" : `${s.index + 1} / ${active.segments.length}`;
   $("separation").textContent = `${margin > 0 ? "Separated" : "NMAC"} · ${fmt(margin)}`;
   $("separation").dataset.safe = String(margin > 0);
@@ -478,10 +510,20 @@ async function selectTrace(index) {
   for (const [i, s] of active.segments.entries()) {
     const row = document.createElement("tr"), e = s.exact;
     for (const value of [i + 1, e.start, e.duration, e.r, e.h, e.v, e.a,
-                         s.advisory.direction, e.target, s.replaced ? "yes" : "no"]) {
+                         s.advisory.direction, e.target, s.advisory.upper ?? "—",
+                         s.polynomials.t?.[0] ?? "—", s.replaced ? "yes" : "no"]) {
       const cell = document.createElement("td"); cell.textContent = value; row.appendChild(cell);
     }
     $("segments").appendChild(row);
+  }
+  $("round-details").hidden = active.model !== "safeable";
+  $("rounds").replaceChildren();
+  for (const [i,event] of active.rounds.entries()) {
+    const row=document.createElement("tr");
+    for(const value of [i+1,event.time,`${event.clock_before} → 0`,advisoryLabel(event.advisory),event.flight_count]) {
+      const cell=document.createElement("td");cell.textContent=value;row.appendChild(cell);
+    }
+    $("rounds").appendChild(row);
   }
   await Plotly.react(chart, active.figure.data, active.figure.layout,
                      {responsive: true, displaylogo: false, scrollZoom: false});
