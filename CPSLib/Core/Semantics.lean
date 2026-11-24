@@ -57,6 +57,35 @@ def chooseFrom (S : Set α) : SetM α := S
 On most cases, this is not needed and `if` statements can be used instead -/
 def ensure (P : Prop) : SetM Unit := fun _ => P
 
+@[simp] theorem mem_run_pure {α : Type u} (a x : α) :
+    x ∈ SetM.run (pure a : SetM α) ↔ x = a :=
+  Set.mem_singleton_iff
+
+@[simp] theorem mem_run_bind {α β : Type u} (p : SetM α) (f : α → SetM β) (y : β) :
+    y ∈ SetM.run (p >>= f) ↔ ∃ x ∈ SetM.run p, y ∈ SetM.run (f x) := by
+  change y ∈ ⋃ x ∈ SetM.run p, SetM.run (f x) ↔ _
+  simp only [Set.mem_iUnion, exists_prop]
+
+@[simp] theorem mem_run_orElse {α : Type u} (p q : SetM α) (x : α) :
+    x ∈ SetM.run (p <|> q) ↔ x ∈ SetM.run p ∨ x ∈ SetM.run q :=
+  Iff.rfl
+
+@[simp] theorem mem_run_abort {α : Type u} (x : α) :
+    x ∈ SetM.run (abort : SetM α) ↔ False :=
+  Iff.rfl
+
+@[simp] theorem mem_run_choose {α : Type u} (x : α) :
+    x ∈ SetM.run (choose α) ↔ True :=
+  Iff.rfl
+
+@[simp] theorem mem_run_chooseFrom {α : Type u} (S : Set α) (x : α) :
+    x ∈ SetM.run (chooseFrom S) ↔ x ∈ S :=
+  Iff.rfl
+
+@[simp] theorem mem_run_ensure (P : Prop) (u : Unit) :
+    u ∈ SetM.run (ensure P) ↔ P :=
+  Iff.rfl
+
 abbrev loop [HP F σ σ] (f : F) (x : σ) : SetM σ := do
   let mut x := x
   let n ← choose ℕ

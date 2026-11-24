@@ -7,7 +7,7 @@ import Mathlib.Tactic.Linarith
 import CPSLib.Core.Semantics
 
 /-!
-# Event Region and Controller Totality Tactics
+# Event Region, Controller Totality, and Controller Refinement Tactics
 
 Provides:
 - `event_closed`: proves `IsClosed {s | P s}` for predicates built from `≤`, `≥`, `=`, `∧`,
@@ -17,6 +17,8 @@ Provides:
 - `controller_total`: proves `bounds → ∀ st, domain st → (SetM.run (run st)).Nonempty`
   compositionally over imperative `SetM` controllers (`pure`, `choose`, `chooseFrom`, `<|>`,
   `ensure`, `if`, and `do`/`>>=`).
+- `controller_refines`: proves `∀ st, domain st → inv st → SetM.run (c₁ st) ⊆ SetM.run (c₂ st)`
+  compositionally over imperative `SetM` controllers.
 -/
 
 namespace CPSLib.EventRegionTactic
@@ -180,6 +182,64 @@ theorem nonempty_chooseFrom_const_fun {I α : Type*} {c : α} {P : (I → α) �
   ⟨fun _ ↦ c, h⟩
 
 open Lean Meta Elab Tactic in
+/-- Reduce the leading `bounds` hypothesis (e.g. `e.bounds`) in `bounds → ...` via `whnf`. -/
+elab "whnf_bounds_goal" : tactic => do
+  let goal ← getMainGoal
+  let target ← goal.getType
+  if let .forallE n dom body bi := target then
+    if !body.hasLooseBVars then
+      let dom' ← whnf dom
+      if dom' != dom then
+        let newTarget := .forallE n dom' body bi
+        let newGoal ← goal.replaceTargetDefEq newTarget
+        replaceMainGoal [newGoal]
+
+open Lean Meta Elab Tactic in
+/-- Repeatedly unfold non-primitive `SetM` head definitions and structure projections
+without unfolding `SetM` primitives (`bind`, `pure`, `orElse`, `chooseFrom`, `ensure`, etc.). -/
+private partial def reduceSetMHead (prog : Expr) : MetaM (Option Expr) := do
+  let primitives : List Name :=
+    [``Pure.pure, ``Bind.bind, ``OrElse.orElse, ``HOrElse.hOrElse, ``CPSLib.choose,
+     ``CPSLib.chooseFrom, ``CPSLib.ensure, ``CPSLib.abort, ``ite, ``dite]
+  let rec go (e : Expr) (changed : Bool) : MetaM (Option Expr) := do
+    let e := e.consumeMData.headBeta
+    let fn := e.getAppFn.consumeMData
+    match fn with
+    | .proj _ _ _ =>
+      if let some fn' ← reduceProj? fn then
+        go (mkAppN fn' e.getAppArgs) true
+      else
+        return if changed then some e else none
+    | .const declName _ =>
+      if declName ∈ primitives then
+        return if changed then some e else none
+      if e.isAppOfArity ``Prod.casesOn 5 then
+        let scrut := e.getArg! 3
+        let cont := e.getArg! 4
+        return ← go (mkApp2 cont (Expr.proj ``Prod 0 scrut) (Expr.proj ``Prod 1 scrut)) true
+      match ← reduceMatcher? e with
+      | .reduced e' => return ← go e' true
+      | _ =>
+        if let some mApp ← matchMatcherApp? e then
+          if mApp.alts.size == 1 then
+            if let some e' ← unfoldDefinition? e then
+              return ← go e' true
+      if let some projInfo ← getProjectionFnInfo? declName then
+        if projInfo.numParams < e.getAppNumArgs then
+          let args := e.getAppArgs
+          let structVal ← whnf args[projInfo.numParams]!
+          if let some val ← project? structVal projInfo.i then
+            let rest := args.extract (projInfo.numParams + 1) args.size
+            return ← go (mkAppN val rest) true
+      if let some e' ← unfoldDefinition? e then
+        go e' true
+      else
+        return if changed then some e else none
+    | _ =>
+      return if changed then some e else none
+  go prog false
+
+open Lean Meta Elab Tactic in
 /-- Unfold a user-defined controller `def` at the head of `(SetM.run prog).Nonempty`. -/
 elab "unfold_setm_head" : tactic => do
   let goal ← getMainGoal
@@ -187,18 +247,11 @@ elab "unfold_setm_head" : tactic => do
   if target.isAppOfArity ``Set.Nonempty 2 then
     let arg := target.appArg!
     if arg.isAppOfArity ``SetM.run 2 then
-      let prog := arg.appArg!
-      let fn := prog.getAppFn
-      let primitives : List Name :=
-        [``Pure.pure, ``Bind.bind, ``OrElse.orElse, ``CPSLib.choose,
-         ``CPSLib.chooseFrom, ``CPSLib.ensure, ``CPSLib.abort, ``ite, ``dite]
-      if let .const declName _ := fn then
-        if declName ∉ primitives then
-          if let some prog' ← unfoldDefinition? prog then
-            let newArg := mkApp arg.appFn! prog'
-            let newTarget := mkApp target.appFn! newArg
-            let newGoal ← goal.replaceTargetDefEq newTarget
-            replaceMainGoal [newGoal]
+      if let some prog' ← reduceSetMHead arg.appArg! then
+        let newArg := mkApp arg.appFn! prog'
+        let newTarget := mkApp target.appFn! newArg
+        let newGoal ← goal.replaceTargetDefEq newTarget
+        replaceMainGoal [newGoal]
 
 /-- Recursively decompose `(SetM.run prog).Nonempty` for imperative `SetM` programs. -/
 syntax "setm_nonempty" : tactic
@@ -240,10 +293,186 @@ macro_rules
 `Controller` definitions. -/
 macro "controller_total" : tactic =>
   `(tactic| (
+    whnf_bounds_goal
     try simp only [and_imp]
     intros
     try dsimp only at *
     setm_nonempty
+  ))
+
+/-! ### Controller refinement lemmas and tactic -/
+
+theorem subset_abort {α : Type*} {q : SetM α} :
+    SetM.run abort ⊆ SetM.run q :=
+  Set.empty_subset _
+
+theorem subset_ensure {P Q : Prop} (h : P → Q) :
+    SetM.run (ensure P) ⊆ SetM.run (ensure Q) :=
+  fun _ hp => h hp
+
+theorem subset_chooseFrom {α : Type*} {S₁ S₂ : Set α} (h : ∀ x, x ∈ S₁ → x ∈ S₂) :
+    SetM.run (chooseFrom S₁) ⊆ SetM.run (chooseFrom S₂) :=
+  h
+
+theorem subset_orElse {α : Type*} {p₁ p₂ q₁ q₂ : SetM α}
+    (hp : SetM.run p₁ ⊆ SetM.run p₂) (hq : SetM.run q₁ ⊆ SetM.run q₂) :
+    SetM.run (p₁ <|> q₁) ⊆ SetM.run (p₂ <|> q₂) :=
+  Set.union_subset_union hp hq
+
+theorem subset_orElse_left {α : Type*} {p q₁ q₂ : SetM α}
+    (h : SetM.run p ⊆ SetM.run q₁) :
+    SetM.run p ⊆ SetM.run (q₁ <|> q₂) :=
+  h.trans Set.subset_union_left
+
+theorem subset_orElse_right {α : Type*} {p q₁ q₂ : SetM α}
+    (h : SetM.run p ⊆ SetM.run q₂) :
+    SetM.run p ⊆ SetM.run (q₁ <|> q₂) :=
+  h.trans Set.subset_union_right
+
+theorem subset_bind {α β : Type u} {p₁ p₂ : SetM α} {f₁ f₂ : α → SetM β}
+    (hp : SetM.run p₁ ⊆ SetM.run p₂)
+    (hf : ∀ a ∈ SetM.run p₁, SetM.run (f₁ a) ⊆ SetM.run (f₂ a)) :
+    SetM.run (p₁ >>= f₁) ⊆ SetM.run (p₂ >>= f₂) := by
+  intro b hb
+  change b ∈ ⋃ a ∈ SetM.run p₁, SetM.run (f₁ a) at hb
+  change b ∈ ⋃ a ∈ SetM.run p₂, SetM.run (f₂ a)
+  simp only [Set.mem_iUnion] at hb ⊢
+  obtain ⟨a, ha, hfa⟩ := hb
+  exact ⟨a, hp ha, hf a ha hfa⟩
+
+theorem subset_bind_ensure_left {β : Type} {P : Prop} {f : Unit → SetM β} {q : SetM β}
+    (h : P → SetM.run (f ()) ⊆ SetM.run q) :
+    SetM.run (ensure P >>= f) ⊆ SetM.run q := by
+  intro b hb
+  change b ∈ ⋃ _x ∈ {x : Unit | P}, SetM.run (f ()) at hb
+  simp only [Set.mem_iUnion, Set.mem_ofPred_eq] at hb
+  obtain ⟨_, hP, hfb⟩ := hb
+  exact h hP hfb
+
+theorem subset_bind_ensure_right {β : Type} {P : Prop} {p : SetM β} {f : Unit → SetM β}
+    (hP : P) (h : SetM.run p ⊆ SetM.run (f ())) :
+    SetM.run p ⊆ SetM.run (ensure P >>= f) := by
+  intro b hb
+  change b ∈ ⋃ _x ∈ {x : Unit | P}, SetM.run (f ())
+  simp only [Set.mem_iUnion, Set.mem_ofPred_eq]
+  exact ⟨(), hP, h hb⟩
+
+open Lean Meta Elab Tactic in
+/-- Unpack `SetM.run lhs ⊆ SetM.run rhs` (handling `HasSubset.Subset` and `Set.Subset`). -/
+private def unpackSetMSubset (target : Expr) :
+    Option ((Expr → Expr → Expr) × Expr × Expr × Expr × Expr) := do
+  let target := target.consumeMData
+  let (mkSub, lhsRun, rhsRun) ←
+    if target.isAppOfArity ``HasSubset.Subset 4 || target.isAppOfArity ``LE.le 4 then
+      some (fun l r => mkApp2 target.appFn!.appFn! l r, target.getArg! 2, target.getArg! 3)
+    else if target.isAppOfArity ``Set.Subset 3 then
+      some (fun l r => mkApp2 target.appFn!.appFn! l r, target.getArg! 1, target.getArg! 2)
+    else
+      none
+  let lhsRun := lhsRun.consumeMData
+  let rhsRun := rhsRun.consumeMData
+  if lhsRun.isAppOfArity ``SetM.run 2 && rhsRun.isAppOfArity ``SetM.run 2 then
+    some (mkSub, lhsRun, rhsRun, lhsRun.appArg!.consumeMData, rhsRun.appArg!.consumeMData)
+  else
+    none
+
+open Lean Meta Elab Tactic in
+/-- Unfold user-defined controller `def` heads on both sides of `SetM.run p ⊆ SetM.run q`. -/
+elab "unfold_setm_subset_head" : tactic => withMainContext do
+  let goal ← getMainGoal
+  let target ← instantiateMVars (← goal.getType)
+  if let some (mkSub, lhsRun, rhsRun, lhsProg, rhsProg) := unpackSetMSubset target then
+    let lhs'? ← reduceSetMHead lhsProg
+    let rhs'? ← reduceSetMHead rhsProg
+    if lhs'?.isSome || rhs'?.isSome then
+      let lhsNew := match lhs'? with | some p => mkApp lhsRun.appFn! p | none => lhsRun
+      let rhsNew := match rhs'? with | some p => mkApp rhsRun.appFn! p | none => rhsRun
+      let newGoal ← goal.replaceTargetDefEq (mkSub lhsNew rhsNew)
+      replaceMainGoal [newGoal]
+
+open Lean Meta Elab Tactic in
+/-- Dispatch one structural step of `SetM.run p ⊆ SetM.run q` by inspecting the exact heads
+of `p` and `q` (preventing spurious unification against `ensure` or `chooseFrom`). -/
+elab "setm_subset_step" : tactic => withMainContext do
+  let goal ← getMainGoal
+  let target ← instantiateMVars (← goal.getType)
+  let some (_, _, _, lhs, rhs) := unpackSetMSubset target
+    | throwError "setm_subset_step: expected `SetM.run _ ⊆ SetM.run _`, got \
+        {target.getAppFn} (arity {target.getAppNumArgs}): {target}"
+  let lFn := lhs.getAppFn.consumeMData.constName?
+  let rFn := rhs.getAppFn.consumeMData.constName?
+  let isOrElse (n? : Option Name) : Bool :=
+    n? == some ``OrElse.orElse || n? == some ``HOrElse.hOrElse
+  if ← isDefEq lhs rhs then
+    evalTactic (← `(tactic| exact Set.Subset.rfl))
+  else if lFn == some ``CPSLib.abort then
+    evalTactic (← `(tactic| exact CPSLib.EventRegionTactic.subset_abort))
+  else if lFn == some ``Bind.bind && rFn == some ``Bind.bind then
+    evalTactic (← `(tactic| apply CPSLib.EventRegionTactic.subset_bind))
+  else if isOrElse lFn && isOrElse rFn then
+    evalTactic (← `(tactic| apply CPSLib.EventRegionTactic.subset_orElse))
+  else if lFn == some ``CPSLib.ensure && rFn == some ``CPSLib.ensure then
+    evalTactic (← `(tactic| (
+      apply CPSLib.EventRegionTactic.subset_ensure
+      intro _
+      try dsimp only at *
+      first | assumption | linarith | grind)))
+  else if lFn == some ``CPSLib.chooseFrom && rFn == some ``CPSLib.chooseFrom then
+    evalTactic (← `(tactic| (
+      apply CPSLib.EventRegionTactic.subset_chooseFrom
+      intro _ _
+      try dsimp only at *
+      first | assumption | linarith | grind)))
+  else if isOrElse rFn then
+    evalTactic (← `(tactic| first
+      | apply CPSLib.EventRegionTactic.subset_orElse_left
+      | apply CPSLib.EventRegionTactic.subset_orElse_right))
+  else if lFn == some ``ite || lFn == some ``dite || rFn == some ``ite || rFn == some ``dite then
+    evalTactic (← `(tactic| split_ifs))
+  else
+    throwError "setm_subset_step: unsupported controller refinement shape:\n\
+      lhs: {lhs}\nrhs: {rhs}"
+
+open Lean Meta Elab Tactic in
+/-- Introduce leading binders until the goal is a `⊆` (`HasSubset.Subset`, `LE.le`, or
+`Set.Subset`). -/
+elab "intro_until_subset" : tactic => do
+  let mut goal ← getMainGoal
+  while true do
+    let target ← instantiateMVars (← goal.getType)
+    let target := target.consumeMData
+    if target.isAppOfArity ``HasSubset.Subset 4 || target.isAppOfArity ``LE.le 4 ||
+        target.isAppOfArity ``Set.Subset 3 then
+      break
+    if target.isForall then
+      let (_, goal') ← goal.intro1
+      goal := goal'
+    else
+      break
+  replaceMainGoal [goal]
+
+/-- Recursively decompose `SetM.run p ⊆ SetM.run q` for imperative `SetM` controllers. -/
+syntax "setm_subset" : tactic
+
+macro_rules
+  | `(tactic| setm_subset) =>
+    `(tactic| (
+      try exact Set.Subset.rfl
+      try unfold_setm_subset_head
+      try simp only [bind_assoc, pure_bind, bind_pure]
+      try exact Set.Subset.rfl
+      first
+        | done
+        | (setm_subset_step; all_goals (intro_until_subset; setm_subset))
+    ))
+
+/-- Prove `∀ st, domain st → inv st → SetM.run (c₁ st) ⊆ SetM.run (c₂ st)` for imperative
+`SetM` controllers. -/
+macro "controller_refines" : tactic =>
+  `(tactic| (
+    try simp only [and_imp]
+    intro_until_subset
+    setm_subset
   ))
 
 end CPSLib.EventRegionTactic

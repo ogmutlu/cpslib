@@ -735,7 +735,7 @@ private def displayTerm (term : Term) : Term :=
     | stx@(.ident _ _ name _) => mkIdentFrom stx name.eraseMacroScopes
     | stx => stx⟩
 
-/-- Print the program of an `EventModel`, `TimedModel`, or `MPCModel` as imperative Lean code.
+/-- Print the program of an `EventModel` or `TimedModel` as imperative Lean code.
 The argument can also be a function returning a model, for example
 `#show_hp fun A B f l => llcEvent A B f l`. -/
 elab "#show_hp " input:term : command => Command.runTermElabM fun _ => do
@@ -743,9 +743,8 @@ elab "#show_hp " input:term : command => Command.runTermElabM fun _ => do
   let model ← instantiateMVars model
   forallTelescopeReducing (← inferType model) fun params modelType => do
     let isEvent := modelType.isAppOfArity ``EventModel 5
-    let isMPC := modelType.isAppOfArity ``MPCModel 5
-    unless isEvent || isMPC || modelType.isAppOfArity ``TimedModel 4 do
-      throwErrorAt input "expected an EventModel, TimedModel, or MPCModel, got {modelType}"
+    unless isEvent || modelType.isAppOfArity ``TimedModel 4 do
+      throwErrorAt input "expected an EventModel or TimedModel, got {modelType}"
     let plant := modelType.appArg!
     let model := (mkAppN model params).headBeta
     let stateType := modelType.getArg! 0
@@ -767,12 +766,6 @@ elab "#show_hp " input:term : command => Command.runTermElabM fun _ => do
       let timeODE := mkIdent (← unresolveNameGlobalAvoidingLocals ``Refinement.timeODE)
       let controller ← if isEvent then
         `(model.controller $state)
-      else if isMPC then
-        let ensure := mkIdent (← unresolveNameGlobalAvoidingLocals ``CPSLib.ensure)
-        `((do
-          let choice ← model.eventController $state
-          $ensure:term (plant.StaysIn model.regions.eventRegion model.maxDelay $state choice)
-          return choice))
       else
         `(model.controller model.maxDelay $state)
       let flow ← if isEvent then
