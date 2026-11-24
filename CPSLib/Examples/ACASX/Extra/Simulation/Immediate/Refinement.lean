@@ -1,6 +1,6 @@
 import CPSLib.Examples.ACASX.Extra.Simulation.Immediate.Progs
 import CPSLib.Examples.ACASX.ExplicitFormulations.Proof
-import CPSLib.Core.Refinement
+import CPSLib.Stdlib.Refinement
 
 /-!
 # Equivalence of the supplied-choice Model 1 programs
@@ -312,11 +312,11 @@ private theorem simulate_real (p : Parameters) (bounds : BoundsQ p)
 
 /-- Under parameter bounds, Q embedded into reals refines R with the same choice list. -/
 theorem progQ_refines_real (p : Parameters) (choices : List Choice) (bounds : BoundsQ p) :
-    Refines (rationalExecution p choices)
-      (fun (s : State) (a : AdvisoryQ) =>
-        immediateResponseProgR p.rp p.hp p.rv p.alo s.toReal a.toReal (choices.map Choice.toReal))
-      (fun _ => True) := by
-  rintro ⟨initial, advisory⟩ _ result run
+    ∀ (initial : State) (advisory : AdvisoryQ),
+      SetM.run (rationalExecution p choices initial advisory) ⊆
+        SetM.run (immediateResponseProgR p.rp p.hp p.rv p.alo
+          initial.toReal advisory.toReal (choices.map Choice.toReal)) := by
+  intro initial advisory result run
   change ∃ trace,
     immediateResponseProgQ p.rp p.hp p.rv p.alo initial advisory choices = some trace ∧
     result = ⟨(finish initial advisory trace).1.toReal,
@@ -372,23 +372,12 @@ private theorem real_simulate (p : Parameters) (bounds : BoundsQ p)
 
 /-- Under parameter bounds, R on rational inputs refines Q embedded into reals. -/
 theorem real_refines_progQ (p : Parameters) (choices : List Choice) (bounds : BoundsQ p) :
-    Refines
-      (fun (s : State) (a : AdvisoryQ) =>
-        immediateResponseProgR p.rp p.hp p.rv p.alo s.toReal a.toReal (choices.map Choice.toReal))
-      (rationalExecution p choices) (fun _ => True) := by
-  rintro ⟨initial, advisory⟩ _ result run
+    ∀ (initial : State) (advisory : AdvisoryQ),
+      SetM.run (immediateResponseProgR p.rp p.hp p.rv p.alo
+        initial.toReal advisory.toReal (choices.map Choice.toReal)) ⊆
+        SetM.run (rationalExecution p choices initial advisory) := by
+  intro initial advisory result run
   exact real_simulate p bounds choices initial advisory result run
-
-/-- Under parameter bounds, Q embedded into reals is equivalent to R on rational inputs. -/
-theorem progQ_equiv_real (p : Parameters) (choices : List Choice) (bounds : BoundsQ p) :
-    Equiv (rationalExecution p choices)
-      (fun (s : State) (a : AdvisoryQ) =>
-        immediateResponseProgR p.rp p.hp p.rv p.alo s.toReal a.toReal (choices.map Choice.toReal))
-      (fun _ => True) := by
-  intro st hpre
-  exact Set.Subset.antisymm
-    (progQ_refines_real p choices bounds st hpre)
-    (real_refines_progQ p choices bounds st hpre)
 
 /-! ## Equivalence with the original hybrid program -/
 
@@ -507,7 +496,7 @@ private theorem original_step (p : Parameters) (initial : Encounter) (advisory :
         (fun _ s => hpIteration p.rp p.hp p.rv p.alo s) := by
     simp only [Std.Legacy.Range.forIn_eq_forIn_range', Std.Legacy.Range.size,
       Nat.sub_zero, Nat.add_sub_cancel, Nat.div_one, hpIteration]
-  rw [← range_eq, TimeRefinesEvent.forIn_range_succ]
+  rw [← range_eq, CPSLib.Refinement.forIn_range_succ]
   refine bind_mem _ _ current _ ?_ ?_
   · simpa only [range_eq] using loop
   · simp only [hpIteration, mem_bind_iff, mem_pure_iff, ForInStep.yield.injEq] at step
@@ -520,13 +509,10 @@ set_option experimental.vcgen true
 
 /-- Every supplied-choice real execution is an execution of the original HP. -/
 theorem progR_refines_original (p : Parameters) (choices : List ChoiceR) :
-    Refines (fun (s : Encounter) (a : Advisory) =>
-      immediateResponseProgR p.rp p.hp p.rv p.alo s a choices)
-      (immediateResponseProg p.rp p.hp p.rv p.alo) (fun _ => True) := by
-  rintro ⟨initial, advisory⟩ _ result run
-  change result ∈ SetM.run
-    (immediateResponseProgR p.rp p.hp p.rv p.alo initial advisory choices) at run
-  change result ∈ SetM.run (immediateResponseProg p.rp p.hp p.rv p.alo initial advisory)
+    ∀ (initial : Encounter) (advisory : Advisory),
+      SetM.run (immediateResponseProgR p.rp p.hp p.rv p.alo initial advisory choices) ⊆
+        SetM.run (immediateResponseProg p.rp p.hp p.rv p.alo initial advisory) := by
+  intro initial advisory result run
   apply SetM.of_wp_run_mem run
   rw [progR_eq_loop]
   (vcgen (errorOnMissingSpec := false) invariants
@@ -656,15 +642,12 @@ private theorem hpLoop_exists_choices (p : Parameters) (l : List ℕ)
 
 /-- The original HP refines `immediateResponseProgR` with nondeterministically chosen `ChoiceR`s. -/
 theorem original_refines_progR (p : Parameters) :
-    Refines (immediateResponseProg p.rp p.hp p.rv p.alo)
-      (fun (s : Encounter) (a : Advisory) => (do
-        let choices ← choose (List ChoiceR)
-        immediateResponseProgR p.rp p.hp p.rv p.alo s a choices : SetM Result))
-      (fun _ => True) := by
-  rintro ⟨initial, advisory⟩ _ result run
-  change result ∈ SetM.run (immediateResponseProg p.rp p.hp p.rv p.alo initial advisory) at run
-  change result ∈ SetM.run (choose (List ChoiceR) >>= fun choices =>
-    immediateResponseProgR p.rp p.hp p.rv p.alo initial advisory choices)
+    ∀ (initial : Encounter) (advisory : Advisory),
+      SetM.run (immediateResponseProg p.rp p.hp p.rv p.alo initial advisory) ⊆
+        SetM.run (do
+          let choices ← choose (List ChoiceR)
+          immediateResponseProgR p.rp p.hp p.rv p.alo initial advisory choices) := by
+  intro initial advisory result run
   rw [original_eq_loop, mem_bind_iff] at run
   obtain ⟨n, _, run⟩ := run
   rw [mem_bind_iff] at run
@@ -675,33 +658,31 @@ theorem original_refines_progR (p : Parameters) :
     hpLoop_exists_choices p (List.range' 0 n) initial advisory final hloop
   exact bind_mem _ _ choices _ (Set.mem_univ _) hchoices
 
+/-- Under parameter bounds, Q embedded into reals is equivalent to R on rational inputs. -/
+theorem progQ_equiv_real (p : Parameters) (choices : List Choice) (bounds : BoundsQ p) :
+    ∀ (initial : State) (advisory : AdvisoryQ),
+      SetM.run (rationalExecution p choices initial advisory) =
+        SetM.run (immediateResponseProgR p.rp p.hp p.rv p.alo
+          initial.toReal advisory.toReal (choices.map Choice.toReal)) := by
+  intro initial advisory
+  exact Set.Subset.antisymm
+    (progQ_refines_real p choices bounds initial advisory)
+    (real_refines_progQ p choices bounds initial advisory)
+
 /-- `immediateResponseProgR` with nondeterministic real choices is equivalent to the original HP. -/
 theorem progR_equiv_original (p : Parameters) :
-    Equiv
-      (fun (s : Encounter) (a : Advisory) => (do
+    ∀ (initial : Encounter) (advisory : Advisory),
+      SetM.run (do
         let choices ← choose (List ChoiceR)
-        immediateResponseProgR p.rp p.hp p.rv p.alo s a choices : SetM Result))
-      (immediateResponseProg p.rp p.hp p.rv p.alo)
-      (fun _ => True) := by
-  rintro ⟨initial, advisory⟩ hpre
-  refine Set.Subset.antisymm ?_ (original_refines_progR p (initial, advisory) hpre)
+        immediateResponseProgR p.rp p.hp p.rv p.alo initial advisory choices) =
+        SetM.run (immediateResponseProg p.rp p.hp p.rv p.alo initial advisory) := by
+  intro initial advisory
+  refine Set.Subset.antisymm ?_ (original_refines_progR p initial advisory)
   intro result run
   change result ∈ SetM.run (choose (List ChoiceR) >>= fun choices =>
     immediateResponseProgR p.rp p.hp p.rv p.alo initial advisory choices) at run
   rw [mem_bind_iff] at run
   obtain ⟨choices, _, run⟩ := run
-  exact progR_refines_original p choices (initial, advisory) trivial run
-
-/-! ## Refinement of the original hybrid program by Q -/
-
-/-- Under parameter bounds, every successful Q result is an outcome of the original HP. -/
-theorem progQ_refines_original (p : Parameters) (choices : List Choice) (bounds : BoundsQ p) :
-    Refines (rationalExecution p choices)
-      (fun (s : State) (a : AdvisoryQ) =>
-        immediateResponseProg p.rp p.hp p.rv p.alo s.toReal a.toReal) (fun _ => True) := by
-  apply Refines.trans (progQ_refines_real p choices bounds)
-  rintro ⟨initial, advisory⟩ _ result run
-  exact progR_refines_original p (choices.map Choice.toReal)
-    (initial.toReal, advisory.toReal) trivial run
+  exact progR_refines_original p choices initial advisory run
 
 end ACASX.Extra.Immediate.Simulation

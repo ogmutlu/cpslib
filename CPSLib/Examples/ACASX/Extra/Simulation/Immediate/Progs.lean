@@ -72,7 +72,7 @@ def responseR (p : Parameters) (choice : ChoiceR)
     next.IsSatisfiedLo (initial.v + choice.acceleration * t) choice.acceleration p.alo)
   return (arrival initial p.rv choice.acceleration T, next)
 
-/-- Embed the successful Q program's final result into reals for `CPSLib.Refines`. -/
+/-- Embed the successful Q program's final result into reals to compare outcome sets. -/
 def rationalExecution (p : Parameters) (choices : List Choice)
     (initial : State) (advisory : AdvisoryQ) : SetM Result :=
   {result | ∃ trace, immediateResponseProgQ p.rp p.hp p.rv p.alo initial advisory choices =

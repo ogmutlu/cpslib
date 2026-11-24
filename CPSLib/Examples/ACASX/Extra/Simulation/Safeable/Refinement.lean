@@ -307,11 +307,11 @@ private theorem roundsR_mem (p : Parameters) (bounds : BoundsQ p) (horizon : 0 �
 
 /-- Under parameter bounds, Q and R agree on the final encounter, advisory, and clock. -/
 theorem progQ_equiv_real (p : Parameters) (rounds : List Round) (bounds : BoundsQ p) :
-    Equiv (rationalExecution p rounds)
-      (fun (state : TimedState) (advisory : AdvisoryQ) =>
-        safeableResponseProgR p bounds.2.2 (rounds.map Round.toReal) state.toReal advisory.toReal)
-      (fun _ => True) := by
-  rintro ⟨initial, advisory⟩ _
+    ∀ (initial : TimedState) (advisory : AdvisoryQ),
+      SetM.run (rationalExecution p rounds initial advisory) =
+        SetM.run (safeableResponseProgR p bounds.2.2 (rounds.map Round.toReal)
+          initial.toReal advisory.toReal) := by
+  intro initial advisory
   ext result
   change (∃ trace, safeableResponseProgQ p initial advisory rounds = some trace ∧
     result = finish initial advisory trace) ↔
@@ -514,17 +514,13 @@ private theorem progR_eq_runList (p : Parameters) (horizon : 0 ≤ p.horizon)
 
 /-- Nondeterministically choosing real rounds reproduces all outcomes of the original Model 5 HP. -/
 theorem progR_equiv_original (p : Parameters) (horizon : 0 ≤ p.horizon) :
-    Equiv
-      (fun (initial : Encounter) (advisory : TwoSidedAdvisory) (clock : ℝ) => (do
+    ∀ (initial : Encounter) (advisory : TwoSidedAdvisory) (clock : ℝ),
+      SetM.run (do
         let rounds ← choose (List RoundR)
-        safeableResponseProgR p horizon rounds (initial, clock) advisory : SetM TimedResult))
-      (safeableResponseProg p.rp p.hp p.rv p.alo p.aup (p.duration horizon) p.vloEx p.vupEx)
-      (fun _ => True) := by
-  rintro ⟨initial, advisory, clock⟩ _
-  change SetM.run (choose (List RoundR) >>= fun rounds =>
-    safeableResponseProgR p horizon rounds (initial, clock) advisory) =
-    SetM.run (safeableResponseProg p.rp p.hp p.rv p.alo p.aup (p.duration horizon)
-      p.vloEx p.vupEx initial advisory clock)
+        safeableResponseProgR p horizon rounds (initial, clock) advisory) =
+        SetM.run (safeableResponseProg p.rp p.hp p.rv p.alo p.aup (p.duration horizon)
+          p.vloEx p.vupEx initial advisory clock) := by
+  intro initial advisory clock
   rw [original_eq_runCount]
   have roundEq : originalRound p horizon =
       fun current => choose RoundR >>= fun round => roundR p horizon round current :=
@@ -533,16 +529,14 @@ theorem progR_equiv_original (p : Parameters) (horizon : 0 ≤ p.horizon) :
 
 /-- Every accepted bounded Q result is an outcome of the original Model 5 HP. -/
 theorem progQ_refines_original (p : Parameters) (rounds : List Round) (bounds : BoundsQ p) :
-    Refines (rationalExecution p rounds)
-      (fun (state : TimedState) (advisory : AdvisoryQ) =>
-        safeableResponseProg p.rp p.hp p.rv p.alo p.aup (p.duration bounds.2.2)
-          p.vloEx p.vupEx state.encounter.toReal advisory.toReal state.clock)
-      (fun _ => True) := by
-  rintro ⟨initial, advisory⟩ _ result run
-  have realRun := (progQ_equiv_real p rounds bounds).refines_left
-    (initial, advisory) trivial run
-  apply (progR_equiv_original p bounds.2.2).refines_left
-    (initial.encounter.toReal, advisory.toReal, (initial.clock : ℝ)) trivial
+    ∀ (initial : TimedState) (advisory : AdvisoryQ),
+      SetM.run (rationalExecution p rounds initial advisory) ⊆
+        SetM.run (safeableResponseProg p.rp p.hp p.rv p.alo p.aup (p.duration bounds.2.2)
+          p.vloEx p.vupEx initial.encounter.toReal advisory.toReal initial.clock) := by
+  intro initial advisory result run
+  have realRun := (progQ_equiv_real p rounds bounds initial advisory).subset run
+  apply (progR_equiv_original p bounds.2.2
+    initial.encounter.toReal advisory.toReal (initial.clock : ℝ)).subset
   exact (mem_bind_iff _ _ _).mpr
     ⟨rounds.map Round.toReal, Set.mem_univ _, realRun⟩
 
@@ -579,7 +573,7 @@ theorem accepted_endpoint_safe (p : Parameters) (initial : TimedState)
   have hclock : (initial.clock : ℝ) ≤ (p.duration bounds.2.2).val := by
     change (initial.clock : ℝ) ≤ (p.horizon : ℝ)
     exact_mod_cast clock
-  have run := progQ_refines_original p rounds bounds (initial, advisory) trivial
+  have run := progQ_refines_original p rounds bounds initial advisory
     (show finish initial advisory trace ∈ SetM.run (rationalExecution p rounds initial advisory)
       from ⟨trace, accepted, rfl⟩)
   have safe := (safeable_safe _ _ _ _ _ _ _ _ _ _ _

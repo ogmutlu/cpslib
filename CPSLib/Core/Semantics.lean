@@ -91,7 +91,7 @@ abbrev Ensures [HP F σ α]
     (prog : F) (pre : σ → Prop) (post : α → Prop) : Prop :=
   ∀ st, pre st → (Box prog post) st
 
-notation:25 pre " [["p"]] " post => Ensures p pre post
+notation:25 pre " [["prog"]] " post => Ensures prog pre post
 
 namespace Ensures
 
@@ -245,6 +245,22 @@ theorem mem_evolveSemantic
         {path d}
   simp only [Set.mem_iUnion, Set.mem_singleton_iff]
   exact ⟨duration, hduration, trajectory, hevolution, rfl⟩
+
+/-- A successful evolution satisfies its domain at the initial state. -/
+theorem evolveSemantic_domain_at_start
+    (ode : SemanticODE σ) (domain : σ → Prop) {initial final : σ}
+    (hevolution : final ∈ SetM.run (evolveSemantic ode domain initial)) :
+    domain initial := by
+  unfold evolveSemantic at hevolution
+  change final ∈
+    ⋃ duration ∈ {duration : ℝ | 0 ≤ duration},
+      ⋃ trajectory ∈ {trajectory : ℝ → σ |
+        IsEvolution trajectory ode domain initial duration},
+        {trajectory duration} at hevolution
+  simp only [Set.mem_iUnion, Set.mem_singleton_iff] at hevolution
+  rcases hevolution with ⟨duration, hduration, trajectory, htrajectory, rfl⟩
+  rw [← htrajectory.1]
+  exact htrajectory.2.1 0 ⟨le_rfl, hduration⟩
 
 theorem evolveSemantic_domain_at_end
     (ode : SemanticODE σ) (domain : σ → Prop) {initial final : σ}

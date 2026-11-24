@@ -7,7 +7,7 @@ constant-acceleration endpoints, and returns the segments, or `none` on rejectio
 
 The same file contains `immediateResponseProgR`, a matching real program with the
 same choice list. `rationalExecution` embeds the successful Q result into real
-states so the programs can be compared using `CPSLib.Refines`.
+states so the programs' outcome sets can be compared using `⊆` and `=`.
 
 ## Main specification
 
