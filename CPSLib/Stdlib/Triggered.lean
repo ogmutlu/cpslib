@@ -5,7 +5,8 @@ import CPSLib.Tactic.EventRegion
 # Triggered Plant API
 
 An API for modeling event-triggered and time-triggered hybrid programs from a shared physical
-`Plant`, written in readable imperative `do` notation.
+`Plant` (or `ParamPlant` when a discrete mode/population state `K` is updated between cycles
+and held constant during continuous evolution), written in readable imperative `do` notation.
 
 Invariants enforced by construction:
 - `PosReal` ensures time-triggered delay bounds are strictly positive (`0 < ε`), preventing
@@ -14,12 +15,15 @@ Invariants enforced by construction:
   to cover its topological closed complement (`outside_covers`), preventing boundary-blocking
   vacuity. Both proof obligations are discharged automatically for standard algebraic
   predicates by `event_closed` and `event_outside_covers`.
-- `EventModel plant` and `TimedModel plant` bundle the controller, regions/delay, and a
-  controller totality certificate (`total`, discharged automatically under `bounds` by
-  `controller_total`), exposing a transparent `.program` method.
+- `EventModel` / `TimedModel` (for `Plant S C D`) and `ParamEventModel` / `ParamTimedModel`
+  (for `ParamPlant K S C D`) bundle the controller, regions/delay, and totality certificates
+  (`total` and `updateTotal`, discharged automatically under `bounds` by `controller_total`
+  and `update_total`), exposing a transparent `.program` method.
 - `controller_refines` discharges controller inclusion automatically during refinement, and
-  `Plant.staysIn_pos_of_reserve` / `Plant.staysIn_nonneg_of_reserve` streamline countdown-margin
-  flow proofs.
+  `staysIn_pos_of_reserve` / `staysIn_nonneg_of_reserve` streamline countdown-margin flow proofs.
+
+See `CPSLib.Stdlib.TriggeredLiveness` for 1-step deadlock-freedom (`step_nonempty`) and
+opt-in positive-time progress (`HasProgress`).
 -/
 
 namespace CPSLib
@@ -247,23 +251,59 @@ def ParamPlant.StaysIn {K S C D : Type} [Evolvable D S] (plant : ParamPlant K S 
     (region : S → Prop) (maxDelay : PosReal) (k : K) (st : S) (u : C) : Prop :=
   TimedFlowStaysInEventRegion (plant.dynamics k u) (plant.domain k) region maxDelay st
 
+/-- Countdown-margin flow helper for `ParamPlant` (strict inequality). -/
+theorem ParamPlant.staysIn_pos_of_reserve {K S C D : Type} [Evolvable D S]
+    (plant : ParamPlant K S C D) (maxDelay : PosReal) {k : K} {st : S} {u : C}
+    (margin : S → ℝ) (reserve deriv : S × ℝ → ℝ)
+    (hPrime : HasPrime (Evolvable.denotation (plant.dynamics k u, timeODE))
+      (fun (s, t) => t ≤ (maxDelay : ℝ) ∧ plant.domain k s)
+      (fun (s, t) => margin s - reserve (s, t)) deriv)
+    (hInit : reserve (st, 0) < margin st)
+    (hDeriv : ∀ s (t : ℝ), t ≤ (maxDelay : ℝ) → plant.domain k s → 0 ≤ deriv (s, t))
+    (hReserve : ∀ s (t : ℝ), t ≤ (maxDelay : ℝ) → plant.domain k s → 0 ≤ reserve (s, t)) :
+    plant.StaysIn (fun s => 0 < margin s) maxDelay k st u :=
+  Plant.staysIn_pos_of_reserve ⟨plant.dynamics k, plant.domain k⟩ maxDelay margin reserve deriv
+    hPrime hInit hDeriv hReserve
+
+/-- Countdown-margin flow helper for `ParamPlant` (non-strict inequality). -/
+theorem ParamPlant.staysIn_nonneg_of_reserve {K S C D : Type} [Evolvable D S]
+    (plant : ParamPlant K S C D) (maxDelay : PosReal) {k : K} {st : S} {u : C}
+    (margin : S → ℝ) (reserve deriv : S × ℝ → ℝ)
+    (hPrime : HasPrime (Evolvable.denotation (plant.dynamics k u, timeODE))
+      (fun (s, t) => t ≤ (maxDelay : ℝ) ∧ plant.domain k s)
+      (fun (s, t) => margin s - reserve (s, t)) deriv)
+    (hInit : reserve (st, 0) ≤ margin st)
+    (hDeriv : ∀ s (t : ℝ), t ≤ (maxDelay : ℝ) → plant.domain k s → 0 ≤ deriv (s, t))
+    (hReserve : ∀ s (t : ℝ), t ≤ (maxDelay : ℝ) → plant.domain k s → 0 ≤ reserve (s, t)) :
+    plant.StaysIn (fun s => 0 ≤ margin s) maxDelay k st u :=
+  Plant.staysIn_nonneg_of_reserve ⟨plant.dynamics k, plant.domain k⟩ maxDelay margin reserve deriv
+    hPrime hInit hDeriv hReserve
+
 /-- An event-triggered hybrid model over a `ParamPlant`, updating the discrete parameter `K`
-via `update` before each control choice and continuous evolution of `S`. -/
+via `update` before each control choice and continuous evolution of `S`.
+Both `updateTotal` and `total` are enforced under `bounds` to prevent vacuous deadlock. -/
 structure ParamEventModel {K S C D : Type} [TopologicalSpace S] (plant : ParamPlant K S C D) where
   regions : K → EventRegions S
   update : K → S → SetM K := fun k _ => pure k
   controller : K → S → SetM C
   bounds : Prop := True
+  updateTotal : bounds → ∀ k st, plant.domain k st →
+      ∃ k' ∈ SetM.run (update k st), plant.domain k' st := by
+    update_total
   total : bounds → ∀ k st, plant.domain k st → (SetM.run (controller k st)).Nonempty := by
     controller_total
 
 /-- A time-triggered hybrid model over a `ParamPlant`, updating the discrete parameter `K`
-via `update` before each control choice and bounded continuous evolution of `S`. -/
+via `update` before each control choice and bounded continuous evolution of `S`.
+Both `updateTotal` and `total` are enforced under `bounds` to prevent vacuous deadlock. -/
 structure ParamTimedModel {K S C D : Type} (plant : ParamPlant K S C D) where
   maxDelay : PosReal
   update : K → S → SetM K := fun k _ => pure k
   controller : PosReal → K → S → SetM C
   bounds : Prop := True
+  updateTotal : bounds → ∀ k st, plant.domain k st →
+      ∃ k' ∈ SetM.run (update k st), plant.domain k' st := by
+    update_total
   total : bounds → ∀ k st, plant.domain k st →
       (SetM.run (controller maxDelay k st)).Nonempty := by
     controller_total

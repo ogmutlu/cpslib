@@ -1,4 +1,5 @@
 import CPSLib.Stdlib.Triggered
+import CPSLib.Stdlib.TriggeredLiveness
 import CPSLib.Tactic.Triggered
 import CPSLib.Examples.FM11.Proof
 
@@ -153,6 +154,34 @@ private theorem ghcController_nonempty {A b B : ℝ} (hbB : b ≤ B)
     intro _ _ _
     exact mem_ghcCtrlCar_iff.mpr (Or.inl ⟨le_rfl, neg_le_neg hbB⟩)
 
+private theorem forIn_zero_repeat_self {α : Type} (ls : List Lane)
+    (step : Lane → α → SetM α) (init : α) :
+    init ∈ SetM.run (ForIn.forIn ls init (fun l acc => do
+      let j ← choose ℕ
+      let acc' ← ForIn.forIn [:j] acc (fun _ s => do
+        let s' ← step l s
+        return ForInStep.yield s')
+      return ForInStep.yield acc')) := by
+  induction ls generalizing init with
+  | nil => exact Set.mem_singleton init
+  | cons l ls ih =>
+    simp only [List.forIn_cons, mem_run_bind, mem_run_choose, true_and]
+    refine ⟨ForInStep.yield init, ⟨0, init, ?_, rfl⟩, ih init⟩
+    rw [Std.Legacy.Range.forIn_eq_forIn_range']
+    exact Set.mem_singleton init
+
+private theorem ghcUpdate_mem_self {b B : ℝ} {lanes : Finset Lane}
+    {cars : Lane → Finset Car} {x v : Car → ℝ} :
+    cars ∈ SetM.run (ghcUpdate b B lanes cars x v) := by
+  simp only [ghcUpdate, mem_run_bind]
+  refine ⟨cars, ?_, ?_⟩
+  · have h := forIn_zero_repeat_self lanes.toList
+      (fun l cs => do let lc ← delete (cs l); return Function.update cs l lc) cars
+    simpa only [delete_l, bind_assoc, bind_pure, pure_bind] using h
+  · have h := forIn_zero_repeat_self lanes.toList
+      (fun l cs => do let lc ← create (cs l) b B x v; return Function.update cs l lc) cars
+    simpa only [create_l, bind_assoc, bind_pure, pure_bind] using h
+
 /-- Event-triggered GHC model. -/
 def ghcEvent (A b B : ℝ) (lanes : Finset Lane) : ParamEventModel (ghcPlant lanes) where
   regions := ghcRegions b B lanes
@@ -160,6 +189,7 @@ def ghcEvent (A b B : ℝ) (lanes : Finset Lane) : ParamEventModel (ghcPlant lan
   controller := fun cars (x, v) =>
     ghcController A b B lanes (fun x v i k => i.IsBehind k b B x v) cars x v
   bounds := 0 ≤ A ∧ 0 < b ∧ b ≤ B
+  updateTotal := fun _ cars (_, _) hDom => ⟨cars, ghcUpdate_mem_self, hDom⟩
   total := fun ⟨_, _, hbB⟩ _ (_, _) _ => ghcController_nonempty hbB
 
 #show_hp ghcEvent
@@ -171,6 +201,7 @@ def ghcTimed (A b B : ℝ) (maxDelay : PosReal) (lanes : Finset Lane) :
   update := fun cars (x, v) => ghcUpdate b B lanes cars x v
   controller := fun ε cars (x, v) => ghcController A b B lanes (Safe_ε A b B ε) cars x v
   bounds := 0 ≤ A ∧ 0 < b ∧ b ≤ B
+  updateTotal := fun _ cars (_, _) hDom => ⟨cars, ghcUpdate_mem_self, hDom⟩
   total := fun ⟨_, _, hbB⟩ _ (_, _) _ => ghcController_nonempty hbB
 
 #show_hp ghcTimed
@@ -351,5 +382,169 @@ theorem ghcTimed_refines_ghcEvent (A b B : ℝ) (hA : 0 ≤ A) (hb : 0 < b) (hbB
     exact ghcController_mono fun l hl i hi k hLead _ => (hInv l hl).2.2 i hi k hLead.2.1 hLead
   · intro _ _ _ _ hInv ha
     exact ghcTimedFlow_preserves_ghcSafe hA hb hbB hInv ha
+
+/-! ### Positive-time progress (`HasProgress`) -/
+
+private theorem ghcController_mem_stopOrBrake {A b B : ℝ} (hbB : b ≤ B)
+    {lanes : Finset Lane} {guard : (Car → ℝ) → (Car → ℝ) → Car → Car → Prop}
+    {cars : Lane → Finset Car} {x v : Car → ℝ} :
+    ∃ a ∈ SetM.run (ghcController A b B lanes guard cars x v),
+      ∀ i ∈ lanes.biUnion cars, a i = if v i = 0 then 0 else -B := by
+  let aTarget : Car → ℝ := fun i => if v i = 0 then 0 else -B
+  suffices h : ∀ (is : List Car) (init : Control),
+      ∃ a_fin ∈ SetM.run (ForIn.forIn is init (fun i a_res => do
+        let ai ← choose ℝ
+        for l in lanes.toList do
+          if i ∈ cars l then
+            ensure (ai ∈ SetM.run (ghcCtrlCar A b B guard (cars l) i x v))
+        return ForInStep.yield (Function.update a_res i ai))),
+      (∀ i ∈ is, a_fin i = aTarget i) ∧ (∀ j, j ∉ is → a_fin j = init j) by
+    obtain ⟨a, ha, hAct, _⟩ := h (lanes.biUnion cars).toList (fun _ => 0)
+    refine ⟨a, ?_, fun i hi => hAct i (Finset.mem_toList.mpr hi)⟩
+    simpa only [ghcController, bind_assoc, bind_pure, pure_bind] using ha
+  intro is
+  induction is with
+  | nil =>
+    intro init
+    exact ⟨init, Set.mem_singleton init, fun _ hi => (by cases hi), fun _ _ => rfl⟩
+  | cons i is ih =>
+    intro init
+    obtain ⟨a_fin, ha_fin, hTail, hOut⟩ := ih (Function.update init i (aTarget i))
+    refine ⟨a_fin, ?_, ?_, ?_⟩
+    · simp only [List.forIn_cons, bind_assoc, pure_bind, mem_run_bind, mem_run_choose, true_and]
+      refine ⟨aTarget i, PUnit.unit, ?_, ha_fin⟩
+      rw [forIn_lanes_iff]
+      intro _ _ _
+      rw [mem_ghcCtrlCar_iff]
+      dsimp only [aTarget]
+      split_ifs with hv
+      · exact Or.inr (Or.inr ⟨hv, rfl⟩)
+      · exact Or.inl ⟨le_rfl, neg_le_neg hbB⟩
+    · intro j hj
+      by_cases hInTail : j ∈ is
+      · exact hTail j hInTail
+      · have hEq : j = i := (List.mem_cons.mp hj).resolve_right hInTail
+        subst hEq
+        rw [hOut j hInTail, Function.update_self]
+    · intro j hj
+      have hNotI : j ≠ i := fun h => hj (h ▸ List.mem_cons_self)
+      have hNotTail : j ∉ is := fun h => hj (List.mem_cons_of_mem i h)
+      rw [hOut j hNotTail, Function.update_of_ne hNotI]
+
+/-- Opt-in non-Zeno liveness: `ghcTimed` always admits a strictly positive evolution duration
+(stopped cars keep `a = 0`, moving cars brake at `-B` for at most `min (v_i / B)`). -/
+theorem ghcTimed_hasProgress (A b B : ℝ) (maxDelay : PosReal) (lanes : Finset Lane) :
+    (ghcTimed A b B maxDelay lanes).HasProgress := by
+  rintro ⟨_, hb, hbB⟩ cars ⟨x, v⟩ hDom
+  have hB : 0 < B := lt_of_lt_of_le hb hbB
+  obtain ⟨a, ha, haEq⟩ := ghcController_mem_stopOrBrake hbB
+    (A := A) (lanes := lanes) (guard := Safe_ε A b B maxDelay) (cars := cars) (x := x) (v := v)
+  let active := lanes.biUnion cars
+  let moving := active.filter (fun i => 0 < v i)
+  have hDur : ∃ d : ℝ, 0 < d ∧ d ≤ maxDelay ∧
+      ∀ i ∈ active, ∀ t ∈ Set.Icc 0 d, 0 ≤ v i + a i * t := by
+    by_cases hMov : moving.Nonempty
+    · obtain ⟨j, hj, hMin⟩ := moving.exists_min_image v hMov
+      have hvj : 0 < v j := (Finset.mem_filter.mp hj).2
+      refine ⟨min (maxDelay : ℝ) (v j / B), lt_min maxDelay.2 (div_pos hvj hB), min_le_left _ _, ?_⟩
+      intro i hi t ht
+      rw [haEq i hi]
+      split_ifs with hv0
+      · rw [hv0, zero_mul, add_zero]
+      · have hvi : 0 < v i := lt_of_le_of_ne (hDom i hi) (Ne.symm hv0)
+        have hMinI : v j ≤ v i := hMin i (Finset.mem_filter.mpr ⟨hi, hvi⟩)
+        have htLe : t ≤ v j / B := ht.2.trans (min_le_right _ _)
+        have hMul : t * B ≤ v j := (le_div_iff₀ hB).mp htLe
+        linarith
+    · refine ⟨maxDelay, maxDelay.2, le_rfl, ?_⟩
+      intro i hi t _
+      rw [haEq i hi]
+      have hNotPos : ¬ (0 < v i) := fun hPos => hMov ⟨i, Finset.mem_filter.mpr ⟨hi, hPos⟩⟩
+      have hv0 : v i = 0 := le_antisymm (le_of_not_gt hNotPos) (hDom i hi)
+      simp only [hv0, ↓reduceIte, zero_mul, add_zero, le_rfl]
+  obtain ⟨d, hdPos, hdLe, hNonneg⟩ := hDur
+  let traj : ℝ → ODEVars := fun t =>
+    (fun i => x i + v i * t + a i * t ^ 2 / 2, fun i => v i + a i * t)
+  refine ⟨cars, ghcUpdate_mem_self, a, ha, d, hdPos, hdLe, traj, ?_, ?_, ?_⟩
+  · ext i <;> simp [traj]
+  · intro t ht i hi
+    exact hNonneg i hi t ht
+  · intro t _
+    refine ⟨fun i _ => ?_, fun i _ => ?_⟩
+    · have hDx : HasDerivAt (fun s : ℝ => x i + v i * s + a i * s ^ 2 / 2) (v i + a i * t) t := by
+        have h1 : HasDerivAt (fun s : ℝ => x i + v i * s) (v i) t := by
+          simpa using ((hasDerivAt_id t).const_mul (v i)).const_add (x i)
+        have h2 : HasDerivAt (fun s : ℝ => a i * s ^ 2 / 2) (a i * t) t := by
+          have hSq := ((hasDerivAt_pow 2 t).const_mul (a i)).div_const (2 : ℝ)
+          convert hSq using 1
+          ring
+        exact h1.add h2
+      exact hDx.hasDerivWithinAt
+    · have hDv : HasDerivAt (fun s : ℝ => v i + a i * s) (a i) t := by
+        simpa using ((hasDerivAt_id t).const_mul (a i)).const_add (v i)
+      exact hDv.hasDerivWithinAt
+
+/-! ### Certified highway programs (`certify_event` / `certify_timed`) -/
+
+/-- Event-triggered GHC with lane membership updated before every control decision. -/
+def ghcEventHP (A b B : ℝ) (lanes : Finset Lane) (cars : Lane → Finset Car)
+    (x v : Car → ℝ) : SetM ((Lane → Finset Car) × ODEVars × Control × ℝ) := do
+  let plant := ghcPlant lanes
+  let mut (cars, st, a, t) := (cars, (x, v), (default : Control), (0 : ℝ))
+  let n ← choose ℕ
+  for _ in [:n] do
+    let (x, v) := st
+    cars ← ghcUpdate b B lanes cars x v
+    a ← ghcController A b B lanes (fun x v i l => i.IsBehind l b B x v) cars x v
+    let regions := ghcRegions b B lanes cars
+    (st, t) ← evolve (plant.dynamics cars a, timeODE)
+                     (fun (st, _) => regions.eventRegion st ∧ plant.domain cars st) (st, 0)
+              <|> evolve (plant.dynamics cars a, timeODE)
+                     (fun (st, _) => regions.outsideRegion st ∧ plant.domain cars st) (st, 0)
+  return (cars, st, a, t)
+
+certify_event ghcEventHP (bounds := 0 ≤ A ∧ 0 < b ∧ b ≤ B) where
+  update_total := by
+    intro _ cars ⟨x, v⟩ hDom
+    exact ⟨cars, ghcUpdate_mem_self, hDom⟩
+  total := by
+    rintro ⟨_, _, hbB⟩ _ ⟨_, _⟩ _
+    exact ghcController_nonempty hbB
+
+#show_model ghcEventHP
+
+/-- Time-triggered GHC with the same population update and a bounded evolution. -/
+def ghcTimedHP (A b B : ℝ) (maxDelay : PosReal) (lanes : Finset Lane)
+    (cars : Lane → Finset Car) (x v : Car → ℝ) :
+    SetM ((Lane → Finset Car) × ODEVars × Control × ℝ) := do
+  let plant := ghcPlant lanes
+  let mut (cars, st, a, t) := (cars, (x, v), (default : Control), (0 : ℝ))
+  let n ← choose ℕ
+  for _ in [:n] do
+    let (x, v) := st
+    cars ← ghcUpdate b B lanes cars x v
+    a ← ghcController A b B lanes (Safe_ε A b B maxDelay) cars x v
+    (st, t) ← evolve (plant.dynamics cars a, timeODE)
+                     (fun (st, t) => t ≤ maxDelay ∧ plant.domain cars st) (st, 0)
+  return (cars, st, a, t)
+
+certify_timed ghcTimedHP (bounds := 0 ≤ A ∧ 0 < b ∧ b ≤ B) where
+  update_total := by
+    intro _ cars ⟨x, v⟩ hDom
+    exact ⟨cars, ghcUpdate_mem_self, hDom⟩
+  total := by
+    rintro ⟨_, _, hbB⟩ _ ⟨_, _⟩ _
+    exact ghcController_nonempty hbB
+
+#show_model ghcTimedHP
+
+/-- The decorated timed program refines the decorated event program from a safe highway state. -/
+theorem ghcTimedHP_refines_ghcEventHP (A b B : ℝ) (hA : 0 ≤ A) (hb : 0 < b) (hbB : b ≤ B)
+    (maxDelay : PosReal) (lanes : Finset Lane) (cars : Lane → Finset Car) (x v : Car → ℝ)
+    (hSafe : GhcSafe b B lanes cars (x, v)) :
+    SetM.run (ghcTimedHP A b B maxDelay lanes cars x v) ⊆
+      SetM.run (ghcEventHP A b B lanes cars x v) := by
+  rw [ghcTimedHP.eq_program, ghcEventHP.eq_program]
+  exact ghcTimed_refines_ghcEvent A b B hA hb hbB maxDelay lanes cars (x, v) hSafe
 
 end FM11.GhcEventTime

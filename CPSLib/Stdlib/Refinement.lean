@@ -151,6 +151,23 @@ theorem forIn_range_succ (step : σ → SetM σ) (n : ℕ) (st : σ) :
   rw [Std.Legacy.Range.forIn_eq_forIn_range', Std.Legacy.Range.forIn_eq_forIn_range']
   simp only [h1, h2, List.range'_concat, forIn_append_singleton]
 
+/-- Project a fixed number of loop iterations by projecting each step. -/
+theorem map_forIn_range {σ τ : Type v} (project : σ → τ)
+    (step : σ → SetM σ) (step' : τ → SetM τ)
+    (hStep : ∀ st, project <$> step st = step' (project st)) (n : ℕ) (st : σ) :
+    project <$> (ForIn.forIn [:n] st (fun _ st => do
+      return ForInStep.yield (← step st))) =
+    ForIn.forIn [:n] (project st) (fun _ st => do
+      return ForInStep.yield (← step' st)) := by
+  induction n with
+  | zero =>
+    rw [Std.Legacy.Range.forIn_eq_forIn_range', Std.Legacy.Range.forIn_eq_forIn_range']
+    simp only [Std.Legacy.Range.size, Nat.sub_zero, Nat.add_sub_cancel, Nat.div_one,
+      List.range'_zero, List.forIn_nil, map_pure]
+  | succ n ih =>
+    rw [forIn_range_succ step, forIn_range_succ step', map_bind, ← ih, bind_map_left]
+    simp only [hStep]
+
 private theorem inLoop_eq_choose_forIn
     (controller : S → SetM U) (dynamics : S → U → SetM (S × ℝ))
     (st : S) (u : U) (t : ℝ) :

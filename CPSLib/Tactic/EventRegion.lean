@@ -153,6 +153,65 @@ theorem nonempty_bind_ensure {β : Type} {P : Prop} {f : Unit → SetM β}
     (SetM.run (ensure P >>= f)).Nonempty :=
   nonempty_bind_exists ⟨(), hP, hf⟩
 
+theorem nonempty_bind_choose_ensure_Icc_left {β : Type} {lo hi : ℝ} {f : ℝ → SetM β}
+    (hle : lo ≤ hi) (hf : (SetM.run (f lo)).Nonempty) :
+    (SetM.run (choose ℝ >>= fun x => ensure (lo ≤ x ∧ x ≤ hi) >>= fun _ => f x)).Nonempty :=
+  nonempty_bind_exists ⟨lo, trivial, nonempty_bind_ensure ⟨le_rfl, hle⟩ hf⟩
+
+theorem nonempty_bind_choose_ensure_Icc_right {β : Type} {lo hi : ℝ} {f : ℝ → SetM β}
+    (hle : lo ≤ hi) (hf : (SetM.run (f hi)).Nonempty) :
+    (SetM.run (choose ℝ >>= fun x => ensure (lo ≤ x ∧ x ≤ hi) >>= fun _ => f x)).Nonempty :=
+  nonempty_bind_exists ⟨hi, trivial, nonempty_bind_ensure ⟨hle, le_rfl⟩ hf⟩
+
+theorem nonempty_forIn_list {α β : Type} (xs : List α) (init : β)
+    {step : α → β → SetM (ForInStep β)}
+    (h : ∀ x ∈ xs, ∀ b, (SetM.run (step x b)).Nonempty) :
+    (SetM.run (ForIn.forIn xs init step)).Nonempty := by
+  induction xs generalizing init with
+  | nil => exact ⟨init, Set.mem_singleton init⟩
+  | cons x xs ih =>
+    obtain ⟨s, hs⟩ := h x List.mem_cons_self init
+    cases s with
+    | done b =>
+      refine ⟨b, ?_⟩
+      simp only [List.forIn_cons, mem_run_bind]
+      exact ⟨ForInStep.done b, hs, Set.mem_singleton b⟩
+    | yield b =>
+      obtain ⟨b', hb'⟩ := ih b (fun y hy => h y (List.mem_cons_of_mem x hy))
+      refine ⟨b', ?_⟩
+      simp only [List.forIn_cons, mem_run_bind]
+      exact ⟨ForInStep.yield b, hs, hb'⟩
+
+theorem nonempty_bind_forIn_list {α β γ : Type} (xs : List α) (init : β)
+    {step : α → β → SetM (ForInStep β)} {cont : β → SetM γ}
+    (hStep : ∀ x ∈ xs, ∀ b, (SetM.run (step x b)).Nonempty)
+    (hCont : ∀ b, (SetM.run (cont b)).Nonempty) :
+    (SetM.run (ForIn.forIn xs init step >>= cont)).Nonempty := by
+  obtain ⟨b, hb⟩ := nonempty_forIn_list xs init hStep
+  exact nonempty_bind_exists ⟨b, hb, hCont b⟩
+
+theorem nonempty_forIn_range {β : Type} (n : ℕ) (init : β)
+    {step : ℕ → β → SetM (ForInStep β)}
+    (h : ∀ i < n, ∀ b, (SetM.run (step i b)).Nonempty) :
+    (SetM.run (ForIn.forIn [:n] init step)).Nonempty := by
+  rw [Std.Legacy.Range.forIn_eq_forIn_range']
+  apply nonempty_forIn_list
+  intro i hi b
+  have hLt : i < n := by
+    simp only [List.mem_range', Std.Legacy.Range.size, Nat.sub_zero, Nat.add_sub_cancel,
+      Nat.div_one] at hi
+    obtain ⟨k, hk, rfl⟩ := hi
+    omega
+  exact h i hLt b
+
+theorem nonempty_bind_forIn_range {β γ : Type} (n : ℕ) (init : β)
+    {step : ℕ → β → SetM (ForInStep β)} {cont : β → SetM γ}
+    (hStep : ∀ i < n, ∀ b, (SetM.run (step i b)).Nonempty)
+    (hCont : ∀ b, (SetM.run (cont b)).Nonempty) :
+    (SetM.run (ForIn.forIn [:n] init step >>= cont)).Nonempty := by
+  obtain ⟨b, hb⟩ := nonempty_forIn_range n init hStep
+  exact nonempty_bind_exists ⟨b, hb, hCont b⟩
+
 theorem nonempty_bind_Icc_left {β : Type} {lo hi : ℝ} {f : ℝ → SetM β}
     (hle : lo ≤ hi) (hf : (SetM.run (f lo)).Nonempty) :
     (SetM.run (chooseFrom {x : ℝ | lo ≤ x ∧ x ≤ hi} >>= f)).Nonempty :=
@@ -199,7 +258,7 @@ open Lean Meta Elab Tactic in
 without unfolding `SetM` primitives (`bind`, `pure`, `orElse`, `chooseFrom`, `ensure`, etc.). -/
 private partial def reduceSetMHead (prog : Expr) : MetaM (Option Expr) := do
   let primitives : List Name :=
-    [``Pure.pure, ``Bind.bind, ``OrElse.orElse, ``HOrElse.hOrElse, ``CPSLib.choose,
+    [``Pure.pure, ``Bind.bind, ``OrElse.orElse, ``HOrElse.hOrElse, ``ForIn.forIn, ``CPSLib.choose,
      ``CPSLib.chooseFrom, ``CPSLib.ensure, ``CPSLib.abort, ``ite, ``dite]
   let rec go (e : Expr) (changed : Bool) : MetaM (Option Expr) := do
     let e := e.consumeMData.headBeta
@@ -266,6 +325,12 @@ macro_rules
         | exact CPSLib.EventRegionTactic.nonempty_choose
         | (apply CPSLib.EventRegionTactic.nonempty_bind_orElse_left; setm_nonempty)
         | (apply CPSLib.EventRegionTactic.nonempty_bind_orElse_right; setm_nonempty)
+        | (apply CPSLib.EventRegionTactic.nonempty_bind_choose_ensure_Icc_left
+           · linarith
+           · setm_nonempty)
+        | (apply CPSLib.EventRegionTactic.nonempty_bind_choose_ensure_Icc_right
+           · linarith
+           · setm_nonempty)
         | (apply CPSLib.EventRegionTactic.nonempty_bind_choose; setm_nonempty)
         | (apply CPSLib.EventRegionTactic.nonempty_bind_ensure
            · first | assumption | linarith | grind
@@ -279,6 +344,18 @@ macro_rules
         | (apply CPSLib.EventRegionTactic.nonempty_bind_norm_le
            · linarith
            · setm_nonempty)
+        | (apply CPSLib.EventRegionTactic.nonempty_forIn_list
+           intro _ _ _
+           setm_nonempty)
+        | (apply CPSLib.EventRegionTactic.nonempty_bind_forIn_list
+           · intro _ _ _; setm_nonempty
+           · intro _; setm_nonempty)
+        | (apply CPSLib.EventRegionTactic.nonempty_forIn_range
+           intro _ _ _
+           first | omega | setm_nonempty)
+        | (apply CPSLib.EventRegionTactic.nonempty_bind_forIn_range
+           · intro _ _ _; first | omega | setm_nonempty
+           · intro _; setm_nonempty)
         | (apply CPSLib.EventRegionTactic.nonempty_orElse_left; setm_nonempty)
         | (apply CPSLib.EventRegionTactic.nonempty_orElse_right; setm_nonempty)
         | (apply CPSLib.EventRegionTactic.nonempty_ensure; first | assumption | linarith | grind)
@@ -298,6 +375,21 @@ macro "controller_total" : tactic =>
     intros
     try dsimp only at *
     setm_nonempty
+  ))
+
+/-- Prove `bounds → ∀ k st, domain k st → ∃ k' ∈ SetM.run (update k st), domain k' st` for
+standard pure discrete updates (such as the default `fun k _ => pure k`). -/
+macro "update_total" : tactic =>
+  `(tactic| (
+    whnf_bounds_goal
+    try simp only [and_imp]
+    intros
+    try dsimp only at *
+    first
+      | exact ⟨_, Set.mem_singleton _, by assumption⟩
+      | exact ⟨_, Set.mem_singleton _, trivial⟩
+      | (refine ⟨_, ?_, by assumption⟩; simp only [mem_run_pure])
+      | (refine ⟨_, ?_, trivial⟩; simp only [mem_run_pure])
   ))
 
 /-! ### Controller refinement lemmas and tactic -/
