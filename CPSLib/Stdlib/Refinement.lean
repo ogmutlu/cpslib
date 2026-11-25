@@ -90,7 +90,7 @@ abbrev TimedFlowStaysInEventRegion [Evolvable α S] (ode : α) (domain eventRegi
     (fun (st, t) => st = st₀ ∧ t = 0)
     (fun (st, _) => eventRegion st)
 
-private theorem dynTime_refines_dynEv_at [Evolvable α S]
+theorem dynTime_refines_dynEv_at [Evolvable α S]
     {ode : U → α} {eventRegion complementRegion domain : S → Prop} {ε : ℝ} {st : S} {u : U}
     (hCut : TimedFlowStaysInEventRegion (ode u) domain eventRegion ε st) :
     SetM.run (timedFlow ode domain ε st u) ⊆

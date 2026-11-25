@@ -135,7 +135,7 @@ end EventRegions
 /-! ### Event-Triggered and Time-Triggered Models -/
 
 /-- An event-triggered hybrid model over `plant`, bundling its `EventRegions`, imperative
-controller, and totality proof `total` (discharged automatically under `bounds` by
+`controller`, and totality proof `total` (discharged automatically under `bounds` by
 `controller_total`). -/
 structure EventModel {S C D : Type} [TopologicalSpace S] (plant : Plant S C D) where
   regions : EventRegions S
@@ -145,7 +145,7 @@ structure EventModel {S C D : Type} [TopologicalSpace S] (plant : Plant S C D) w
     controller_total
 
 /-- A time-triggered hybrid model over `plant`, supplying the same strictly positive `maxDelay`
-to the controller and the continuous phase, together with its totality proof `total`. -/
+to the controller and the continuous phase, together with a totality proof `total`. -/
 structure TimedModel {S C D : Type} (plant : Plant S C D) where
   maxDelay : PosReal
   controller : PosReal → S → SetM C
@@ -205,12 +205,14 @@ theorem refines_event [TopologicalSpace S]
       u ∈ SetM.run (m.controller m.maxDelay st) →
       plant.StaysIn invariant m.maxDelay st u) :
     SetM.run (m.program st u t) ⊆ SetM.run (e.program st u t) := by
-  simpa only [TimedModel.program, EventModel.program, inLoop, timedFlow, eventFlow, Prod.mk.eta,
-      bind_pure]
-    using timedLoop_refines_eventLoop (ode := plant.dynamics)
-      (domain := plant.domain) (eventRegion := e.regions.eventRegion)
-      (complementRegion := e.regions.outsideRegion) (ε := m.maxDelay)
-      st u t hInitial hRegion hControl hFlow
+  have h := timedLoop_refines_eventLoop
+    (timeController := m.controller m.maxDelay) (eventController := e.controller)
+    (ode := plant.dynamics) (domain := plant.domain)
+    (eventRegion := e.regions.eventRegion) (complementRegion := e.regions.outsideRegion)
+    (invariant := invariant) (ε := m.maxDelay)
+    st u t hInitial hRegion hControl hFlow
+  simpa only [TimedModel.program, EventModel.program, inLoop, timedFlow, eventFlow,
+    bind_assoc, Prod.mk.eta, bind_pure, pure_bind] using h
 
 /-- Transfer any safety postcondition proved for an `EventModel` directly to a `TimedModel`. -/
 theorem ensures_of_event [TopologicalSpace S]
@@ -230,5 +232,192 @@ theorem ensures_of_event [TopologicalSpace S]
     m.refines_event e st u t (hInitial (st, u, t) hPre) hRegion hControl hFlow
 
 end TimedModel
+
+/-! ### Parameterized Plants (Discrete Mode / Population State `K`) -/
+
+/-- A physical plant parameterized by a discrete state `K` (e.g. active car sets or lanes)
+that stays constant during continuous evolution while the continuous state `S` evolves. -/
+structure ParamPlant (K S C D : Type) where
+  dynamics : K → C → D
+  domain : K → S → Prop
+
+/-- `plant.StaysIn region maxDelay k st u` holds when every endpoint of a bounded evolution
+from `st` with discrete parameter `k` and fixed control `u` lies in `region`. -/
+def ParamPlant.StaysIn {K S C D : Type} [Evolvable D S] (plant : ParamPlant K S C D)
+    (region : S → Prop) (maxDelay : PosReal) (k : K) (st : S) (u : C) : Prop :=
+  TimedFlowStaysInEventRegion (plant.dynamics k u) (plant.domain k) region maxDelay st
+
+/-- An event-triggered hybrid model over a `ParamPlant`, updating the discrete parameter `K`
+via `update` before each control choice and continuous evolution of `S`. -/
+structure ParamEventModel {K S C D : Type} [TopologicalSpace S] (plant : ParamPlant K S C D) where
+  regions : K → EventRegions S
+  update : K → S → SetM K := fun k _ => pure k
+  controller : K → S → SetM C
+  bounds : Prop := True
+  total : bounds → ∀ k st, plant.domain k st → (SetM.run (controller k st)).Nonempty := by
+    controller_total
+
+/-- A time-triggered hybrid model over a `ParamPlant`, updating the discrete parameter `K`
+via `update` before each control choice and bounded continuous evolution of `S`. -/
+structure ParamTimedModel {K S C D : Type} (plant : ParamPlant K S C D) where
+  maxDelay : PosReal
+  update : K → S → SetM K := fun k _ => pure k
+  controller : PosReal → K → S → SetM C
+  bounds : Prop := True
+  total : bounds → ∀ k st, plant.domain k st →
+      (SetM.run (controller maxDelay k st)).Nonempty := by
+    controller_total
+
+namespace ParamEventModel
+
+variable {K S C D : Type} [Inhabited C] [TopologicalSpace S] [Evolvable D S]
+  {plant : ParamPlant K S C D}
+
+/-- Transparent imperative event-triggered hybrid program over `(K × S × C × ℝ)`. -/
+def program (e : ParamEventModel plant)
+    (k : K) (st : S) (u : C := default) (t : ℝ := 0) : SetM (K × S × C × ℝ) := do
+  let mut (k, st, u, t) := (k, st, u, t)
+  let n ← choose ℕ
+  for _ in [:n] do
+    k ← e.update k st
+    u ← e.controller k st
+    (st, t) ← evolve (ode := (plant.dynamics k u, timeODE))
+                     (domain := fun (st, _) => (e.regions k).eventRegion st ∧ plant.domain k st)
+                     (st, 0)
+              <|>
+              evolve (ode := (plant.dynamics k u, timeODE))
+                     (domain := fun (st, _) => (e.regions k).outsideRegion st ∧ plant.domain k st)
+                     (st, 0)
+  return (k, st, u, t)
+
+end ParamEventModel
+
+namespace ParamTimedModel
+
+variable {K S C D : Type} [Inhabited C] [Evolvable D S] {plant : ParamPlant K S C D}
+
+/-- Transparent imperative time-triggered hybrid program over `(K × S × C × ℝ)`. -/
+def program (m : ParamTimedModel plant)
+    (k : K) (st : S) (u : C := default) (t : ℝ := 0) : SetM (K × S × C × ℝ) := do
+  let mut (k, st, u, t) := (k, st, u, t)
+  let n ← choose ℕ
+  for _ in [:n] do
+    k ← m.update k st
+    u ← m.controller m.maxDelay k st
+    (st, t) ← evolve (ode := (plant.dynamics k u, timeODE))
+                     (domain := fun (st, t) => t ≤ m.maxDelay ∧ plant.domain k st)
+                     (st, 0)
+  return (k, st, u, t)
+
+/-- Time-triggered refinement of event-triggered control on the same `ParamPlant`. -/
+theorem refines_event [TopologicalSpace S]
+    (m : ParamTimedModel plant) (e : ParamEventModel plant)
+    {invariant : K → S → Prop}
+    (k : K) (st : S) (u : C := default) (t : ℝ := 0) (hInitial : invariant k st)
+    (hRegion : ∀ k st, invariant k st → (e.regions k).eventRegion st)
+    (hUpdate : ∀ k st, invariant k st →
+      SetM.run (m.update k st) ⊆ SetM.run (e.update k st) := by controller_refines)
+    (hUpdateInv : ∀ k st, invariant k st →
+      ∀ k' ∈ SetM.run (m.update k st), invariant k' st := by
+        intro _ _ h _ h'; exact (Set.mem_singleton_iff.mp h') ▸ h)
+    (hControl : ∀ k st, plant.domain k st → invariant k st →
+      SetM.run (m.controller m.maxDelay k st) ⊆ SetM.run (e.controller k st) := by
+        controller_refines)
+    (hFlow : ∀ k st u, plant.domain k st → invariant k st →
+      u ∈ SetM.run (m.controller m.maxDelay k st) →
+      plant.StaysIn (invariant k) m.maxDelay k st u) :
+    SetM.run (m.program k st u t) ⊆ SetM.run (e.program k st u t) := by
+  let stepT (s : K × S × C × ℝ) : SetM (K × S × C × ℝ) := do
+    let k₁ ← m.update s.1 s.2.1
+    let u' ← m.controller m.maxDelay k₁ s.2.1
+    let res ← timedFlow (plant.dynamics k₁) (plant.domain k₁) m.maxDelay s.2.1 u'
+    return (k₁, res.1, u', res.2)
+  let stepE (s : K × S × C × ℝ) : SetM (K × S × C × ℝ) := do
+    let k₁ ← e.update s.1 s.2.1
+    let u' ← e.controller k₁ s.2.1
+    let res ← eventFlow (plant.dynamics k₁) (plant.domain k₁) (e.regions k₁).eventRegion
+      (e.regions k₁).outsideRegion s.2.1 u'
+    return (k₁, res.1, u', res.2)
+  have hIter : ∀ n : ℕ, ∀ s ∈ SetM.run (ForIn.forIn [:n] (k, st, u, t) (fun _ s => do
+        let s' ← stepT s
+        return ForInStep.yield s')),
+      s ∈ SetM.run (ForIn.forIn [:n] (k, st, u, t) (fun _ s => do
+        let s' ← stepE s
+        return ForInStep.yield s')) ∧ invariant s.1 s.2.1 := by
+    intro n
+    induction n with
+    | zero =>
+      intro s hs
+      rw [Std.Legacy.Range.forIn_eq_forIn_range'] at hs ⊢
+      rw [Set.mem_singleton_iff.mp hs]
+      exact ⟨Set.mem_singleton (k, st, u, t), hInitial⟩
+    | succ n ih =>
+      intro s' hs'
+      rw [forIn_range_succ] at hs' ⊢
+      rw [mem_run_bind] at hs' ⊢
+      obtain ⟨mid, hMid, hMidStep⟩ := hs'
+      obtain ⟨hMidE, hMidInv⟩ := ih mid hMid
+      simp only [stepT, mem_run_bind, mem_run_pure] at hMidStep
+      obtain ⟨k₁, hUpd, a', hChoice, ⟨sEnd, tEnd⟩, hTimed, rfl⟩ := hMidStep
+      have hInv₁ : invariant k₁ mid.2.1 := hUpdateInv mid.1 mid.2.1 hMidInv k₁ hUpd
+      have hEvol := hTimed
+      simp only [timedFlow, Prod.mk.eta, bind_pure] at hEvol
+      have hDom : plant.domain k₁ mid.2.1 :=
+        (SemanticODE.evolveSemantic_domain_at_start
+          (Evolvable.denotation (plant.dynamics k₁ a', timeODE)) _ hEvol).2
+      have hPres := hFlow k₁ mid.2.1 a' hDom hInv₁ hChoice
+      have hCut : TimedFlowStaysInEventRegion (plant.dynamics k₁ a') (plant.domain k₁)
+          (e.regions k₁).eventRegion m.maxDelay mid.2.1 :=
+        fun init hInit fin hFin => hRegion k₁ fin.1 (hPres init hInit fin hFin)
+      have hEvent := dynTime_refines_dynEv_at
+        (complementRegion := (e.regions k₁).outsideRegion) hCut hTimed
+      refine ⟨⟨mid, hMidE, ?_⟩, hPres (mid.2.1, 0) ⟨rfl, rfl⟩ (sEnd, tEnd) hEvol⟩
+      simp only [stepE, mem_run_bind, mem_run_pure]
+      exact ⟨k₁, hUpdate mid.1 mid.2.1 hMidInv hUpd, a', hControl k₁ mid.2.1 hDom hInv₁ hChoice,
+        (sEnd, tEnd), hEvent, rfl⟩
+  intro result hRun
+  have hRun' : result ∈ SetM.run (do
+      let n ← choose ℕ
+      ForIn.forIn [:n] (k, st, u, t) (fun _ s => do
+        let s' ← stepT s
+        return ForInStep.yield s')) := by
+    simpa only [ParamTimedModel.program, stepT, timedFlow, bind_assoc, Prod.mk.eta, bind_pure,
+      pure_bind] using hRun
+  simp only [mem_run_bind, mem_run_choose, true_and] at hRun'
+  obtain ⟨n, hn⟩ := hRun'
+  suffices hGoal : result ∈ SetM.run (do
+      let n' ← choose ℕ
+      ForIn.forIn [:n'] (k, st, u, t) (fun _ s => do
+        let s' ← stepE s
+        return ForInStep.yield s')) by
+    simpa only [ParamEventModel.program, stepE, eventFlow, bind_assoc, Prod.mk.eta, bind_pure,
+      pure_bind] using hGoal
+  simp only [mem_run_bind, mem_run_choose, true_and]
+  exact ⟨n, (hIter n result hn).1⟩
+
+/-- Transfer any safety postcondition proved for a `ParamEventModel` to a `ParamTimedModel`. -/
+theorem ensures_of_event [TopologicalSpace S]
+    (m : ParamTimedModel plant) (e : ParamEventModel plant)
+    {invariant : K → S → Prop} {pre post : K × S × C × ℝ → Prop}
+    (hEvent : Ensures (fun k st u t => e.program k st u t) pre post)
+    (hInitial : ∀ s, pre s → invariant s.1 s.2.1)
+    (hRegion : ∀ k st, invariant k st → (e.regions k).eventRegion st)
+    (hUpdate : ∀ k st, invariant k st →
+      SetM.run (m.update k st) ⊆ SetM.run (e.update k st) := by controller_refines)
+    (hUpdateInv : ∀ k st, invariant k st →
+      ∀ k' ∈ SetM.run (m.update k st), invariant k' st := by
+        intro _ _ h _ h'; exact (Set.mem_singleton_iff.mp h') ▸ h)
+    (hControl : ∀ k st, plant.domain k st → invariant k st →
+      SetM.run (m.controller m.maxDelay k st) ⊆ SetM.run (e.controller k st) := by
+        controller_refines)
+    (hFlow : ∀ k st u, plant.domain k st → invariant k st →
+      u ∈ SetM.run (m.controller m.maxDelay k st) →
+      plant.StaysIn (invariant k) m.maxDelay k st u) :
+    Ensures (fun k st u t => m.program k st u t) pre post :=
+  Ensures.of_refines hEvent fun ⟨k, st, u, t⟩ hPre =>
+    m.refines_event e k st u t (hInitial (k, st, u, t) hPre) hRegion hUpdate hUpdateInv
+      hControl hFlow
+
+end ParamTimedModel
 
 end CPSLib

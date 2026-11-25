@@ -5,7 +5,7 @@ import CPSLib.Core.QODE
 import CPSLib.Tactic.OdeDeriv
 
 /-!
-# Local Lane Control (FM11) using the Layer 1 Triggered Plant API
+# Local Lane Control (FM11) using Triggered Plant API
 
 Demonstrates Layer 1 (`CPSLib.Stdlib.Triggered`) on Models 8 & 9 of Loos's dRL thesis
 with direct predicates and readable imperative `do`-notation hybrid programs:
@@ -223,41 +223,48 @@ private theorem llcBraking_preservesRegion {B : ℝ} (hB : 0 < B)
 
 set_option experimental.vcgen true in
 /-- Thesis §6.4, Goal 4: the event controller preserves weak position order from `H`. -/
-@[spec] theorem llcEvent_safe (A B : ℝ) (f l : Car) (st : ODEVars) (a : Control) (t : ℝ) :
-    ⦃0 < B ∧ (llcRegions B f l).eventRegion st⦄
-      (llcEvent A B f l).program st a t
-    ⦃fun ((x, _), _, _) => x f ≤ x l⦄ := by
-  unfold EventModel.program
-  (vcgen (errorOnMissingSpec := false) invariants
-    | inv1 => fun _ _ (st, _, _) => 0 < B ∧ (llcRegions B f l).eventRegion st)
-  · assumption
-  · rename_i hInvariant _
-    exact hInvariant.2.1
-  · rename_i hInvariant _
-    intro u hu
-    simp only [binderNameHint]
-    vcgen (errorOnMissingSpec := false)
-    simp only [binderNameHint, SetM.wp_pure]
-    intro result hFlow
-    refine ⟨hInvariant.1, ?_⟩
-    rcases hFlow with hInside | hOutside
-    · exact (SemanticODE.evolveSemantic_domain_at_end _ _ hInside).1
-    · simp only [llcEvent, llcController, mem_run_bind, mem_run_chooseFrom,
-        mem_run_orElse, mem_run_pure, mem_run_ensure, Set.mem_ofPred_eq, exists_const] at hu
-      obtain ⟨al, hLead, af, hFollower, hEqL, hEqF⟩ := hu
-      have hStart := SemanticODE.evolveSemantic_domain_at_start _ _ hOutside
-      have hBrake := hFollower.resolve_right (fun h => llcOutside_not_safe hStart.1 h.1)
-      exact llcBraking_preservesRegion hInvariant.1 (hEqL ▸ hLead.1) (hEqF.trans hBrake)
-        _ hInvariant.2 result hOutside
+theorem llcEvent_safe :
+    ∀ (A B : ℝ) (f l : Car) (st : ODEVars) (a : Control) (t : ℝ),
+      (0 < B ∧ (llcRegions B f l).eventRegion st) →
+        ∀ x' v' a' t', ((x', v'), a', t') ∈ SetM.run ((llcEvent A B f l).program st a t) →
+          x' f ≤ x' l := by
+  intro A B f l st a t hPre x' v' a' t' hRun
+  have hTriple :
+      ⦃0 < B ∧ (llcRegions B f l).eventRegion st⦄
+        (llcEvent A B f l).program st a t
+      ⦃fun ((x, _), _, _) => x f ≤ x l⦄ := by
+    unfold EventModel.program
+    (vcgen (errorOnMissingSpec := false) invariants
+      | inv1 => fun _ _ (st, _, _) => 0 < B ∧ (llcRegions B f l).eventRegion st)
+    · assumption
+    · rename_i hInvariant _
+      exact hInvariant.2.1
+    · rename_i hInvariant _
+      intro u hu
+      simp only [binderNameHint]
+      vcgen (errorOnMissingSpec := false)
+      simp only [binderNameHint, SetM.wp_pure]
+      intro result hFlow
+      refine ⟨hInvariant.1, ?_⟩
+      rcases hFlow with hInside | hOutside
+      · exact (SemanticODE.evolveSemantic_domain_at_end _ _ hInside).1
+      · simp only [llcEvent, llcController, mem_run_bind, mem_run_chooseFrom,
+          mem_run_orElse, mem_run_pure, mem_run_ensure, Set.mem_ofPred_eq, exists_const] at hu
+        obtain ⟨al, hLead, af, hFollower, hEqL, hEqF⟩ := hu
+        have hStart := SemanticODE.evolveSemantic_domain_at_start _ _ hOutside
+        have hBrake := hFollower.resolve_right (fun h => llcOutside_not_safe hStart.1 h.1)
+        exact llcBraking_preservesRegion hInvariant.1 (hEqL ▸ hLead.1) (hEqF.trans hBrake)
+          _ hInvariant.2 result hOutside
+  exact hTriple.le_wp hPre ((x', v'), a', t') hRun
 
 /-- The concrete timed model inherits weak position order directly from `llcEvent_safe`. -/
-@[spec] theorem llcTimed_safe (A B : ℝ) (maxDelay : PosReal) (f l : Car) (x v : Car → ℝ) :
-    ⦃0 ≤ A ∧ 0 < B ∧ Safe B f l x v⦄
-      (llcTimed A B maxDelay f l).program (x, v)
-    ⦃fun ((x, _), _, _) => x f ≤ x l⦄ := by
-  apply Triple.iff.mpr
-  intro ⟨hA, hB, hSafe⟩ result hRun
-  exact (llcEvent_safe A B f l (x, v) default 0).le_wp ⟨hB, hSafe.1.le, hSafe.2.le⟩ result
+theorem llcTimed_safe :
+    ∀ (A B : ℝ) (maxDelay : PosReal) (f l : Car) (x v : Car → ℝ),
+      (0 ≤ A ∧ 0 < B ∧ Safe B f l x v) →
+        ∀ x' v' a' t', ((x', v'), a', t') ∈ SetM.run ((llcTimed A B maxDelay f l).program (x, v)) →
+          x' f ≤ x' l := by
+  intro A B maxDelay f l x v ⟨hA, hB, hSafe⟩ x' v' a' t' hRun
+  exact llcEvent_safe A B f l (x, v) default 0 ⟨hB, hSafe.1.le, hSafe.2.le⟩ x' v' a' t'
     (llcTimed_refines_llcEvent A B hA hB maxDelay f l x v hSafe hRun)
 
 /-! ### Decorator Demo (`@[event_triggered]` / `@[time_triggered]`) -/
@@ -265,52 +272,53 @@ set_option experimental.vcgen true in
 /-- Event-triggered LLC with separate `(x, v)` inputs and a state-only return.
 `@[event_triggered]` generates `llcEventHP.model` and `llcEventHP.eq_program`. -/
 @[event_triggered (bounds := 0 ≤ A ∧ 0 < B)]
-def llcEventHP (A B : ℝ) (f l : Car) (x v : Car → ℝ) : SetM ODEVars := do
+def llcEventHP (A B : ℝ) (f l : Car) (x v : Car → ℝ) := do
   let eventRegion (x v : Car → ℝ) := x f ≤ x l ∧ x f + v f ^ 2 / (2 * B) ≤ x l + v l ^ 2 / (2 * B)
   let mut (x, v) := (x, v)
   let n ← choose ℕ
   for _ in [:n] do
     let a ← llcController A B f l (Safe B f l) x v
     ((x, v), _) ← evolve (ode := ((llcPlant f l).dynamics a, timeODE))
-                         (domain := fun ((x, v), _) =>
+                         (domain := fun ((x, v), (_t : ℝ)) =>
                            eventRegion x v ∧ (llcPlant f l).domain (x, v))
                          ((x, v), 0)
                   <|>
                   evolve (ode := ((llcPlant f l).dynamics a, timeODE))
-                         (domain := fun ((x, v), _) =>
+                         (domain := fun ((x, v), (_t : ℝ)) =>
                            closedComplement (fun (x, v) => eventRegion x v) (x, v) ∧
                            (llcPlant f l).domain (x, v))
                          ((x, v), 0)
-  return (x, v)
+  return x
 
 /-- Time-triggered LLC written directly in imperative `do` notation.
 `@[time_triggered]` generates `llcTimedHP.model` and `llcTimedHP.eq_program`. -/
 @[time_triggered (bounds := 0 ≤ A ∧ 0 < B)]
-def llcTimedHP (A B : ℝ) (maxDelay : PosReal) (f l : Car) (x v : Car → ℝ) : SetM ODEVars := do
+def llcTimedHP (A B : ℝ) (maxDelay : PosReal) (f l : Car) (x v : Car → ℝ) := do
   let mut (x, v) := (x, v)
   let n ← choose ℕ
   for _ in [:n] do
     let a ← llcController A B f l (Safe_ε A B maxDelay f l) x v
     ((x, v), _) ← evolve (ode := ((llcPlant f l).dynamics a, timeODE))
-                         (domain := fun ((x, v), t) =>
+                         (domain := fun ((x, v), (t : ℝ)) =>
                            t ≤ maxDelay ∧ (llcPlant f l).domain (x, v))
                          ((x, v), 0)
-  return (x, v)
+  return x
 
 #show_model llcTimedHP
 
 #check llcTimedHP.eq_program
 
 /-- The imperative timed program inherits weak position order by its generated program equality. -/
-@[spec] theorem llcTimedHP_safe (A B : ℝ) (maxDelay : PosReal) (f l : Car) (x v : Car → ℝ) :
-    ⦃0 ≤ A ∧ 0 < B ∧ Safe B f l x v⦄
-      llcTimedHP A B maxDelay f l x v
-    ⦃fun (x, _) => x f ≤ x l⦄ := by
-  rw [llcTimedHP.eq_program]
-  apply Triple.iff.mpr
-  intro hPre result hRun
-  change result ∈ Prod.fst '' SetM.run ((llcTimed A B maxDelay f l).program (x, v)) at hRun
-  obtain ⟨fullResult, hFullRun, rfl⟩ := hRun
-  exact (llcTimed_safe A B maxDelay f l x v).le_wp hPre fullResult hFullRun
+theorem llcTimedHP_safe :
+    ∀ (A B : ℝ) (maxDelay : PosReal) (f l : Car) (x v : Car → ℝ),
+      (0 ≤ A ∧ 0 < B ∧ Safe B f l x v) →
+        ∀ res ∈ SetM.run (llcTimedHP A B maxDelay f l x v),
+          res f ≤ res l := by
+  intro A B maxDelay f l x v hPre res hRun
+  rw [llcTimedHP.eq_program] at hRun
+  change res ∈ (fun st : ODEVars => st.1) ''
+    (Prod.fst '' SetM.run ((llcTimed A B maxDelay f l).program (x, v))) at hRun
+  obtain ⟨_, ⟨⟨⟨x', v'⟩, a', t'⟩, hFullRun, rfl⟩, rfl⟩ := hRun
+  exact llcTimed_safe A B maxDelay f l x v hPre x' v' a' t' hFullRun
 
 end FM11.EventAndTime

@@ -735,58 +735,110 @@ private def displayTerm (term : Term) : Term :=
     | stx@(.ident _ _ name _) => mkIdentFrom stx name.eraseMacroScopes
     | stx => stx⟩
 
-/-- Print the program of an `EventModel` or `TimedModel` as imperative Lean code.
-The argument can also be a function returning a model, for example
+/-- Print the program of an `EventModel`, `TimedModel`, `ParamEventModel`, or `ParamTimedModel`
+as imperative Lean code. The argument can also be a function returning a model, for example
 `#show_hp fun A B f l => llcEvent A B f l`. -/
 elab "#show_hp " input:term : command => Command.runTermElabM fun _ => do
   let model ← elabTermAndSynthesize input none
   let model ← instantiateMVars model
   forallTelescopeReducing (← inferType model) fun params modelType => do
     let isEvent := modelType.isAppOfArity ``EventModel 5
-    unless isEvent || modelType.isAppOfArity ``TimedModel 4 do
-      throwErrorAt input "expected an EventModel or TimedModel, got {modelType}"
+    let isTimed := modelType.isAppOfArity ``TimedModel 4
+    let isParamEvent := modelType.isAppOfArity ``ParamEventModel 6
+    let isParamTimed := modelType.isAppOfArity ``ParamTimedModel 5
+    unless isEvent || isTimed || isParamEvent || isParamTimed do
+      throwErrorAt input
+        "expected an EventModel, TimedModel, ParamEventModel, or ParamTimedModel, got {modelType}"
     let plant := modelType.appArg!
     let model := (mkAppN model params).headBeta
-    let stateType := modelType.getArg! 0
-    let controlType := modelType.getArg! 1
-    -- Delaborate the fields and program inputs together to keep binder names consistent.
-    let display ← withLocalDeclsDND #[(`st, stateType), (`u, controlType), (`t, mkConst ``Real)]
-        fun args => do
-      let values ← mkAppM ``Prod.mk #[args[1]!, args[2]!]
-      let values ← mkAppM ``Prod.mk #[args[0]!, values]
-      let values ← mkAppM ``Prod.mk #[plant, values]
-      let values ← mkAppM ``Prod.mk #[model, values]
-      mkLambdaFVars (params ++ args) values
-    let code ← PrettyPrinter.ppUsing display fun expr => do
-      let term ← withOptions displayOptions (PrettyPrinter.delab expr)
-      let `(fun $binders* => ($model, $plant, $state, $control, $clock)) := term
-        | throwError "could not render the model and its program arguments"
-      let choose := mkIdent (← unresolveNameGlobalAvoidingLocals ``CPSLib.choose)
-      let evolve := mkIdent (← unresolveNameGlobalAvoidingLocals ``CPSLib.evolve)
-      let timeODE := mkIdent (← unresolveNameGlobalAvoidingLocals ``Refinement.timeODE)
-      let controller ← if isEvent then
-        `(model.controller $state)
-      else
-        `(model.controller model.maxDelay $state)
-      let flow ← if isEvent then
-        `($evolve ode (fun (st, (_ : ℝ)) => model.regions.eventRegion st ∧ plant.domain st)
-            ($state, 0)
-          <|> $evolve ode (fun (st, (_ : ℝ)) => model.regions.outsideRegion st ∧ plant.domain st)
-            ($state, 0))
-      else
-        `($evolve ode (fun (st, t) => t ≤ (model.maxDelay : ℝ) ∧ plant.domain st)
-          ($state, (0 : ℝ)))
-      let program ← `(fun $binders* => do
-        let (model, plant) := ($model, $plant)
-        let mut ($state, $control, $clock) := ($state, $control, $clock)
-        let n ← $choose:term ℕ
-        for _ in [:n] do
-          $control:term ← $controller:term
-          let ode := (plant.dynamics $control, $timeODE)
-          ($state, $clock) ← $flow:term
-        return ($state, $control, $clock))
-      return displayTerm program
-    logInfoAt input (MessageData.ofFormat code)
+    if isEvent || isTimed then
+      let stateType := modelType.getArg! 0
+      let controlType := modelType.getArg! 1
+      -- Delaborate the fields and program inputs together to keep binder names consistent.
+      let display ← withLocalDeclsDND #[(`st, stateType), (`u, controlType), (`t, mkConst ``Real)]
+          fun args => do
+        let values ← mkAppM ``Prod.mk #[args[1]!, args[2]!]
+        let values ← mkAppM ``Prod.mk #[args[0]!, values]
+        let values ← mkAppM ``Prod.mk #[plant, values]
+        let values ← mkAppM ``Prod.mk #[model, values]
+        mkLambdaFVars (params ++ args) values
+      let code ← PrettyPrinter.ppUsing display fun expr => do
+        let term ← withOptions displayOptions (PrettyPrinter.delab expr)
+        let `(fun $binders* => ($model, $plant, $state, $control, $clock)) := term
+          | throwError "could not render the model and its program arguments"
+        let choose := mkIdent (← unresolveNameGlobalAvoidingLocals ``CPSLib.choose)
+        let evolve := mkIdent (← unresolveNameGlobalAvoidingLocals ``CPSLib.evolve)
+        let timeODE := mkIdent (← unresolveNameGlobalAvoidingLocals ``Refinement.timeODE)
+        let controller ← if isEvent then
+          `(model.controller $state)
+        else
+          `(model.controller model.maxDelay $state)
+        let flow ← if isEvent then
+          `($evolve ode (fun (st, (_ : ℝ)) => model.regions.eventRegion st ∧ plant.domain st)
+              ($state, 0)
+            <|> $evolve ode (fun (st, (_ : ℝ)) => model.regions.outsideRegion st ∧ plant.domain st)
+              ($state, 0))
+        else
+          `($evolve ode (fun (st, t) => t ≤ (model.maxDelay : ℝ) ∧ plant.domain st)
+            ($state, (0 : ℝ)))
+        let program ← `(fun $binders* => do
+          let (model, plant) := ($model, $plant)
+          let mut ($state, $control, $clock) := ($state, $control, $clock)
+          let n ← $choose:term ℕ
+          for _ in [:n] do
+            $control:term ← $controller:term
+            let ode := (plant.dynamics $control, $timeODE)
+            ($state, $clock) ← $flow:term
+          return ($state, $control, $clock))
+        return displayTerm program
+      logInfoAt input (MessageData.ofFormat code)
+    else
+      let paramType := modelType.getArg! 0
+      let stateType := modelType.getArg! 1
+      let controlType := modelType.getArg! 2
+      let display ← withLocalDeclsDND
+          #[(`k, paramType), (`st, stateType), (`u, controlType), (`t, mkConst ``Real)]
+          fun args => do
+        let values ← mkAppM ``Prod.mk #[args[2]!, args[3]!]
+        let values ← mkAppM ``Prod.mk #[args[1]!, values]
+        let values ← mkAppM ``Prod.mk #[args[0]!, values]
+        let values ← mkAppM ``Prod.mk #[plant, values]
+        let values ← mkAppM ``Prod.mk #[model, values]
+        mkLambdaFVars (params ++ args) values
+      let code ← PrettyPrinter.ppUsing display fun expr => do
+        let term ← withOptions displayOptions (PrettyPrinter.delab expr)
+        let `(fun $binders* => ($model, $plant, $param, $state, $control, $clock)) := term
+          | throwError "could not render the model and its program arguments"
+        let choose := mkIdent (← unresolveNameGlobalAvoidingLocals ``CPSLib.choose)
+        let evolve := mkIdent (← unresolveNameGlobalAvoidingLocals ``CPSLib.evolve)
+        let timeODE := mkIdent (← unresolveNameGlobalAvoidingLocals ``Refinement.timeODE)
+        let controller ← if isParamEvent then
+          `(model.controller $param $state)
+        else
+          `(model.controller model.maxDelay $param $state)
+        let flow ← if isParamEvent then
+          `($evolve ode
+              (fun (st, (_ : ℝ)) => (model.regions $param).eventRegion st ∧ plant.domain $param st)
+              ($state, 0)
+            <|> $evolve ode
+              (fun (st, (_ : ℝ)) =>
+                (model.regions $param).outsideRegion st ∧ plant.domain $param st)
+              ($state, 0))
+        else
+          `($evolve ode (fun (st, t) => t ≤ (model.maxDelay : ℝ) ∧ plant.domain $param st)
+            ($state, (0 : ℝ)))
+        let program ← `(fun $binders* => do
+          let (model, plant) := ($model, $plant)
+          let mut ($param, $state, $control, $clock) := ($param, $state, $control, $clock)
+          let n ← $choose:term ℕ
+          for _ in [:n] do
+            $param:term ← model.update $param $state
+            $control:term ← $controller:term
+            let ode := (plant.dynamics $param $control, $timeODE)
+            ($state, $clock) ← $flow:term
+          return ($param, $state, $control, $clock))
+        return displayTerm program
+      logInfoAt input (MessageData.ofFormat code)
 
 private def modelField (value : Expr) (field : Name) : MetaM Expr := do
   let projection ← mkProjection value field
