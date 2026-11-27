@@ -2,7 +2,7 @@ import CPSLib.Stdlib.Refinement
 import CPSLib.Tactic.EventRegion
 
 /-!
-# Triggered Plant API
+# Event- and Time-triggered API
 
 An API for modeling event-triggered and time-triggered hybrid programs from a shared physical
 `Plant` (or `ParamPlant` when a discrete mode/population state `K` is updated between cycles
