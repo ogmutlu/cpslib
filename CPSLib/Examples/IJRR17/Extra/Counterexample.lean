@@ -101,8 +101,7 @@ theorem obstacle_control_zero_updates (O : Set Obstacle) (V : Obstacle → ℝ)
     (v : Obstacle → Vec2) : v ∈ SetM.run (ctrl_obstacles O V v) := by
   unfold ctrl_obstacles
   apply run_bind _ _ 0 _ (Set.mem_univ _)
-  simpa [Std.Legacy.Range.forIn_eq_forIn_range', Std.Legacy.Range.size] using
-    (show v ∈ SetM.run (pure v) from Set.mem_singleton _)
+  simp [Std.Legacy.Range.forIn_eq_forIn_range', Std.Legacy.Range.size]
 
 theorem accelerating_control :
     ((1 : ℝ), (0 : ℝ), (1 : ℝ)) ∈ SetM.run
@@ -132,10 +131,10 @@ theorem collision_run :
   unfold dynamicWindowNobs
   apply run_bind _ _ (1 : ℕ) _ (Set.mem_univ _)
   simp only [Std.Legacy.Range.forIn_eq_forIn_range', Std.Legacy.Range.size]
-  norm_num [List.forIn_cons, List.forIn_nil, bind_assoc, pure_bind]
+  norm_num only [List.range', List.forIn_cons, List.forIn_nil, bind_assoc, pure_bind]
   apply run_bind _ _ (fun _ => obstacleVelocity) _ (obstacle_control_zero_updates _ _ _)
   apply run_bind _ _ ((1 : ℝ), (0 : ℝ), (1 : ℝ)) _ accelerating_control
-  exact ⟨_, collision_evolution, rfl⟩
+  exact run_bind _ _ _ _ collision_evolution (Set.mem_singleton _)
 
 /--
 A successful run refutes the printed journal claim without initial obstacle-velocity

@@ -28,7 +28,8 @@ An indexed derivative relation for `F`-valued trajectories.
 `IndexedDeriv.has_deriv indices trajectory rhs interval t` states that
 `trajectory` has derivative `rhs` at time `t`, on `interval`, at the selected
 indices. The `mono` field makes this relation stable under restricting the
-time interval.
+time interval, and `zero_duration` lets a constant trajectory have any derivative on
+`[0, 0]`.
 
 The purpose of this is to introduce the notion of time-derivation for
 especially function-valued states that are not already covered by mathlib's
@@ -42,6 +43,8 @@ class IndexedDeriv (I F : Type) where
     smaller ⊆ larger →
       has_deriv indices trajectory rhs larger t →
       has_deriv indices trajectory rhs smaller t
+  zero_duration (indices : Set I) (st rhs : F) :
+    has_deriv indices (fun _ => st) rhs (Set.Icc (0 : ℝ) 0) 0
 
 /--
 Coordinatewise differentiation for function-valued states `I → E`.
@@ -55,6 +58,7 @@ instance functionCoordinatewise
   has_deriv indices trajectory rhs interval t :=
     ∀ i ∈ indices, HasDerivWithinAt (fun t => trajectory t i) (rhs i) interval t
   mono := by grind only [HasDerivWithinAt.mono]
+  zero_duration _ st rhs := fun i _ => hasDerivWithinAt_Icc_zero (fun _ => st i) (rhs i)
 
 /--
 Coordinatewise differentiation for product states, obtained by differentiating
@@ -66,6 +70,8 @@ instance productCoordinatewise
     IndexedDeriv.has_deriv indices (fun t => (trajectory t).1) rhs.1 interval t ∧
       IndexedDeriv.has_deriv indices (fun t => (trajectory t).2) rhs.2 interval t
   mono := by grind only [IndexedDeriv.mono]
+  zero_duration indices st rhs :=
+    ⟨IndexedDeriv.zero_duration indices st.1 rhs.1, IndexedDeriv.zero_duration indices st.2 rhs.2⟩
 
 /--
 A quantified ODE is an active set of indices together with a together with a
@@ -87,5 +93,8 @@ instance QODE [IndexedDeriv I F] : Evolvable (Set I × (F → F)) F where
     fun trajectory interval => ∀ t ∈ interval,
       IndexedDeriv.has_deriv qode.1 trajectory (qode.2 (trajectory t)) interval t
   rest_closed qode := by grind [IndexedDeriv.mono, SemanticODE.RestrictionClosed]
+  zero_duration qode st := fun t ht => by
+    obtain rfl : t = 0 := le_antisymm ht.2 ht.1
+    exact IndexedDeriv.zero_duration qode.1 st (qode.2 st)
 
 end CPSLib

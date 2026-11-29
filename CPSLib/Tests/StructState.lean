@@ -1,13 +1,13 @@
 import CPSLib.Tactic.OdeDeriv
 import CPSLib.Tactic.DeriveState
-import CPSLib.Stdlib.Triggered
+import CPSLib.Stdlib.Models
 
 /-! States with named fields: the derived instances, `ode_deriv`, `event_closed` and
 `controller_total` on a structure state. Run with `lake build CPSLib.Tests`. -/
 
 namespace CPSLib.Tests.StructState
 
-open CPSLib CPSLib.Refinement
+open CPSLib
 
 abbrev Car := ℕ
 

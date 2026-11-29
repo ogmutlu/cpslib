@@ -1,4 +1,4 @@
-import CPSLib.Stdlib.Triggered2
+import CPSLib.Stdlib.ModelFacts
 
 /-!
 # Switched systems as hybrid models
@@ -49,9 +49,7 @@ Lemma 3 is `Switched.stateDependent_invariant_iff`, proved through the safety ar
 `Switched.controlled_invariant`.
 -/
 
-namespace CPSLib.Next
-
-open CPSLib CPSLib.Refinement
+namespace CPSLib
 
 /-! ## State-dependent switching -/
 
@@ -187,7 +185,7 @@ theorem diverges_of_uniform (m : SwitchedModel plant) {δ : ℝ} (hδ : 0 < δ)
   m.toHybridModel.diverges_of_uniform m.step_domain hδ hGain
 
 /-- A flow can start exactly where the region of the mode and the plant's domain hold. -/
-theorem flow_nonempty_iff [PointEvolvable D S] (m : SwitchedModel plant) (k : K) (c : C)
+theorem flow_nonempty_iff (m : SwitchedModel plant) (k : K) (c : C)
     (s : S) : (SetM.run (m.flow k c s)).Nonempty ↔ m.region k s ∧ plant.domain k s := by
   rw [flow_def]
   constructor
@@ -196,22 +194,22 @@ theorem flow_nonempty_iff [PointEvolvable D S] (m : SwitchedModel plant) (k : K)
       (fun q : S × ℝ => m.region k q.1 ∧ plant.domain k q.1) hp
   · intro h
     exact ⟨(s, 0), SemanticODE.mem_evolveSemantic _ _ _ 0 (fun t => (s, t)) le_rfl
-      ⟨rfl, fun _ _ => h, PointEvolvable.zero_duration _ _,
+      ⟨rfl, fun _ _ => h, Evolvable.zero_duration _ _,
         fun t _ => (hasDerivAt_id t).hasDerivWithinAt⟩⟩
 
 /-- Where every decision can start its flow, some cycle takes no time. -/
-theorem exists_step_of_ready [PointEvolvable D S] (m : SwitchedModel plant) {x : Config K C S}
+theorem exists_step_of_ready (m : SwitchedModel plant) {x : Config K C S}
     (hx : m.Ready x) :
     ∃ y ∈ SetM.run (m.step x), y.time = x.time ∧ plant.domain y.mode y.state := by
   obtain ⟨k, hk⟩ := m.toControlLoop.environment_total x.mode x.state
   obtain ⟨c, hc⟩ := m.controller_total k x.command x.state
   have hy := m.mem_step_of_evolution x hk hc le_rfl (traj := fun _ => _)
     ⟨rfl, fun _ _ => (m.flow_nonempty_iff _ _ _).mp (hx k hk c hc),
-      PointEvolvable.zero_duration _ _⟩
+      Evolvable.zero_duration _ _⟩
   exact ⟨_, hy, add_zero _, m.step_domain x _ hy⟩
 
 /-- The first way: safety and readiness, proved by any method, and divergence on the domain. -/
-theorem verified_of_diverges [PointEvolvable D S] (m : SwitchedModel plant)
+theorem verified_of_diverges (m : SwitchedModel plant)
     {pre post : Config K C S → Prop}
     (hSafe : ∀ x, pre x → ∀ y ∈ SetM.run (m.program x), post y)
     (hReady : ∀ x, pre x → ∀ y ∈ SetM.run (m.program x), m.Ready y)
@@ -222,7 +220,7 @@ theorem verified_of_diverges [PointEvolvable D S] (m : SwitchedModel plant)
 
 /-- The second way: a safety argument whose invariant only admits decisions whose flow can start in
 the region of the mode, and divergence on the domain. -/
-theorem Safety.verified [PointEvolvable D S] {m : SwitchedModel plant}
+theorem Safety.verified {m : SwitchedModel plant}
     {inv : K → C → S → Prop} (safety : m.Safety inv)
     (hAdmissible : ∀ k c s, inv k c s → ∀ c' ∈ SetM.run (m.controller k c s),
       m.region k (m.reset k c' s) ∧ plant.domain k (m.reset k c' s))
@@ -435,4 +433,4 @@ def periodic (f : P → D) (next : P → P) (ζ : P → PosReal) :
 
 end Switched
 
-end CPSLib.Next
+end CPSLib

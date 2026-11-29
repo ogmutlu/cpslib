@@ -56,7 +56,7 @@ theorem zero_iterations (rp hp rv alo : ℝ) (initial : Encounter) (advisory : A
   unfold immediateResponseProg
   apply bind_mem _ _ 0 _ (Set.mem_univ _)
   simp only [Std.Legacy.Range.forIn_eq_forIn_range', Std.Legacy.Range.size]
-  norm_num [List.range', List.forIn_nil]
+  norm_num only [List.range', List.forIn_nil, pure_bind]
   exact Set.mem_singleton _
 
 /-- Keep the advisory and perform one compliant flight segment of the chosen duration. -/
@@ -69,10 +69,11 @@ theorem one_iteration (rp hp rv alo a T : ℝ) (initial : Encounter) (advisory :
   unfold immediateResponseProg
   apply bind_mem _ _ 1 _ (Set.mem_univ _)
   simp only [Std.Legacy.Range.forIn_eq_forIn_range', Std.Legacy.Range.size]
-  norm_num [List.range', List.forIn_cons, List.forIn_nil]
+  norm_num only [List.range', List.forIn_cons, List.forIn_nil]
+  simp only [bind_assoc]
   apply bind_mem _ _ false _ (Set.mem_univ _)
   simp only [Bool.false_eq_true, ↓reduceIte]
-  simp only [bind_assoc, map_eq_pure_bind]
+  simp only [bind_assoc]
   apply bind_mem _ _ a _ (Set.mem_univ _)
   apply bind_mem _ _ (flight initial rv a T) _
     (SemanticODE.mem_evolveSemantic _ _ _ T _ hT
@@ -196,7 +197,7 @@ theorem zero_iterations (rp hp rv alo aup : ℝ) (duration : Duration) (vloEx vu
   unfold safeableResponseProg clockedResponseProg
   apply bind_mem _ _ 0 _ (Set.mem_univ _)
   simp only [Std.Legacy.Range.forIn_eq_forIn_range', Std.Legacy.Range.size]
-  norm_num [List.range', List.forIn_nil]
+  norm_num only [List.range', List.forIn_nil, pure_bind]
   exact Set.mem_singleton _
 
 /-- Select a safeable advisory, reset the clock, and execute one flight segment. -/
@@ -214,12 +215,13 @@ theorem one_round (rp hp rv alo aup : ℝ) (duration : Duration) (vloEx vupEx : 
   unfold safeableResponseProg clockedResponseProg
   apply bind_mem _ _ 1 _ (Set.mem_univ _)
   simp only [Std.Legacy.Range.forIn_eq_forIn_range', Std.Legacy.Range.size]
-  norm_num [List.range', List.forIn_cons, List.forIn_nil]
+  norm_num only [List.range', List.forIn_cons, List.forIn_nil]
+  simp only [bind_assoc]
   apply bind_mem _ _ advisory _ (Set.mem_univ _)
   apply bind_mem _ _ () _ (by exact safe)
   apply bind_mem _ _ 1 _ (Set.mem_univ _)
-  norm_num [List.range', List.forIn_cons, List.forIn_nil]
-  simp only [map_eq_pure_bind]
+  norm_num only [List.range', List.forIn_cons, List.forIn_nil]
+  simp only [bind_assoc, pure_bind]
   apply bind_mem _ _ a _ (Set.mem_univ _)
   apply bind_mem _ _ (flight initial rv a 0 T) _
     (SemanticODE.mem_evolveSemantic _ _ _ T _ hT evolution)

@@ -50,6 +50,7 @@ abbrev Evolvable.induced {α β S P : Type} [Evolvable α P] (conj : β → α) 
     Evolvable.denotation (conj ode) (fun τ => f (trajectory τ)) interval
   rest_closed ode trajectory _ _ hSubset hEvolution :=
     Evolvable.rest_closed (conj ode) (fun τ => f (trajectory τ)) hSubset hEvolution
+  zero_duration ode st := Evolvable.zero_duration (conj ode) (f st)
 
 /--
 Differentiation through a map `f : S → F` into a state type that already has it, as
@@ -62,6 +63,7 @@ abbrev IndexedDeriv.induced {I S F : Type} [IndexedDeriv I F] (f : S → F) : In
     IndexedDeriv.has_deriv indices (fun τ => f (trajectory τ)) (f rhs) interval t
   mono indices trajectory rhs t _ _ h :=
     IndexedDeriv.mono indices (fun τ => f (trajectory τ)) (f rhs) t h
+  zero_duration indices st rhs := IndexedDeriv.zero_duration indices (f st) (f rhs)
 
 namespace HPState
 

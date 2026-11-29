@@ -1,23 +1,50 @@
-import CPSLib.Stdlib.Triggered2.Defs
-import CPSLib.Stdlib.TriggeredLiveness
+import CPSLib.Stdlib.Models
+import CPSLib.Stdlib.Helpers
 import CPSLib.Core.QODE
 import Mathlib.Analysis.Calculus.Deriv.Pow
 
 /-!
-# Event- and time-triggered API, extended: theorems
+# Hybrid models: theorems
 
-The definitions are in `CPSLib.Stdlib.Triggered2.Defs`. This file proves what models need about
-them. Once for every model kind (`HybridModel`): the program is the loop of cycles (`program_eq`),
-the loop rule, divergence from a uniform gain, the first way to prove `Verified`, and what
-`MonitorNeeded` means. For each kind: the generic theorem of its safety argument, proof rules for
-progress, and the second way to prove `Verified`. Then the refinement of event-triggered models
-by time-triggered ones, the reserve lemmas, the controller combinators, and the closed-form
-solution of constant acceleration.
+The definitions are in `CPSLib.Stdlib.Models`. This file proves what models need about them.
+First, which side of an event boundary a state lies on (`EventRegions`). Once for every model
+kind (`HybridModel`): the program is the loop of cycles (`program_eq`), the loop rule,
+divergence from a uniform gain, the first way to prove `Verified`, and what `MonitorNeeded`
+means. For each kind: the generic theorem of its safety argument, proof rules for progress, and
+the second way to prove `Verified`. Then the refinement of event-triggered models by
+time-triggered ones, the reserve lemmas, the controller combinators, and the closed-form solution
+of constant acceleration.
 -/
 
-namespace CPSLib.Next
+namespace CPSLib
 
-open CPSLib CPSLib.Refinement
+namespace EventRegions
+
+variable {S : Type} [TopologicalSpace S]
+
+/-- Every state lies in `eventRegion` or `outsideRegion`. -/
+theorem mem_event_or_outside (r : EventRegions S) (st : S) :
+    r.eventRegion st ∨ r.outsideRegion st := by
+  by_cases h : r.eventRegion st
+  · exact Or.inl h
+  · exact Or.inr (r.outside_covers st (subset_closure h))
+
+/-- Every boundary point of `eventRegion` lies in `eventRegion`. -/
+theorem mem_event_of_frontier (r : EventRegions S) {st : S}
+    (h : st ∈ frontier {s | r.eventRegion s}) : r.eventRegion st := by
+  have hcl : st ∈ closure {s | r.eventRegion s} := h.1
+  rwa [r.closed_event.closure_eq] at hcl
+
+/-- Every boundary point of `eventRegion` lies in `outsideRegion`. -/
+theorem mem_outside_of_frontier (r : EventRegions S) {st : S}
+    (h : st ∈ frontier {s | r.eventRegion s}) : r.outsideRegion st := by
+  apply r.outside_covers
+  have hnot : st ∈ closure ({s | r.eventRegion s}ᶜ) := by
+    rw [← frontier_compl] at h
+    exact h.1
+  simpa [closedComplement, Set.compl_def] using hnot
+
+end EventRegions
 
 /-- A state is reached by an evolution exactly when some trajectory witnesses it. -/
 theorem mem_evolve_iff {α σ : Type} [Evolvable α σ] (ode : α) (dom : σ → Prop) (s s' : σ) :
@@ -301,7 +328,7 @@ theorem diverges_of_uniform (m : TimedModel plant) {δ : ℝ} (hδ : 0 < δ)
   m.toHybridModel.diverges_of_uniform m.step_domain hδ hGain
 
 /-- A flow can start exactly where the plant's domain holds. -/
-theorem flow_nonempty_iff [PointEvolvable D S] (m : TimedModel plant) (k : K) (c : C) (s : S) :
+theorem flow_nonempty_iff (m : TimedModel plant) (k : K) (c : C) (s : S) :
     (SetM.run (m.flow k c s)).Nonempty ↔ plant.domain k s := by
   rw [flow_def]
   constructor
@@ -309,22 +336,22 @@ theorem flow_nonempty_iff [PointEvolvable D S] (m : TimedModel plant) (k : K) (c
     exact (SemanticODE.evolveSemantic_domain_at_start _ _ hp).2
   · intro h
     refine ⟨(s, 0), SemanticODE.mem_evolveSemantic _ _ _ 0 (fun t => (s, t)) le_rfl
-      ⟨rfl, fun t ht => ⟨ht.2.trans m.period.2.le, h⟩, PointEvolvable.zero_duration _ _,
+      ⟨rfl, fun t ht => ⟨ht.2.trans m.period.2.le, h⟩, Evolvable.zero_duration _ _,
         fun t _ => (hasDerivAt_id t).hasDerivWithinAt⟩⟩
 
 /-- Where every decision can start its flow, some cycle takes no time. -/
-theorem exists_step_of_ready [PointEvolvable D S] (m : TimedModel plant) {x : Config K C S}
+theorem exists_step_of_ready (m : TimedModel plant) {x : Config K C S}
     (hx : m.Ready x) :
     ∃ y ∈ SetM.run (m.step x), y.time = x.time ∧ plant.domain y.mode y.state := by
   obtain ⟨k, hk⟩ := m.toControlLoop.environment_total x.mode x.state
   obtain ⟨c, hc⟩ := m.controller_total k x.command x.state
   have hy := m.mem_step_of_evolution x hk hc le_rfl m.period.2.le (traj := fun _ => _)
     ⟨rfl, fun _ _ => (m.flow_nonempty_iff _ _ _).mp (hx k hk c hc),
-      PointEvolvable.zero_duration _ _⟩
+      Evolvable.zero_duration _ _⟩
   exact ⟨_, hy, add_zero _, m.step_domain x _ hy⟩
 
 /-- The first way: safety and readiness, proved by any method, and divergence on the domain. -/
-theorem verified_of_diverges [PointEvolvable D S] (m : TimedModel plant)
+theorem verified_of_diverges (m : TimedModel plant)
     {pre post : Config K C S → Prop}
     (hSafe : ∀ x, pre x → ∀ y ∈ SetM.run (m.program x), post y)
     (hReady : ∀ x, pre x → ∀ y ∈ SetM.run (m.program x), m.Ready y)
@@ -334,7 +361,7 @@ theorem verified_of_diverges [PointEvolvable D S] (m : TimedModel plant)
     hPreSat hPostFals
 
 /-- The plant's domain holds along every flow, so it can be added to any region. -/
-theorem _root_.CPSLib.Next.Plant.StaysIn.and_domain {region : S → Prop} {period : PosReal}
+theorem _root_.CPSLib.Plant.StaysIn.and_domain {region : S → Prop} {period : PosReal}
     {k : K} {c : C} {s : S} (h : plant.StaysIn region period k c s) :
     plant.StaysIn (fun s => region s ∧ plant.domain k s) period k c s := by
   rintro p hp ⟨s', t⟩ hq
@@ -352,7 +379,7 @@ theorem Safety.and_domain {m : TimedModel plant} {inv : K → C → S → Prop}
 
 /-- The second way: a safety argument whose invariant only admits decisions that can be carried out,
 and divergence on the domain. -/
-theorem Safety.verified [PointEvolvable D S] {m : TimedModel plant}
+theorem Safety.verified {m : TimedModel plant}
     {inv : K → C → S → Prop} (safety : m.Safety inv)
     (hAdmissible : ∀ k c s, inv k c s → ∀ c' ∈ SetM.run (m.controller k c s),
       plant.domain k (m.reset k c' s))
@@ -509,7 +536,7 @@ theorem diverges_of_uniform (e : EventModel plant) {δ : ℝ} (hδ : 0 < δ)
   e.toHybridModel.diverges_of_uniform e.step_domain hδ hGain
 
 /-- A flow can start exactly where the plant's domain holds. -/
-theorem flow_nonempty_iff [PointEvolvable D S] (e : EventModel plant) (k : K) (c : C) (s : S) :
+theorem flow_nonempty_iff (e : EventModel plant) (k : K) (c : C) (s : S) :
     (SetM.run (e.flow k c s)).Nonempty ↔ plant.domain k s := by
   rw [flow_def]
   constructor
@@ -520,14 +547,14 @@ theorem flow_nonempty_iff [PointEvolvable D S] (e : EventModel plant) (k : K) (c
     refine ⟨(s, 0), ?_⟩
     rcases (e.regions k).mem_event_or_outside s with hIn | hOut
     · exact Or.inl (SemanticODE.mem_evolveSemantic _ _ _ 0 (fun t => (s, t)) le_rfl
-        ⟨rfl, fun _ _ => ⟨hIn, h⟩, PointEvolvable.zero_duration _ _,
+        ⟨rfl, fun _ _ => ⟨hIn, h⟩, Evolvable.zero_duration _ _,
           fun t _ => (hasDerivAt_id t).hasDerivWithinAt⟩)
     · exact Or.inr (SemanticODE.mem_evolveSemantic _ _ _ 0 (fun t => (s, t)) le_rfl
-        ⟨rfl, fun _ _ => ⟨hOut, h⟩, PointEvolvable.zero_duration _ _,
+        ⟨rfl, fun _ _ => ⟨hOut, h⟩, Evolvable.zero_duration _ _,
           fun t _ => (hasDerivAt_id t).hasDerivWithinAt⟩)
 
 /-- Where every decision can start its flow, some cycle takes no time. -/
-theorem exists_step_of_ready [PointEvolvable D S] (e : EventModel plant) {x : Config K C S}
+theorem exists_step_of_ready (e : EventModel plant) {x : Config K C S}
     (hx : e.Ready x) :
     ∃ y ∈ SetM.run (e.step x), y.time = x.time ∧ plant.domain y.mode y.state := by
   obtain ⟨k, hk⟩ := e.toControlLoop.environment_total x.mode x.state
@@ -537,12 +564,12 @@ theorem exists_step_of_ready [PointEvolvable D S] (e : EventModel plant) {x : Co
       (⟨k, c, e.reset k c x.state, x.time + 0⟩ : Config K C S) ∈ SetM.run (e.step x) := by
     refine e.mem_step_of_evolution x hk hc le_rfl (traj := fun _ => e.reset k c x.state) ?_
     rcases (e.regions k).mem_event_or_outside (e.reset k c x.state) with hIn | hOut
-    · exact Or.inl ⟨rfl, fun _ _ => ⟨hIn, hw⟩, PointEvolvable.zero_duration _ _⟩
-    · exact Or.inr ⟨rfl, fun _ _ => ⟨hOut, hw⟩, PointEvolvable.zero_duration _ _⟩
+    · exact Or.inl ⟨rfl, fun _ _ => ⟨hIn, hw⟩, Evolvable.zero_duration _ _⟩
+    · exact Or.inr ⟨rfl, fun _ _ => ⟨hOut, hw⟩, Evolvable.zero_duration _ _⟩
   exact ⟨_, hy, add_zero _, e.step_domain x _ hy⟩
 
 /-- The first way: safety and readiness, proved by any method, and divergence on the domain. -/
-theorem verified_of_diverges [PointEvolvable D S] (e : EventModel plant)
+theorem verified_of_diverges (e : EventModel plant)
     {pre post : Config K C S → Prop}
     (hSafe : ∀ x, pre x → ∀ y ∈ SetM.run (e.program x), post y)
     (hReady : ∀ x, pre x → ∀ y ∈ SetM.run (e.program x), e.Ready y)
@@ -553,7 +580,7 @@ theorem verified_of_diverges [PointEvolvable D S] (e : EventModel plant)
 
 /-- The second way: a safety argument whose event region only admits decisions that can be carried
 out, and divergence on the domain. -/
-theorem Safety.verified [PointEvolvable D S] {e : EventModel plant} (safety : e.Safety)
+theorem Safety.verified {e : EventModel plant} (safety : e.Safety)
     (hAdmissible : ∀ k c s, (e.regions k).eventRegion s →
       ∀ c' ∈ SetM.run (e.controller k c s), plant.domain k (e.reset k c' s))
     (hDiv : ∀ x, e.Diverges x) {pre post : Config K C S → Prop}
@@ -741,4 +768,4 @@ theorem constantAcceleration_evolution {I : Type} (active : Set I) (a x v : I �
         simpa using ((hasDerivAt_id t).const_mul (a i)).const_add (v i)
       exact h.hasDerivWithinAt
 
-end CPSLib.Next
+end CPSLib

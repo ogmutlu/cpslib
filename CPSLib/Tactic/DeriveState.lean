@@ -1,6 +1,6 @@
 import Mathlib.Topology.Constructions.SumProd
 import Mathlib.Tactic.FunProp
-import CPSLib.Core.State
+import CPSLib.Stdlib.State
 
 /-!
 # `deriving HPState`
@@ -26,7 +26,7 @@ instance : HPState Ball (ℝ × ℝ) where
 ```
 
 The continuity lemmas are written only when the fields have a topology. Everything else (ODEs,
-quantified ODEs, the topology) comes from the instances in `CPSLib.Core.State`.
+quantified ODEs, the topology) comes from the instances in `CPSLib.Stdlib.State`.
 
 Supported: structures without parameters and without parents, whose field types do not depend
 on other fields.

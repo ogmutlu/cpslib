@@ -2,7 +2,6 @@ import CPSLib.Core.SetMWP
 import CPSLib.Core.Semantics
 import CPSLib.Core.ODE
 import CPSLib.Core.QODE
-import CPSLib.Core.State
 import CPSLib.Stdlib
 import CPSLib.Tactic
 import CPSLib.Examples.BouncingBall.Proof

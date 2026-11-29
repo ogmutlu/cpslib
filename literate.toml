@@ -87,17 +87,20 @@ module = "CPSLib.Examples.ACASX.Model"
 module = "CPSLib.Examples.ACASX.Challenge"
 
 [[targets]]
-module = "CPSLib.Stdlib.Triggered"
+module = "CPSLib.Stdlib.Models"
 
 [[targets]]
-module = "CPSLib.Stdlib.TriggeredLiveness"
+module = "CPSLib.Stdlib.ModelFacts"
+
+[[targets]]
+module = "CPSLib.Stdlib.Switched"
 
 [order_children]
 "CPSLib.Examples.FM09" = ["CPSLib.Examples.FM09.Model", "CPSLib.Examples.FM09.Challenge"]
 "CPSLib.Examples.FM11" = ["CPSLib.Examples.FM11.Model", "CPSLib.Examples.FM11.Challenge"]
 "CPSLib.Examples.FM11.Extra" = ["CPSLib.Examples.FM11.Extra.llcEventTime", "CPSLib.Examples.FM11.Extra.ghcEventTime"]
 "CPSLib.Examples.ACASX" = ["CPSLib.Examples.ACASX.Model", "CPSLib.Examples.ACASX.Challenge"]
-"CPSLib.Stdlib" = ["CPSLib.Stdlib.Triggered", "CPSLib.Stdlib.TriggeredLiveness"]
+"CPSLib.Stdlib" = ["CPSLib.Stdlib.Models", "CPSLib.Stdlib.ModelFacts", "CPSLib.Stdlib.Switched"]
 
 [modules."CPSLib.Examples.FM09.Model"]
 title = "FM09: Roundabout models"
@@ -113,11 +116,11 @@ title = "FM11: Safety specifications"
 
 [modules."CPSLib.Examples.FM11.Extra.llcEventTime"]
 title = "FM11: Event- and time-triggered local lane control"
-show_output = ["#check", "#show_hp", "#show_model"]
+show_output = ["#check", "#show_hp"]
 
 [modules."CPSLib.Examples.FM11.Extra.ghcEventTime"]
 title = "FM11: Event- and time-triggered global highway control"
-show_output = ["#check", "#show_hp", "#show_model"]
+show_output = ["#check", "#show_hp"]
 
 [modules."CPSLib.Examples.ACASX.Model"]
 title = "ACASX: Aircraft collision avoidance"
@@ -125,8 +128,11 @@ title = "ACASX: Aircraft collision avoidance"
 [modules."CPSLib.Examples.ACASX.Challenge"]
 title = "ACASX: Safety specifications"
 
-[modules."CPSLib.Stdlib.Triggered"]
-title = "Event- and Time-triggered API"
+[modules."CPSLib.Stdlib.Models"]
+title = "Hybrid models: definitions"
 
-[modules."CPSLib.Stdlib.TriggeredLiveness"]
-title = "Event- and Time-triggered API Liveness"
+[modules."CPSLib.Stdlib.ModelFacts"]
+title = "Hybrid models: theorems"
+
+[modules."CPSLib.Stdlib.Switched"]
+title = "Switched systems"

@@ -1,6 +1,6 @@
 import CPSLib.Examples.ACASX.Extra.Simulation.Immediate.Progs
 import CPSLib.Examples.ACASX.ExplicitFormulations.Proof
-import CPSLib.Stdlib.Refinement
+import CPSLib.Stdlib.Helpers
 
 /-!
 # Equivalence of the supplied-choice Model 1 programs
@@ -496,7 +496,7 @@ private theorem original_step (p : Parameters) (initial : Encounter) (advisory :
         (fun _ s => hpIteration p.rp p.hp p.rv p.alo s) := by
     simp only [Std.Legacy.Range.forIn_eq_forIn_range', Std.Legacy.Range.size,
       Nat.sub_zero, Nat.add_sub_cancel, Nat.div_one, hpIteration]
-  rw [← range_eq, CPSLib.Refinement.forIn_range_succ]
+  rw [← range_eq, CPSLib.forIn_range_succ]
   refine bind_mem _ _ current _ ?_ ?_
   · simpa only [range_eq] using loop
   · simp only [hpIteration, mem_bind_iff, mem_pure_iff, ForInStep.yield.injEq] at step

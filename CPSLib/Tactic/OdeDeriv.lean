@@ -2,7 +2,7 @@ import Mathlib.Analysis.InnerProductSpace.Calculus
 import Mathlib.Analysis.Calculus.Deriv.Prod
 import Mathlib.Analysis.SpecialFunctions.Trigonometric.Deriv
 import Mathlib.Tactic.Ring
-import CPSLib.Core.State
+import CPSLib.Stdlib.State
 
 /-!
 # ODE Derivative Tactic
@@ -391,7 +391,7 @@ def runOdeDeriv (definitions : Array (TSyntax `term)) : TacticM Unit := do
     `(Lean.Parser.Tactic.simpLemma| $(mkIdent definition):term)
   let suppliedSimpDefinitions ← definitions.mapM fun definition =>
     `(Lean.Parser.Tactic.simpLemma| $(definition):term)
-  -- A structure state is differentiated through its tuple of fields (`CPSLib.Core.State`).
+  -- A structure state is differentiated through its tuple of fields (`CPSLib.Stdlib.State`).
   let stateSimpDefinitions ← #[``HPState.toFields, ``HPState.ofFields].mapM fun definition =>
     `(Lean.Parser.Tactic.simpLemma| $(mkCIdent definition):term)
   let simpDefinitions := inferredSimpDefinitions ++ suppliedSimpDefinitions ++ stateSimpDefinitions

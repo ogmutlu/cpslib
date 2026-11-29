@@ -1,37 +1,35 @@
-import CPSLib.Stdlib.Triggered
+import CPSLib.Core.ODE
+import CPSLib.Tactic.EventRegion
 
 /-!
-# Event- and time-triggered API, extended (design sketch)
+# Hybrid models: definitions
 
-A proposal for the next version of `CPSLib.Stdlib.Triggered`. Models are still defined by
-filling in structures, and they still denote `SetM` programs. It lives in `CPSLib.Next` so that
-it can sit next to the current API. `meetings/triggered-design.md` explains the choices.
+Models are defined by filling in structures, and they denote `SetM` programs.
+`meetings/triggered-design.md` explains the choices.
 
-What changes:
-- One `Plant` with a mode `K` (use `Unit` when there is none). This replaces `Plant` and
-  `ParamPlant`. Its `domain` is where the physics is valid. Assumptions about the environment
-  during a flow that read the command belong in the flow of a `HybridModel`
-  (`Plant.flowUnder`).
-- A `Controller` is one decision program. It may read the previous command. As in
-  `CPSLib.Stdlib.Triggered`, the loop asks for a totality proof (`controller_total`), found by
-  the tactic of the same name. An always-available fallback is written in the program itself,
-  e.g. `brake <|> drive`.
+In short:
+- One `Plant` with a mode `K` (use `Unit` when there is none). Its `domain` is where the
+  physics is valid. Assumptions about the environment during a flow that read the command
+  belong in the flow of a `HybridModel` (`Plant.flowUnder`).
+- A `Controller` is one decision program. It may read the previous command. The loop asks for a
+  totality proof (`controller_total`), found by the tactic of the same name. An
+  always-available fallback is written in the program itself, e.g. `brake <|> drive`.
 - A `ControlLoop` holds the discrete half of a cycle: `environment`, `controller`, `reset`. A
   `HybridModel` adds a flow. Its hybrid program (`HybridModel.program`) is written once as an
   imperative `do` block, and every claim about models is defined once on it. A model whose
   flow is neither periodic nor event-triggered is a `HybridModel` with its own flow.
-- `TimedModel` and `EventModel` extend `HybridModel` with a period or with event regions. Each fixes
-  its flow by a default (`Plant.periodicFlow`, `Plant.eventFlow`), and `flow_eq` rejects any
-  other flow. There are no `Param` variants and no `bounds` field: parameter facts are arguments
-  of a model definition.
+- `TimedModel` and `EventModel` extend `HybridModel` with a period or with event regions. Each
+  fixes its flow by a default (`Plant.periodicFlow`, `Plant.eventFlow`), and `flow_eq` rejects
+  any other flow. `SwitchedModel` (in `CPSLib.Stdlib.Switched`) does the same for a region per
+  mode. Parameter facts are arguments of a model definition.
 - Programs return a `Config` with named fields, including the total elapsed time. Each flow
   measures its own duration with a clock that starts at zero, and the cycle adds it to `time`.
 - Safety arguments are structures with named obligations (`TimedModel.Safety`,
   `EventModel.Safety`), each with one generic theorem.
 - `TimedModel.refines_event` is one theorem for models with and without modes.
-- Liveness is stated on runs and on the plant's domain: `HybridModel.HasProgress` (some cycle lets
-  positive time pass, so no time-lock) and `HybridModel.Diverges` (runs reach every time, so no Zeno
-  behaviour).
+- Liveness is stated on runs and on the plant's domain: `HybridModel.HasProgress` (some cycle
+  lets positive time pass, so no time-lock) and `HybridModel.Diverges` (runs reach every time,
+  so no Zeno behaviour).
 - `Verified` bundles a safety claim with what keeps it from being vacuous: every decision on a
   run can be carried out (`HybridModel.Ready`), time diverges from every reachable
   configuration, the precondition is satisfiable, and the postcondition is falsifiable. Each
@@ -39,8 +37,8 @@ What changes:
   `Diverges` (`verified_of_diverges`), or a safety argument (`Safety.verified`).
 - Two checks from Selvaraj et al.: `ControlLoop.environment_stays` (the environment can always
   leave the mode as it is, so it cannot be forced to help an exploiting controller) and
-  `HybridModel.MonitorNeeded` (removing the monitor, i.e. allowing more decisions, makes the model
-  unsafe).
+  `HybridModel.MonitorNeeded` (removing the monitor, i.e. allowing more decisions, makes the
+  model unsafe).
 - Controller combinators: `Controller.withFallback` (an always-available decision next to a
   nominal controller), `Controller.withGuard` (only the decisions a guard permits),
   `Controller.observing` (sensing), `Controller.forEach` (one agent per member of a population)
@@ -48,14 +46,33 @@ What changes:
 
 This file holds only definitions, so that it can be read as the reference of the language: it
 contains everything a claim about a model mentions. The theorems about these definitions are in
-`CPSLib.Stdlib.Triggered2`, which imports this file. Models import that one.
+`CPSLib.Stdlib.ModelFacts`, which imports this file. Models import that one.
 
-Worked examples: `CPSLib/Examples/FM11/Extra/llcEventTime2.lean` and `ghcEventTime2.lean`.
+`#show_hp m` (in `CPSLib.Tactic.ShowHP`) prints the hybrid program of a model as imperative code.
+
+Worked examples: `CPSLib/Examples/FM11/Extra/llcEventTime.lean` and `ghcEventTime.lean`.
 -/
 
-namespace CPSLib.Next
+namespace CPSLib
 
-open CPSLib CPSLib.Refinement
+/-- Strictly positive real numbers, used for time-triggered maximum reaction delays. -/
+abbrev PosReal := { ε : ℝ // 0 < ε }
+
+/-- The topological closure of the states where `eventRegion` fails. -/
+abbrev closedComplement {S : Type} [TopologicalSpace S] (eventRegion : S → Prop) : S → Prop :=
+  fun st => st ∈ closure {s | ¬ eventRegion s}
+
+/-- Flow regions on the two sides of an event trigger.
+`eventRegion` must be closed, and `outsideRegion` must cover `closedComplement eventRegion`
+so continuous trajectories can always resume across the event boundary after a control update.
+Both proofs are filled automatically for standard predicates via `event_closed` and
+`event_outside_covers`. -/
+structure EventRegions (S : Type) [TopologicalSpace S] where
+  eventRegion : S → Prop
+  closed_event : IsClosed {s | eventRegion s} := by event_closed
+  outsideRegion : S → Prop := closedComplement eventRegion
+  outside_covers : ∀ st, closedComplement eventRegion st → outsideRegion st := by
+    event_outside_covers
 
 /-! ## Building blocks -/
 
@@ -285,7 +302,7 @@ end EventModel
 /-! ## Controller combinators
 
 Each builds a `Controller`. Their totality theorems (`withFallback_total`, `monitored_total`,
-`observing_total`, `forEach_total`) are in `CPSLib.Stdlib.Triggered2`. -/
+`observing_total`, `forEach_total`) are in `CPSLib.Stdlib.ModelFacts`. -/
 
 namespace Controller
 
@@ -328,4 +345,4 @@ noncomputable def forEach {I A : Type} (active : K → Set I) (agent : I → Con
 
 end Controller
 
-end CPSLib.Next
+end CPSLib
