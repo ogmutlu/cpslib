@@ -2,7 +2,7 @@ import Mathlib.Analysis.InnerProductSpace.Calculus
 import Mathlib.Analysis.Calculus.Deriv.Prod
 import Mathlib.Analysis.SpecialFunctions.Trigonometric.Deriv
 import Mathlib.Tactic.Ring
-import CPSLib.Core.QODE
+import CPSLib.Core.State
 
 /-!
 # ODE Derivative Tactic
@@ -10,7 +10,8 @@ import CPSLib.Core.QODE
 This module provides `ode_deriv`, a tactic for proving scalar `HasPrime` goals
 for ordinary ODEs, quantified ODEs, and products of those systems. It derives
 the result from their trajectory equations using differentiation rules and
-polynomial normalization.
+polynomial normalization. States may be tuples or structures with named fields
+(see `CPSLib.Tactic.DeriveState`); both are taken apart field by field.
 -/
 
 namespace CPSLib
@@ -257,11 +258,23 @@ private def lastArg (args : Array Expr) (offset : Nat) : MetaM Expr :=
   else
     throwError "ode_deriv: malformed HasPrime goal"
 
-private partial def addHeadDefinition (definitions : Array Name) (e : Expr) : Array Name :=
+/-- The constructor of a structure, with its number of parameters. States may be products or
+structures with named fields; both are taken apart field by field. -/
+private def structureCtor? (env : Environment) (name : Name) : Option Nat :=
+  match env.find? name with
+  | some (.ctorInfo info) => if isStructure env info.induct then some info.numParams else none
+  | _ => none
+
+/-- `S.casesOn` for a structure `S`, as produced by a pattern `fun ⟨x, v⟩ => …`. -/
+private def isStructureCasesOn (env : Environment) (name : Name) : Bool :=
+  isCasesOnRecursor env name && isStructure env name.getPrefix
+
+private partial def addHeadDefinition (env : Environment) (definitions : Array Name) (e : Expr) :
+    Array Name :=
   match e with
-  | .lam _ _ body _ => addHeadDefinition definitions body
-  | .letE _ _ _ body _ => addHeadDefinition definitions body
-  | .mdata _ inner => addHeadDefinition definitions inner
+  | .lam _ _ body _ => addHeadDefinition env definitions body
+  | .letE _ _ _ body _ => addHeadDefinition env definitions body
+  | .mdata _ inner => addHeadDefinition env definitions inner
   | _ =>
       let fn := e.getAppFn
       match fn.constName? with
@@ -269,21 +282,20 @@ private partial def addHeadDefinition (definitions : Array Name) (e : Expr) : Ar
           if name == ``And then
             let args := e.getAppArgs
             if args.size ≥ 2 then
-              let definitions := addHeadDefinition definitions args[args.size - 2]!
-              addHeadDefinition definitions args[args.size - 1]!
+              let definitions := addHeadDefinition env definitions args[args.size - 2]!
+              addHeadDefinition env definitions args[args.size - 1]!
             else
               definitions
-          else if name == ``Prod.mk then
-            let args := e.getAppArgs
-            if args[0]!.isAppOfArity ``Set 1 then
-              addHeadDefinition definitions args[args.size - 1]!
-            else
-              let definitions := addHeadDefinition definitions args[args.size - 2]!
-              addHeadDefinition definitions args[args.size - 1]!
-          else if name == ``Prod.casesOn || name.isInternalDetail then
+          else if name == ``Prod.mk && (e.getArg! 0).isAppOfArity ``Set 1 then
+            -- A QODE: the active set, then the vector field.
+            addHeadDefinition env definitions e.appArg!
+          else if let some numParams := structureCtor? env name then
+            (e.getAppArgs.extract numParams e.getAppNumArgs).foldl
+              (addHeadDefinition env) definitions
+          else if isStructureCasesOn env name || name.isInternalDetail then
             let args := e.getAppArgs
             if args.size > 0 then
-              addHeadDefinition definitions args[args.size - 1]!
+              addHeadDefinition env definitions args[args.size - 1]!
             else
               definitions
           else if name == ``True || name == ``False || name == ``Or ||
@@ -293,8 +305,7 @@ private partial def addHeadDefinition (definitions : Array Name) (e : Expr) : Ar
               name == ``HSMul.hSMul || name == ``HPow.hPow ||
               name == ``Neg.neg || name == ``Norm.norm ||
               name == ``inner || name == ``OfNat.ofNat ||
-              name == ``Zero.zero || name == ``Prod.fst ||
-              name == ``Prod.snd then
+              name == ``Zero.zero || env.isProjectionFn name then
             definitions
           else if definitions.contains name then
             definitions
@@ -302,13 +313,13 @@ private partial def addHeadDefinition (definitions : Array Name) (e : Expr) : Ar
             definitions.push name
       | none =>
           if fn.isLambda then
-            addHeadDefinition definitions e.headBeta
+            addHeadDefinition env definitions e.headBeta
           else
             definitions
 
 private def inferredDefinitions : TacticM (Array Name) := withMainContext do
   let goal ← getMainGoal
-  let target ← instantiateMVars (← goal.getType)
+  let target := (← instantiateMVars (← goal.getType)).cleanupAnnotations
   unless target.getAppFn.constName? == some ``HasPrime do
     throwError "ode_deriv: expected a HasPrime goal, got{indentExpr target}"
   let args := target.getAppArgs
@@ -321,10 +332,11 @@ private def inferredDefinitions : TacticM (Array Name) := withMainContext do
       lastArg semanticOde.getAppArgs 0
     else
       pure semanticOde
-  let definitions := addHeadDefinition #[] ode
-  let definitions := addHeadDefinition definitions domain
-  let definitions := addHeadDefinition definitions f
-  return addHeadDefinition definitions fPrime
+  let env ← getEnv
+  let definitions := addHeadDefinition env #[] ode
+  let definitions := addHeadDefinition env definitions domain
+  let definitions := addHeadDefinition env definitions f
+  return addHeadDefinition env definitions fPrime
 
 -- Split product systems before specializing time; indexed-coordinate quantifiers
 -- inside a QODE must remain available with their active-set premises.
@@ -344,8 +356,21 @@ elab "ode_dynamics_at " h:ident t:ident ht:ident " as " name:ident : tactic => d
     goal.note name.getId proof
   replaceMainGoal [goal]
 
+/-- Split the dynamics into one derivative fact per component. A conjunction is split, and so is
+the derivative of a tuple-valued trajectory, which is what an ODE on a structure state gives: the
+derivative of `fun τ => ((traj τ).x, (traj τ).v)` yields one for `(traj τ).x` and one for
+`(traj τ).v`. -/
 private partial def derivativeFacts (h : Expr) : MetaM (Array Expr) := do
-  let type ← whnf (← inferType h)
+  let raw := (← instantiateMVars (← inferType h)).cleanupAnnotations
+  if raw.getAppFn.isConstOf ``HasDerivWithinAt then
+    let trajectoryType ← whnf (← inferType raw.getAppArgs[raw.getAppNumArgs - 4]!)
+    if trajectoryType.isForall && (← whnf trajectoryType.bindingBody!).isAppOfArity ``Prod 2 then
+      try
+        return #[h] ++ (← derivativeFacts (← mkAppM ``OdeDeriv.hasDerivWithinAt_fst #[h])) ++
+          (← derivativeFacts (← mkAppM ``OdeDeriv.hasDerivWithinAt_snd #[h]))
+      catch _ => return #[h]
+    return #[h]
+  let type ← whnf raw
   if type.isAppOfArity ``And 2 then
     return (← derivativeFacts (← mkAppM ``And.left #[h])) ++
       (← derivativeFacts (← mkAppM ``And.right #[h]))
@@ -366,7 +391,10 @@ def runOdeDeriv (definitions : Array (TSyntax `term)) : TacticM Unit := do
     `(Lean.Parser.Tactic.simpLemma| $(mkIdent definition):term)
   let suppliedSimpDefinitions ← definitions.mapM fun definition =>
     `(Lean.Parser.Tactic.simpLemma| $(definition):term)
-  let simpDefinitions := inferredSimpDefinitions ++ suppliedSimpDefinitions
+  -- A structure state is differentiated through its tuple of fields (`CPSLib.Core.State`).
+  let stateSimpDefinitions ← #[``HPState.toFields, ``HPState.ofFields].mapM fun definition =>
+    `(Lean.Parser.Tactic.simpLemma| $(mkCIdent definition):term)
+  let simpDefinitions := inferredSimpDefinitions ++ suppliedSimpDefinitions ++ stateSimpDefinitions
   evalTactic (← `(tactic|
     (intro trajectory interval hODE hDomain t ht
      ode_dynamics_at hODE t ht as hSt

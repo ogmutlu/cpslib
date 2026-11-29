@@ -272,10 +272,18 @@ private partial def reduceSetMHead (prog : Expr) : MetaM (Option Expr) := do
     | .const declName _ =>
       if declName ∈ primitives then
         return if changed then some e else none
-      if e.isAppOfArity ``Prod.casesOn 5 then
-        let scrut := e.getArg! 3
-        let cont := e.getArg! 4
-        return ← go (mkApp2 cont (Expr.proj ``Prod 0 scrut) (Expr.proj ``Prod 1 scrut)) true
+      -- `S.casesOn` of a structure (a pattern `fun (x, v) => …` or `fun ⟨x, v⟩ => …`): pass
+      -- the fields to the continuation as projections.
+      let env ← getEnv
+      if isCasesOnRecursor env declName then
+        if let some info := getStructureInfo? env declName.getPrefix then
+          let numParams := (← getConstInfoInduct declName.getPrefix).numParams
+          if e.getAppNumArgs == numParams + 3 then
+            let scrut := e.getArg! (numParams + 1)
+            let cont := e.getArg! (numParams + 2)
+            let fields := (List.range info.fieldNames.size).toArray.map fun i =>
+              Expr.proj declName.getPrefix i scrut
+            return ← go (mkAppN cont fields) true
       match ← reduceMatcher? e with
       | .reduced e' => return ← go e' true
       | _ =>
@@ -300,7 +308,7 @@ private partial def reduceSetMHead (prog : Expr) : MetaM (Option Expr) := do
 
 open Lean Meta Elab Tactic in
 /-- Unfold a user-defined controller `def` at the head of `(SetM.run prog).Nonempty`. -/
-elab "unfold_setm_head" : tactic => do
+elab "unfold_setm_head" : tactic => withMainContext do
   let goal ← getMainGoal
   let target ← goal.getType
   if target.isAppOfArity ``Set.Nonempty 2 then
