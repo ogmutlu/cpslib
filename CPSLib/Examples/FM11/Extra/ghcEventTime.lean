@@ -26,17 +26,11 @@ namespace CPSLib.Ghc
 
 open FM11
 
-abbrev ODEVars := (Car → ℝ) × (Car → ℝ)
-abbrev Control := Car → ℝ
-abbrev Qode := Set Car × (ODEVars → ODEVars)
-
-/-- Closed event regions for GHC: every lane maintains pairwise weak stopping-distance order.
-Both `closed_event` and `outside_covers` are discharged automatically. -/
-def ghcRegions (b B : ℝ) (lanes : Finset Lane) (cars : Lane → Finset Car) :
-    EventRegions ODEVars where
-  eventRegion := fun (x, v) =>
-    ∀ l ∈ lanes, ∀ i ∈ cars l, ∀ j ∈ cars l,
-      x j ≤ x i ∨ x i + v i ^ 2 / (2 * b) ≤ x j + v j ^ 2 / (2 * B)
+abbrev Pos := (Car → ℝ) -- x
+abbrev Vel := (Car → ℝ) -- v
+abbrev OdeSt := Pos × Vel
+abbrev Accel := Car → ℝ
+abbrev Qode := Set Car × (OdeSt → OdeSt)
 
 /-- Discrete population update before each control cycle: lane-wise deletion then creation. -/
 def ghcUpdate (b B : ℝ) (lanes : Finset Lane) (cars : Lane → Finset Car)
@@ -45,7 +39,7 @@ def ghcUpdate (b B : ℝ) (lanes : Finset Lane) (cars : Lane → Finset Car)
   create_l lanes cars b B x v
 
 /-- Multi-lane safety invariant: every lane in `lanes` is `LaneSafe`. -/
-def GhcSafe (b B : ℝ) (lanes : Finset Lane) (cars : Lane → Finset Car) : ODEVars → Prop
+def GhcSafe (b B : ℝ) (lanes : Finset Lane) (cars : Lane → Finset Car) : OdeSt → Prop
   | (x, v) => ∀ l ∈ lanes, LaneSafe (cars l) b B x v
 
 /-- Per-car lane controller, following `FM11.ctrl_i` with a pluggable normal-mode `guard`. -/
@@ -71,8 +65,8 @@ def ghcCtrlCar (A b B : ℝ) (guard : (Car → ℝ) → (Car → ℝ) → Car �
 acceleration allowed by every lane it occupies. -/
 def ghcController (A b B : ℝ) (lanes : Finset Lane)
     (guard : (Car → ℝ) → (Car → ℝ) → Car → Car → Prop)
-    (cars : Lane → Finset Car) (x v : Car → ℝ) : SetM Control := do
-  let mut a_res : Control := fun _ => 0
+    (cars : Lane → Finset Car) (x v : Car → ℝ) : SetM Accel := do
+  let mut a_res : Accel := fun _ => 0
   for i in (lanes.biUnion cars).toList do
     let ai ← choose ℝ
     for l in lanes.toList do
@@ -82,9 +76,15 @@ def ghcController (A b B : ℝ) (lanes : Finset Lane)
   return a_res
 
 /-- The cars of all lanes move forward. The lane membership is the mode. -/
-def ghcPlant (lanes : Finset Lane) : Plant (Lane → Finset Car) ODEVars Control Qode where
+def ghcPlant (lanes : Finset Lane) : Plant (Lane → Finset Car) OdeSt Accel Qode where
   dynamics cars a := ((lanes.biUnion cars : Set Car), fun (_, v) => (v, a))
   domain cars := fun (_, v) => ∀ i ∈ lanes.biUnion cars, 0 ≤ v i
+
+/-- The event region for GHC: every lane maintains pairwise weak stopping-distance order. -/
+def ghcEventRegion (b B : ℝ) (lanes : Finset Lane) (cars : Lane → Finset Car) : OdeSt → Prop :=
+  fun (x, v) =>
+    ∀ l ∈ lanes, ∀ i ∈ cars l, ∀ j ∈ cars l,
+      x j ≤ x i ∨ x i + v i ^ 2 / (2 * b) ≤ x j + v j ^ 2 / (2 * B)
 
 /-! ### The controller
 
@@ -139,7 +139,7 @@ other car keeps its initial value. -/
 private theorem forIn_cars_iff {A b B : ℝ} {lanes : Finset Lane}
     {guard : (Car → ℝ) → (Car → ℝ) → Car → Car → Prop}
     {cars : Lane → Finset Car} {x v : Car → ℝ} (is : List Car) (hNodup : is.Nodup)
-    (init a : Control) :
+    (init a : Accel) :
     a ∈ SetM.run (ForIn.forIn is init (fun i a_res => do
         let ai ← choose ℝ
         for l in lanes.toList do
@@ -181,7 +181,7 @@ private theorem forIn_cars_iff {A b B : ℝ} {lanes : Finset Lane}
 every other car `0`. -/
 theorem mem_ghcController {A b B : ℝ} {lanes : Finset Lane}
     {guard : (Car → ℝ) → (Car → ℝ) → Car → Car → Prop}
-    {cars : Lane → Finset Car} {x v : Car → ℝ} {a : Control} :
+    {cars : Lane → Finset Car} {x v : Car → ℝ} {a : Accel} :
     a ∈ SetM.run (ghcController A b B lanes guard cars x v) ↔
       (∀ i ∈ lanes.biUnion cars, ∀ l ∈ lanes, i ∈ cars l →
         a i ∈ SetM.run (ghcCtrlCar A b B guard (cars l) i x v)) ∧
@@ -237,7 +237,8 @@ theorem ghcUpdate_mem_self {b B : ℝ} {lanes : Finset Lane}
 /-- Event-triggered GHC. -/
 def ghcEvent (A b B : ℝ) (hbB : b ≤ B) (lanes : Finset Lane) :
     EventModel (ghcPlant lanes) where
-  regions := ghcRegions b B lanes
+  -- outside defaults to the closure of the complement; closedness and coverage are automatic
+  event := ghcEventRegion b B lanes
   environment cars := fun (x, v) => ghcUpdate b B lanes cars x v
   environment_stays := fun _ (_, _) => ghcUpdate_mem_self
   controller cars _ := fun (x, v) =>
@@ -273,7 +274,7 @@ private theorem ghcUpdate_preserves_ghcSafe {b B : ℝ} (hb : 0 < b) (hbB : b �
 motion keeps every lane safe. It reuses `FM11.dyn_laneSafe`. -/
 private theorem ghcFlow_preserves_ghcSafe {A b B : ℝ} (hA : 0 ≤ A) (hb : 0 < b) (hbB : b ≤ B)
     {ε : PosReal} {lanes : Finset Lane} {cars : Lane → Finset Car} {x v : Car → ℝ}
-    {a : Control} (hSafe : GhcSafe b B lanes cars (x, v))
+    {a : Accel} (hSafe : GhcSafe b B lanes cars (x, v))
     (hChoice : ∀ l ∈ lanes, ∀ i ∈ cars l, CarChoice A b B ε (cars l) i x v (a i)) :
     (ghcPlant lanes).StaysIn (GhcSafe b B lanes cars) ε cars a (x, v) := by
   rintro ⟨⟨x₀, v₀⟩, t₀⟩ ⟨hEqSt, rfl⟩ ⟨⟨x₁, v₁⟩, t₁⟩ hEvol
@@ -326,7 +327,7 @@ theorem ghcTimed_safety (A b B : ℝ) (hA : 0 ≤ A) (hb : 0 < b) (hbB : b ≤ B
 
 /-- Every run of time-triggered GHC keeps every lane safe. -/
 theorem ghcTimed_safe (A b B : ℝ) (hA : 0 ≤ A) (hb : 0 < b) (hbB : b ≤ B) (ε : PosReal)
-    (lanes : Finset Lane) (x : Config (Lane → Finset Car) Control ODEVars)
+    (lanes : Finset Lane) (x : Config (Lane → Finset Car) Accel OdeSt)
     (hSafe : GhcSafe b B lanes x.mode x.state) :
     ∀ y ∈ SetM.run ((ghcTimed A b B hbB ε lanes).program x),
       GhcSafe b B lanes y.mode y.state :=
@@ -334,7 +335,7 @@ theorem ghcTimed_safe (A b B : ℝ) (hA : 0 ≤ A) (hb : 0 < b) (hbB : b ≤ B) 
 
 /-- Time-triggered GHC refines event-triggered GHC from any safe highway state. -/
 theorem ghcTimed_refines_ghcEvent (A b B : ℝ) (hA : 0 ≤ A) (hb : 0 < b) (hbB : b ≤ B)
-    (ε : PosReal) (lanes : Finset Lane) (x : Config (Lane → Finset Car) Control ODEVars)
+    (ε : PosReal) (lanes : Finset Lane) (x : Config (Lane → Finset Car) Accel OdeSt)
     (hSafe : GhcSafe b B lanes x.mode x.state) :
     SetM.run ((ghcTimed A b B hbB ε lanes).program x) ⊆
       SetM.run ((ghcEvent A b B hbB lanes).program x) := by
@@ -366,13 +367,13 @@ theorem ghcTimed_refines_ghcEvent (A b B : ℝ) (hA : 0 ≤ A) (hb : 0 < b) (hbB
 witness command is written down directly and checked with `mem_ghcController`. -/
 theorem ghcTimed_hasProgress (A b B : ℝ) (hb : 0 < b) (hbB : b ≤ B) (ε : PosReal)
     (lanes : Finset Lane) :
-    ∀ x, (ghcTimed A b B hbB ε lanes).HasProgress x := by
+    ∀ x, (ghcPlant lanes).domain x.mode x.state → (ghcTimed A b B hbB ε lanes).HasProgress x := by
   classical
   apply TimedModel.hasProgress_of_evolution
   rintro cars u ⟨x, v⟩ hDom
   have hB : 0 < B := lt_of_lt_of_le hb hbB
   let active := lanes.biUnion cars
-  let a : Control := fun i => if i ∈ active then (if v i = 0 then 0 else -B) else 0
+  let a : Accel := fun i => if i ∈ active then (if v i = 0 then 0 else -B) else 0
   have haEq : ∀ i ∈ active, a i = if v i = 0 then 0 else -B := fun i hi => by simp [a, hi]
   let moving := active.filter (fun i => 0 < v i)
   have hDur : ∃ d : ℝ, 0 < d ∧ d ≤ ε ∧

@@ -10,30 +10,39 @@ a rule for which one is active. The rule decides who switches:
 | Paper    | Here                                | Who switches                                 |
 |----------|-------------------------------------|----------------------------------------------|
 | `αarb`   | `Switched.arbitrary`                | the environment, freely                      |
-| `αstate` | `SwitchedModel`, `stateDependent`   | the environment, into a mode whose region holds |
+| `αstate` | `SwitchedModel`, `stateDependent`   | the environment, into a mode whose domain holds |
 | `αslow`  | `Switched.dwell`                    | the controller, after the dwell time `τ`     |
 | `αctrl`  | `Switched.controlled`               | the controller                               |
 
 ## State-dependent switching: `SwitchedModel`
 
 The plant's mode `k` is the active ODE, and it belongs to the environment, as every mode does
-in this API: physics forces the switch, not a decision. Each mode has a region where its
-dynamics may run, and the flow stays inside it. The controller still decides a command `C` in
-every cycle, e.g. an acceleration, so a `SwitchedModel` is controlled state-dependent switching;
-the paper's `αstate` is the case `C = Unit` (`Switched.stateDependent`).
+in this API: physics forces the switch, not a decision. The region where mode `k` may run is
+the plant's domain `plant.domain k`, the paper's domain constraint `Q k`: where the physics of
+a mode is valid is part of the physics. Physical constraints such as `0 ≤ v` go into the same
+predicate. The flow stays inside the domain of its mode. The controller still decides a command
+`C` in every cycle, e.g. an acceleration, so a `SwitchedModel` is controlled state-dependent
+switching; the paper's `αstate` is the case `C = Unit` (`Switched.stateDependent`).
 
-Two of the paper's well-definedness conditions hold by construction:
-- ① the regions cover the state space (`covers`);
-- ② no run is stuck at a region boundary for want of an infinitesimal jump: every region is
-  closed (`closed`), so a state from which a flow enters a region already lies in it.
+The paper's well-definedness conditions:
+- ② no run misses a domain boundary, which `Verified` would not notice: every domain is closed
+  (`closed`), so a state from which a flow enters a domain already lies in it
+  (`SwitchedModel.domain_of_enters`), and so does a state where a flow leaves it
+  (`SwitchedModel.domain_of_exits`). With an open domain a flow could approach its boundary
+  without reaching it, and the model would miss the states where the real system switches.
+- ③ no sliding mode is not a property of the domains: two closed domains can share a boundary
+  that both dynamics push into. A run there only has zero-length cycles. That is a failure of
+  `HybridModel.HasProgress`, so it shows up as a proof obligation of `Verified`.
+  `SwitchedModel.hasProgress_of_evolution` takes ③ as its hypothesis, and conversely divergence
+  gives ③ (`Switched.stateDependent_progress_of_diverges`), so a verified model has ③ at every
+  reachable state.
+- ① the domains cover the state space is not required. Every cycle ends in the domain of its
+  mode, so ① holds at every reachable state, and ③ implies it. A required `covers` would also be
+  false for any plant with a physical constraint.
 
-The third, ③ no sliding mode, is not a property of the regions: two closed regions can share a
-boundary that both dynamics push into. A run there only has zero-length cycles. That is a
-failure of `HybridModel.HasProgress`, so it shows up as a proof obligation of `Verified`.
-
-The environment keeps `environment_stays`. Staying is harmless: a flow keeps its region up to
+The environment keeps `environment_stays`. Staying is harmless: a flow keeps its domain up to
 its last instant, so staying at a boundary only gives zero-length cycles, and time moves on by
-switching. A precondition has to put the start into the region of its mode.
+switching. A precondition has to put the start into the domain of its mode.
 
 ## Controlled switching
 
@@ -55,60 +64,88 @@ namespace CPSLib
 
 /-! ## State-dependent switching -/
 
-/-- The flow of a state-dependent cycle: inside the region of the mode and the plant's domain,
-for any duration. A clock that starts at zero measures the duration. -/
-def Plant.regionFlow {K S C D : Type} [Evolvable D S] (plant : Plant K S C D)
-    (region : K → S → Prop) (k : K) (c : C) (s : S) : SetM (S × ℝ) :=
-  evolve (plant.dynamics k c, timeODE) (fun (s, _) => region k s ∧ plant.domain k s) (s, 0)
+/-- The flow of a state-dependent cycle: inside the plant's domain of the mode, for any duration.
+A clock that starts at zero measures the duration. -/
+def Plant.domainFlow {K S C D : Type} [Evolvable D S] (plant : Plant K S C D) (k : K) (c : C)
+    (s : S) : SetM (S × ℝ) :=
+  evolve (plant.dynamics k c, timeODE) (fun (s, _) => plant.domain k s) (s, 0)
 
-/-- A state-dependent switched model: the environment owns the mode, each mode `k` may only flow
-inside its closed `region k`, and the regions cover the state space. By default the environment
-stays or switches to any mode whose region holds. Every cycle ends inside the region of its
-mode, so staying is one of those moves except at a start outside the region, where the disjunct
-`k' = k` keeps `environment_stays` true. A custom environment may only switch into regions that
-hold (`environment_switches`). -/
+/-- A state-dependent switched model: the environment owns the mode, and each mode `k` may only
+flow inside the plant's domain `plant.domain k`, which must be closed. By default the
+environment stays or switches to any mode whose domain holds. Every cycle ends inside the domain
+of its mode, so staying is one of those moves except at a start outside the domain, where the
+disjunct `k' = k` keeps `environment_stays` true. A custom environment may only switch into
+domains that hold (`environment_switches`). -/
 structure SwitchedModel {K S C D : Type} [TopologicalSpace S] [Evolvable D S]
     (plant : Plant K S C D) extends HybridModel plant where
-  region : K → S → Prop
-  /-- Every region is closed, so no run waits for an infinitesimal jump into a region. -/
-  closed : ∀ k, IsClosed {s | region k s} := by intro _; event_closed
-  /-- Some region holds everywhere, so no state is without dynamics. -/
-  covers : ∀ s, ∃ k, region k s
-  environment := fun k s => chooseFrom {k' | k' = k ∨ region k' s}
+  /-- Every domain is closed, so no run misses a domain boundary. By default `event_closed`
+  proves it for all modes at once, or else mode by mode for a domain defined by cases. -/
+  closed : ∀ k, IsClosed {s | plant.domain k s} := by regions_closed
+  environment := fun k s => chooseFrom {k' | k' = k ∨ plant.domain k' s}
   environment_stays := by
     intro _ _
     first
     | exact Or.inl rfl
     | exact Set.mem_singleton _
-  /-- Inside the region of the mode, the environment only switches to modes whose region holds.
+  /-- Inside the domain of the mode, the environment only switches to modes whose domain holds.
   Outside it, which only a start can be, it is unconstrained: a flow there cannot start. -/
-  environment_switches : ∀ k s, region k s → ∀ k' ∈ SetM.run (environment k s), region k' s := by
+  environment_switches :
+      ∀ k s, plant.domain k s → ∀ k' ∈ SetM.run (environment k s), plant.domain k' s := by
     intro _ _ hk _ h
     first
     | (obtain rfl | h := (h : _ ∨ _) <;> assumption)
     | (obtain rfl := Set.mem_singleton_iff.mp h; exact hk)
-  flow := plant.regionFlow region
-  /-- The flow is the one inside the region of the mode. -/
-  flow_eq : flow = plant.regionFlow region := by rfl
+  flow := plant.domainFlow
+  /-- The flow is the one inside the domain of the mode. -/
+  flow_eq : flow = plant.domainFlow := by rfl
 
 namespace SwitchedModel
 
 variable {K S C D : Type} [TopologicalSpace S] [Evolvable D S] {plant : Plant K S C D}
 
+/-- Condition ② of the paper, local progress: a trajectory that lies in the domain of `k` right
+after `t₀` already lies in it at `t₀`, because the domain is closed. So the environment may
+switch to `k` at `t₀` (`environment_switches`), and no run waits for an infinitesimal jump into
+it. -/
+theorem domain_of_enters (m : SwitchedModel plant) {k : K} {traj : ℝ → S} {t₀ ε : ℝ}
+    (hε : 0 < ε) (hcont : ContinuousOn traj (Set.Icc t₀ (t₀ + ε)))
+    (hin : ∀ t ∈ Set.Ioo t₀ (t₀ + ε), plant.domain k (traj t)) :
+    plant.domain k (traj t₀) := by
+  have hlt : t₀ < t₀ + ε := lt_add_of_pos_right t₀ hε
+  have hmem : t₀ ∈ closure (Set.Ioo t₀ (t₀ + ε)) := by
+    rw [closure_Ioo hlt.ne]; exact ⟨le_rfl, hlt.le⟩
+  have := ((hcont t₀ ⟨le_rfl, hlt.le⟩).mono Set.Ioo_subset_Icc_self).mem_closure hmem
+    (t := {s | plant.domain k s}) (fun t ht => hin t ht)
+  rwa [(m.closed k).closure_eq] at this
+
+/-- Condition ② of the paper, local exit: a trajectory that lies in the domain of `k` right
+before `t₀` still lies in it at `t₀`, because the domain is closed. So a flow of `k` can run up
+to the boundary where it leaves its domain, and the switch happens there. -/
+theorem domain_of_exits (m : SwitchedModel plant) {k : K} {traj : ℝ → S} {t₀ ε : ℝ}
+    (hε : 0 < ε) (hcont : ContinuousOn traj (Set.Icc (t₀ - ε) t₀))
+    (hin : ∀ t ∈ Set.Ioo (t₀ - ε) t₀, plant.domain k (traj t)) :
+    plant.domain k (traj t₀) := by
+  have hlt : t₀ - ε < t₀ := sub_lt_self t₀ hε
+  have hmem : t₀ ∈ closure (Set.Ioo (t₀ - ε) t₀) := by
+    rw [closure_Ioo hlt.ne]; exact ⟨hlt.le, le_rfl⟩
+  have := ((hcont t₀ ⟨hlt.le, le_rfl⟩).mono Set.Ioo_subset_Icc_self).mem_closure hmem
+    (t := {s | plant.domain k s}) (fun t ht => hin t ht)
+  rwa [(m.closed k).closure_eq] at this
+
 /-- The safety argument of a state-dependent switched model, as two named obligations: a switch
 keeps the invariant (trivial when it does not read the mode), and so does every flow of the new
-mode inside its region. -/
+mode inside its domain. -/
 structure Safety (m : SwitchedModel plant) (inv : K → C → S → Prop) : Prop where
   environment : ∀ k c s, inv k c s → ∀ k' ∈ SetM.run (m.environment k s), inv k' c s := by
     intro _ _ _ h _ _; exact h
   controller : ∀ k c s, inv k c s → ∀ c' ∈ SetM.run (m.controller k c s),
-    Ensures (evolve (plant.dynamics k c') (fun s => m.region k s ∧ plant.domain k s))
+    Ensures (evolve (plant.dynamics k c') (plant.domain k))
       (fun s' => s' = m.reset k c' s) (inv k c')
 
 /-- The flow, unfolded. -/
 theorem flow_def (m : SwitchedModel plant) (k : K) (c : C) (s : S) :
     m.flow k c s = evolve (plant.dynamics k c, timeODE)
-      (fun (s, _) => m.region k s ∧ plant.domain k s) (s, 0) := by
+      (fun (s, _) => plant.domain k s) (s, 0) := by
   rw [m.flow_eq]
   rfl
 
@@ -120,18 +157,17 @@ theorem Safety.step {m : SwitchedModel plant} {inv : K → C → S → Prop}
   simp only [HybridModel.step, flow_def, mem_run_bind, mem_run_pure, Prod.exists] at hy
   obtain ⟨k, hk, c, hc, s, d, hs, rfl⟩ := hy
   exact safety.controller _ _ _ (safety.environment _ _ _ hx k hk) c hc _ rfl s
-    (mem_evolve_of_clocked _ (fun s => m.region k s ∧ plant.domain k s) hs)
+    (mem_evolve_of_clocked _ (plant.domain k) hs)
 
-/-- The region of the mode can be added to the invariant of a safety argument: a switch keeps it by
-`environment_switches`, and a flow keeps it because it never leaves the region. -/
-theorem Safety.and_region {m : SwitchedModel plant} {inv : K → C → S → Prop}
-    (safety : m.Safety inv) : m.Safety (fun k c s => inv k c s ∧ m.region k s) where
+/-- The domain of the mode can be added to the invariant of a safety argument: a switch keeps it
+by `environment_switches`, and a flow keeps it because it never leaves the domain. -/
+theorem Safety.and_domain {m : SwitchedModel plant} {inv : K → C → S → Prop}
+    (safety : m.Safety inv) : m.Safety (fun k c s => inv k c s ∧ plant.domain k s) where
   environment k c s h k' hk' :=
     ⟨safety.environment k c s h.1 k' hk', m.environment_switches k s h.2 k' hk'⟩
   controller k c s h c' hc' := (Ensures.iff_run _ _ _).mpr fun s₀ hs₀ s' hs' =>
     ⟨safety.controller k c s h.1 c' hc' s₀ hs₀ s' hs',
-      (SemanticODE.evolveSemantic_domain_at_end _
-        (fun s => m.region k s ∧ plant.domain k s) hs').1⟩
+      SemanticODE.evolveSemantic_domain_at_end _ (plant.domain k) hs'⟩
 
 /-- Every run of a model with a safety argument keeps the invariant. -/
 theorem Safety.ensures {m : SwitchedModel plant} {inv : K → C → S → Prop}
@@ -139,27 +175,21 @@ theorem Safety.ensures {m : SwitchedModel plant} {inv : K → C → S → Prop}
     ∀ y ∈ SetM.run (m.program x), inv y.mode y.command y.state :=
   m.program_invariant (fun x => inv x.mode x.command x.state) safety.step x hx
 
-/-- Every cycle ends in the region of its mode and in the plant's domain. -/
-theorem step_region (m : SwitchedModel plant) (x : Config K C S) :
-    ∀ y ∈ SetM.run (m.step x), m.region y.mode y.state ∧ plant.domain y.mode y.state := by
+/-- Every cycle ends in the domain of its mode. -/
+theorem step_domain (m : SwitchedModel plant) (x : Config K C S) :
+    ∀ y ∈ SetM.run (m.step x), plant.domain y.mode y.state := by
   intro y hy
   simp only [HybridModel.step, flow_def, mem_run_bind, mem_run_pure, Prod.exists] at hy
   obtain ⟨k, _, c, _, s, d, hs, rfl⟩ := hy
-  exact SemanticODE.evolveSemantic_domain_at_end _
-    (fun q : S × ℝ => m.region k q.1 ∧ plant.domain k q.1) hs
+  exact SemanticODE.evolveSemantic_domain_at_end _ (fun q : S × ℝ => plant.domain k q.1) hs
 
-/-- Every cycle ends in the plant's domain. -/
-theorem step_domain (m : SwitchedModel plant) (x : Config K C S) :
-    ∀ y ∈ SetM.run (m.step x), plant.domain y.mode y.state :=
-  fun y hy => (m.step_region x y hy).2
-
-/-- A cycle given by a trajectory of the plant inside the region of the new mode. -/
+/-- A cycle given by a trajectory of the plant inside the domain of the new mode. -/
 theorem mem_step_of_evolution (m : SwitchedModel plant) (x : Config K C S) {k : K} {c : C}
     (hk : k ∈ SetM.run (m.environment x.mode x.state))
     (hc : c ∈ SetM.run (m.controller k x.command x.state))
     {d : ℝ} (hd : 0 ≤ d) {traj : ℝ → S}
-    (hEvol : IsEvolution traj (Evolvable.denotation (plant.dynamics k c))
-      (fun s => m.region k s ∧ plant.domain k s) (m.reset k c x.state) d) :
+    (hEvol : IsEvolution traj (Evolvable.denotation (plant.dynamics k c)) (plant.domain k)
+      (m.reset k c x.state) d) :
     ⟨k, c, traj d, x.time + d⟩ ∈ SetM.run (m.step x) := by
   simp only [HybridModel.step, flow_def, mem_run_bind, mem_run_pure, Prod.exists]
   refine ⟨k, hk, c, hc, traj d, d, ?_, rfl⟩
@@ -167,14 +197,14 @@ theorem mem_step_of_evolution (m : SwitchedModel plant) (x : Config K C S) {k : 
     ⟨Prod.ext hEvol.1 rfl, hEvol.2.1, hEvol.2.2, fun t _ => (hasDerivAt_id t).hasDerivWithinAt⟩
 
 /-- Progress from trajectories: from every state of the domain, some switch and some decision
-admit a trajectory of positive duration inside the region of the new mode. -/
+admit a trajectory of positive duration inside the domain of the new mode. -/
 theorem hasProgress_of_evolution (m : SwitchedModel plant)
     (h : ∀ k c s, plant.domain k s →
       ∃ k' ∈ SetM.run (m.environment k s), ∃ c' ∈ SetM.run (m.controller k' c s),
         ∃ d : ℝ, 0 < d ∧ ∃ traj : ℝ → S,
-          IsEvolution traj (Evolvable.denotation (plant.dynamics k' c'))
-            (fun s => m.region k' s ∧ plant.domain k' s) (m.reset k' c' s) d) :
-    ∀ x, m.HasProgress x := by
+          IsEvolution traj (Evolvable.denotation (plant.dynamics k' c')) (plant.domain k')
+            (m.reset k' c' s) d) :
+    ∀ x, plant.domain x.mode x.state → m.HasProgress x := by
   intro x hx
   obtain ⟨k, hk, c, hc, d, hd, traj, hEvol⟩ := h x.mode x.command x.state hx
   exact ⟨_, m.mem_step_of_evolution x hk hc hd.le hEvol, lt_add_of_pos_right _ hd⟩
@@ -183,17 +213,17 @@ theorem hasProgress_of_evolution (m : SwitchedModel plant)
 theorem diverges_of_uniform (m : SwitchedModel plant) {δ : ℝ} (hδ : 0 < δ)
     (hGain : ∀ x : Config K C S, plant.domain x.mode x.state →
       ∃ y ∈ SetM.run (m.program x), x.time + δ ≤ y.time) :
-    ∀ x, m.Diverges x :=
+    ∀ x, plant.domain x.mode x.state → m.Diverges x :=
   m.toHybridModel.diverges_of_uniform m.step_domain hδ hGain
 
-/-- A flow can start exactly where the region of the mode and the plant's domain hold. -/
+/-- A flow can start exactly where the domain of the mode holds. -/
 theorem flow_nonempty_iff (m : SwitchedModel plant) (k : K) (c : C)
-    (s : S) : (SetM.run (m.flow k c s)).Nonempty ↔ m.region k s ∧ plant.domain k s := by
+    (s : S) : (SetM.run (m.flow k c s)).Nonempty ↔ plant.domain k s := by
   rw [flow_def]
   constructor
   · rintro ⟨p, hp⟩
     exact SemanticODE.evolveSemantic_domain_at_start _
-      (fun q : S × ℝ => m.region k q.1 ∧ plant.domain k q.1) hp
+      (fun q : S × ℝ => plant.domain k q.1) hp
   · intro h
     exact ⟨(s, 0), SemanticODE.mem_evolveSemantic _ _ _ 0 (fun t => (s, t)) le_rfl
       ⟨rfl, fun _ _ => h, Evolvable.zero_duration _ _,
@@ -215,18 +245,18 @@ theorem verified_of_diverges (m : SwitchedModel plant)
     {pre post : Config K C S → Prop}
     (hSafe : ∀ x, pre x → ∀ y ∈ SetM.run (m.program x), post y)
     (hReady : ∀ x, pre x → ∀ y ∈ SetM.run (m.program x), m.Ready y)
-    (hDiv : ∀ x, m.Diverges x) (hPreSat : ∃ x, pre x)
+    (hDiv : ∀ x, plant.domain x.mode x.state → m.Diverges x) (hPreSat : ∃ x, pre x)
     (hPostFals : ∃ x, ¬ post x) : m.Verified pre post :=
   m.toHybridModel.verified_of_diverges (fun _ hx => m.exists_step_of_ready hx) hSafe hReady hDiv
     hPreSat hPostFals
 
 /-- The second way: a safety argument whose invariant only admits decisions whose flow can start in
-the region of the mode, and divergence on the domain. -/
+the domain of the mode, and divergence on the domain. -/
 theorem Safety.verified {m : SwitchedModel plant}
     {inv : K → C → S → Prop} (safety : m.Safety inv)
     (hAdmissible : ∀ k c s, inv k c s → ∀ c' ∈ SetM.run (m.controller k c s),
-      m.region k (m.reset k c' s) ∧ plant.domain k (m.reset k c' s))
-    (hDiv : ∀ x, m.Diverges x) {pre post : Config K C S → Prop}
+      plant.domain k (m.reset k c' s))
+    (hDiv : ∀ x, plant.domain x.mode x.state → m.Diverges x) {pre post : Config K C S → Prop}
     (hPre : ∀ x, pre x → inv x.mode x.command x.state)
     (hPost : ∀ x, inv x.mode x.command x.state → post x) (hPreSat : ∃ x, pre x)
     (hPostFals : ∃ x, ¬ post x) :
@@ -272,31 +302,29 @@ theorem isEvolution_clock [Evolvable D S] {ode : D} {dom : S → Prop} {s : S} {
 
 /-! ### State-dependent and arbitrary switching -/
 
-/-- A family of ODEs as a plant: the mode is the index of the active ODE, and there is no
-command. -/
-def family [Evolvable D S] (f : P → D) : Plant P S Unit D where
+/-- A family of ODEs with domains as a plant, the paper's `x' = f p & Q p`: the mode is the
+index of the active ODE, the ODE `f p` may only run inside `region p`, and there is no command. -/
+def family (f : P → D) (region : P → S → Prop) : Plant P S Unit D where
   dynamics p _ := f p
+  domain := region
 
 /-- State-dependent switching, `(⋃ p, x' = f p & Q p)*`: in every cycle the environment stays
-or switches to an ODE whose domain holds, and the system follows it inside that domain.
+or switches to an ODE whose region holds, and the system follows it inside that region.
+`region p` is the paper's domain constraint `Q p`, and the domain of the plant `family f region`.
 
-The paper's program may also pick an ODE whose domain fails, which ends the run at once, so the
+The paper's program may also pick an ODE whose `Q p` fails, which ends the run at once, so the
 reachable states are the same. -/
-def stateDependent [TopologicalSpace S] [Evolvable D S] (f : P → D) (domain : P → S → Prop)
-    (closed : ∀ p, IsClosed {s | domain p s}) (covers : ∀ s, ∃ p, domain p s) :
-    SwitchedModel (family f) where
-  region := domain
+def stateDependent [TopologicalSpace S] [Evolvable D S] (f : P → D) (region : P → S → Prop)
+    (closed : ∀ p, IsClosed {s | region p s}) : SwitchedModel (family f region) where
   closed := closed
-  covers := covers
   controller := fun _ _ _ => pure ()
   controller_total := fun _ _ _ => ⟨(), rfl⟩
 
 /-- Arbitrary switching, `(⋃ p, x' = f p)*`: in every cycle the environment picks any ODE and
-the system follows it for any duration. It is state-dependent switching without domains. -/
-def arbitrary [TopologicalSpace S] [Evolvable D S] [Nonempty P] (f : P → D) :
-    SwitchedModel (family f) :=
+the system follows it for any duration. It is state-dependent switching without regions. -/
+def arbitrary [TopologicalSpace S] [Evolvable D S] (f : P → D) :
+    SwitchedModel (family f (fun _ _ => True)) :=
   stateDependent f (fun _ _ => True) (fun _ => isClosed_univ)
-    fun _ => ⟨Classical.arbitrary P, trivial⟩
 
 /-- The family with a clock `t' = 1` in the state. A command `(p, t)` selects the ODE `f p` and
 sets the clock to `t`. -/
@@ -306,36 +334,63 @@ def clocked [Evolvable D S] (f : P → D) : Plant Unit (S × ℝ) (P × ℝ) (D 
 variable [Evolvable D S]
 
 /-- Lemma 3 of the paper: a predicate is an invariant of state-dependent switching iff it is an
-invariant of every ODE inside its domain. The `←` direction is the safety argument of
+invariant of every ODE inside its region. The `←` direction is the safety argument of
 `SwitchedModel` with an invariant that ignores the mode. -/
-theorem stateDependent_invariant_iff [TopologicalSpace S] (f : P → D) (domain : P → S → Prop)
-    (closed : ∀ p, IsClosed {s | domain p s}) (covers : ∀ s, ∃ p, domain p s)
-    (inv : S → Prop) :
+theorem stateDependent_invariant_iff [TopologicalSpace S] (f : P → D) (region : P → S → Prop)
+    (closed : ∀ p, IsClosed {s | region p s}) (inv : S → Prop) :
     (∀ x : Config P Unit S, inv x.state →
-      ∀ y ∈ SetM.run ((stateDependent f domain closed covers).program x), inv y.state) ↔
-    ∀ p, Ensures (evolve (f p) (domain p)) inv inv := by
+      ∀ y ∈ SetM.run ((stateDependent f region closed).program x), inv y.state) ↔
+    ∀ p, Ensures (evolve (f p) (region p)) inv inv := by
   constructor
   · intro hInv p s hs s' hs'
     obtain ⟨d, hd, traj, hEvol, rfl⟩ := (mem_evolve_iff _ _ _ _).mp hs'
-    let m := stateDependent f domain closed covers
+    let m := stateDependent f region closed
     let x : Config P Unit S := ⟨p, (), s, 0⟩
     have hy : (⟨p, (), traj d, 0 + d⟩ : Config P Unit S) ∈ SetM.run (m.step x) :=
-      m.mem_step_of_evolution x (Or.inl rfl) rfl hd
-        ⟨hEvol.1, fun t ht => ⟨hEvol.2.1 t ht, trivial⟩, hEvol.2.2⟩
+      m.mem_step_of_evolution x (Or.inl rfl) rfl hd hEvol
     exact hInv x hs _ (m.mem_program_step (m.mem_program_self x) hy)
   · intro hODE x hx
-    have safety : (stateDependent f domain closed covers).Safety (fun _ _ s => inv s) :=
+    have safety : (stateDependent f region closed).Safety (fun _ _ s => inv s) :=
       { controller := fun k _ s hs _ _ => (Ensures.iff_run _ _ _).mpr fun s₀ hs₀ s' hs' =>
-          hODE k s₀ (hs₀ ▸ hs) s' (mem_evolve_mono _ (fun _ h => h.1) hs') }
+          hODE k s₀ (hs₀ ▸ hs) s' hs' }
     exact safety.ensures x hx
 
 /-- Arbitrary switching: a predicate is an invariant iff it is an invariant of every ODE. -/
-theorem arbitrary_invariant_iff [TopologicalSpace S] [Nonempty P] (f : P → D)
-    (inv : S → Prop) :
+theorem arbitrary_invariant_iff [TopologicalSpace S] (f : P → D) (inv : S → Prop) :
     (∀ x : Config P Unit S, inv x.state →
       ∀ y ∈ SetM.run ((arbitrary f).program x), inv y.state) ↔
     ∀ p, Ensures (evolve (f p) (fun _ => True)) inv inv :=
-  stateDependent_invariant_iff f _ _ _ inv
+  stateDependent_invariant_iff f _ _ inv
+
+/-- Divergence gives condition ③ of the paper: if runs from `x` reach every time, then some ODE
+locally progresses inside its region from the state of `x`. Before the first cycle of positive
+length every cycle has length zero, which leaves the state as it is (there is no reset), so that
+cycle starts at the state of `x`. The converse fails: Zeno runs and finite-time blowup satisfy ③
+but do not diverge. -/
+theorem stateDependent_progress_of_diverges [TopologicalSpace S] (f : P → D)
+    (region : P → S → Prop) (closed : ∀ p, IsClosed {s | region p s}) (x : Config P Unit S)
+    (hDiv : (stateDependent f region closed).Diverges x) :
+    ∃ p, ∃ d : ℝ, 0 < d ∧ ∃ traj : ℝ → S,
+      IsEvolution traj (Evolvable.denotation (f p)) (region p) x.state d := by
+  set m := stateDependent f region closed
+  by_contra hNone
+  -- Without ③ at `x.state`, every cycle from it has length zero, so no run gets later.
+  have hStuck : ∀ y ∈ SetM.run (m.program x), y.state = x.state ∧ y.time = x.time := by
+    refine m.program_invariant (fun y => y.state = x.state ∧ y.time = x.time) ?_ x ⟨rfl, rfl⟩
+    rintro y ⟨hState, hTime⟩ z hz
+    simp only [HybridModel.step, SwitchedModel.flow_def, mem_run_bind, mem_run_pure,
+      Prod.exists] at hz
+    obtain ⟨p, -, c, -, s, d, hs, rfl⟩ := hz
+    obtain ⟨d', hd', traj, hEvol, hEnd⟩ := (mem_evolve_iff _ _ _ _).mp hs
+    rcases hd'.eq_or_lt with rfl | hpos
+    · have h := hEnd.symm.trans hEvol.1
+      simp only [Prod.mk.injEq] at h
+      exact ⟨h.1.trans hState, by simp [h.2, hTime]⟩
+    · exact absurd ⟨p, d', hpos, fun t => (traj t).1,
+        ⟨(congrArg Prod.fst hEvol.1).trans hState, fun t ht => hEvol.2.1 t ht,
+          hEvol.2.2.1⟩⟩ hNone
+  obtain ⟨y, hy, hLate⟩ := hDiv 1
+  linarith [(hStuck y hy).2]
 
 /-! ### Controlled switching -/
 

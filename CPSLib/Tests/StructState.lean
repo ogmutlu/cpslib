@@ -83,9 +83,9 @@ example : True := by
       ode_deriv [fall]
   trivial
 
-def ballRegion (h : ℝ) : EventRegions Ball where
-  eventRegion := fun { x, v } => x ≤ h ∧ v ≤ 0
-  closed_event := by event_closed
+def ballRegion (h : ℝ) : Ball → Prop := fun { x, v } => x ≤ h ∧ v ≤ 0
+
+example (h : ℝ) : IsClosed {s | ballRegion h s} := by event_closed
 
 /-- Cars `f` and `l` move with the accelerations `a`. -/
 def lane (f l : Car) (a : Car → ℝ) : Set Car × (LaneState → LaneState) :=
@@ -132,9 +132,12 @@ example : True := by
 
 /-! ### `event_closed` -/
 
-def laneRegions (B : ℝ) (f l : Car) : EventRegions LaneState where
-  eventRegion := fun { x, v } => x f ≤ x l ∧ x f + v f ^ 2 / (2 * B) ≤ x l + v l ^ 2 / (2 * B)
-  closed_event := by event_closed
+def laneRegion (B : ℝ) (f l : Car) : LaneState → Prop :=
+  fun { x, v } => x f ≤ x l ∧ x f + v f ^ 2 / (2 * B) ≤ x l + v l ^ 2 / (2 * B)
+
+example (B : ℝ) (f l : Car) : IsClosed {s | laneRegion B f l s} := by event_closed
+example (B : ℝ) (f l : Car) : IsClosed {s | s ∈ closure {s' | ¬ laneRegion B f l s'}} := by
+  event_closed
 
 /-! ### `controller_total` -/
 

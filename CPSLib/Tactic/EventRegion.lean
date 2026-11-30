@@ -12,8 +12,9 @@ import CPSLib.Core.Semantics
 Provides:
 - `event_closed`: proves `IsClosed {s | P s}` for predicates built from `≤`, `≥`, `=`, `∧`,
   `∨`, `∀`, `→`, `True`, `False`, and `closure`, using `fun_prop` for continuity.
-- `event_outside_covers`: proves `∀ st, st ∈ closure {s | ¬ H s} → O st`, either directly
-  (when `O` is `closedComplement H`) or via `closure_minimal` plus `event_closed`.
+- `covers_whole`: proves `∀ k s, domain k s → event k s ∨ outside k s`, either directly (when
+  `outside` is the closed complement of `event`) or by showing `outside k s` where `event k s`
+  fails.
 - `controller_total`: proves `bounds → ∀ st, domain st → (SetM.run (run st)).Nonempty`
   compositionally over imperative `SetM` controllers (`pure`, `choose`, `chooseFrom`, `<|>`,
   `ensure`, `if`, and `do`/`>>=`).
@@ -56,14 +57,35 @@ theorem isClosed_false {S : Type*} [TopologicalSpace S] :
     IsClosed {_s : S | False} :=
   isClosed_empty
 
-theorem covers_of_subset_of_isClosed {S : Type*} [TopologicalSpace S] {H O : S → Prop}
-    (hSub : ∀ s, ¬ H s → O s) (hClosed : IsClosed {s | O s}) :
-    ∀ st, st ∈ closure {s | ¬ H s} → O st :=
-  fun _ hst ↦ closure_minimal (fun s hs ↦ hSub s hs) hClosed hst
+open Lean Elab Tactic Meta in
+/-- Unfold the project's predicates and plants in the goal, so that `event_closed` sees what they
+are defined as: every definition from a `CPSLib` module or the current file whose result is a
+proposition (e.g. an event region `llcEventRegion B f l`) or a plant (e.g. `llcPlant f l` in
+`(llcPlant f l).domain k s`). Library definitions such as `IsClosed` are left alone. Fails if
+there is nothing to unfold. -/
+elab "unfold_model_defs" : tactic => do
+  let env ← getEnv
+  let target ← instantiateMVars (← getMainTarget)
+  let mut names : Array Name := #[]
+  for n in target.getUsedConstants do
+    let some (.defnInfo d) := env.find? n | continue
+    if (← isProjectionFn n) then continue
+    let ours := match ← findModuleOf? n with
+      | none => true
+      | some m => (`CPSLib).isPrefixOf m
+    unless ours do continue
+    let body := d.type.getForallBody
+    if body.isProp || body.isAppOf `CPSLib.Plant then names := names.push n
+  if names.isEmpty then throwError "unfold_model_defs: no predicate or plant to unfold"
+  for n in names do
+    try evalTactic (← `(tactic| simp only [$(mkIdent n):ident])) catch _ => pure ()
 
-/-- Prove `IsClosed {s | P s}` for closed algebraic/logical event regions. -/
+/-- Prove `IsClosed {s | P s}` for closed algebraic/logical event regions. The project's predicates
+and plants are unfolded first, so the default closedness proofs of `SwitchedModel` and
+`EventModel` work for named event regions and concrete plants. -/
 macro "event_closed" : tactic =>
   `(tactic| (
+    try unfold_model_defs
     try dsimp only
     repeat' first
       | exact CPSLib.EventRegionTactic.isClosed_true
@@ -77,21 +99,29 @@ macro "event_closed" : tactic =>
       | (apply isClosed_eq <;> fun_prop)
   ))
 
-/-- Prove `∀ st, st ∈ closure {s | ¬ H s} → O st`, either by identity (when `O` is the
-closed complement) or by showing `¬ H s → O s` and `IsClosed {s | O s}`. -/
-macro "event_outside_covers" : tactic =>
+/-- Prove `∀ k, IsClosed {s | P k s}` for the regions of every mode: by `event_closed` for all modes
+at once, or else mode by mode for regions defined by cases on the mode. -/
+macro "regions_closed" : tactic =>
+  `(tactic| first
+    | (intro _; event_closed; done)
+    | (intro k; cases k <;> (event_closed; done)))
+
+/-- Prove `∀ k s, domain k s → event k s ∨ outside k s`: directly when `outside` is the closed
+complement of `event`, or else by showing `outside k s` from `¬ event k s` and the domain. -/
+macro "covers_whole" : tactic =>
   `(tactic| (
+    intro _ s hs
     first
-      | (intro _ h; exact h)
-      | (apply CPSLib.EventRegionTactic.covers_of_subset_of_isClosed
-         · intro s hs
-           try dsimp only at hs ⊢
-           push Not at hs
-           first
-             | grind
-             | linarith
-         · event_closed)
-  ))
+      | exact (em _).imp_right fun h => subset_closure h
+      | (refine (em _).imp_right fun h => ?_
+         revert hs h
+         try unfold_model_defs
+         intro hs h
+         try dsimp only at h hs ⊢
+         try push Not at h
+         first
+           | grind
+           | linarith)))
 
 /-! ### Controller totality lemmas and tactic -/
 

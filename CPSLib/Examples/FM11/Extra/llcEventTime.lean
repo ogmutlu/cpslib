@@ -37,48 +37,46 @@ open CPSLib
 namespace CPSLib.Llc
 
 abbrev Car := ℕ
-abbrev ODEVars := (Car → ℝ) × (Car → ℝ) -- x and v
-abbrev Control := Car → ℝ -- a
-abbrev Qode := Set Car × (ODEVars → ODEVars)
+abbrev Pos := (Car → ℝ) -- x
+abbrev Vel := (Car → ℝ) -- v
+abbrev OdeSt := Pos × Vel
+abbrev Acc := Car → ℝ -- a
+abbrev Qode := Set Car × (OdeSt → OdeSt)
 
 /-! ### Specifications
 
 Predicates on the whole state `(x, v)`: positions and velocities of all cars. -/
 
 /-- The follower is behind the leader. -/
-def Behind (f l : Car) : ODEVars → Prop
+def Behind (f l : Car) : OdeSt → Prop
   | (x, _) => x f ≤ x l
 
 /-- Strict safety (Model 8, eq. (6.11)): the follower is behind the leader, and braking with
 `B` it stops before the point where the leader can stop. -/
-def Safe (B : ℝ) (f l : Car) : ODEVars → Prop
+def Safe (B : ℝ) (f l : Car) : OdeSt → Prop
   | (x, v) => x f < x l ∧ x f + v f ^ 2 / (2 * B) < x l + v l ^ 2 / (2 * B)
 
 /-- The response-time guard (Model 9, eq. (6.21)): `Safe` with room for accelerating with `A`
 for one period `ε`. -/
-def Safe_ε (A B : ℝ) (ε : PosReal) (f l : Car) : ODEVars → Prop
+def Safe_ε (A B : ℝ) (ε : PosReal) (f l : Car) : OdeSt → Prop
   | (x, v) => x f + v f ^ 2 / (2 * B) + (A / B + 1) * (A / 2 * ε ^ 2 + ε * v f) <
       x l + v l ^ 2 / (2 * B)
 
 /-! ### The models -/
 
 /-- Follower `f` and leader `l` moving forward: `x' = v`, `v' = a`. -/
-def llcPlant (f l : Car) : Plant Unit ODEVars Control Qode where
+def llcPlant (f l : Car) : Plant Unit OdeSt Acc Qode where
   dynamics _ a := ({f, l}, fun (_, v) => (v, a))
   domain _ := fun (_, v) => 0 ≤ v f ∧ 0 ≤ v l
 
-/-- Event regions for lane control: `closed_event` and `outside_covers` are proved
-automatically. -/
-def llcRegions (B : ℝ) (f l : Car) : EventRegions ODEVars where
-  eventRegion := fun (x, v) =>
-    x f ≤ x l ∧ x f + v f ^ 2 / (2 * B) ≤ x l + v l ^ 2 / (2 * B)
-  closed_event := by event_closed
-  outside_covers := by simp
+/-- The event region for lane control: the weak order of positions and stopping points. -/
+def llcEventRegion (B : ℝ) (f l : Car) : OdeSt → Prop := fun (x, v) =>
+  x f ≤ x l ∧ x f + v f ^ 2 / (2 * B) ≤ x l + v l ^ 2 / (2 * B)
 
 /-- Readable imperative lane controller, parameterized by the guard on accelerating. The leader
 does anything admissible. The follower brakes, accelerates within its limits when `guard`
 holds, or stays stopped at standstill (the third branch of `FM11.f_ctrl`). -/
-def llcController (A B : ℝ) (f l : Car) (guard : ODEVars → Prop) (x v : Car → ℝ) := do
+def llcController (A B : ℝ) (f l : Car) (guard : OdeSt → Prop) (x v : Car → ℝ) := do
   let al ← chooseFrom {al : ℝ | -B ≤ al ∧ al ≤ A}
   let af ←
     (do return -B)
@@ -96,7 +94,8 @@ def llcController (A B : ℝ) (f l : Car) (guard : ODEVars → Prop) (x v : Car 
 /-- Event-triggered lane control. The parameter facts are arguments, so the model exists only
 for valid parameters. -/
 def llcEvent (A B : ℝ) (hA : 0 ≤ A) (hB : 0 < B) (f l : Car) : EventModel (llcPlant f l) where
-  regions _ := llcRegions B f l
+  -- outside defaults to the closure of the complement; closedness and coverage are automatic
+  event _ := llcEventRegion B f l
   controller _ _ := fun (x, v) => llcController A B f l (Safe B f l) x v
   controller_total := by controller_total
 
@@ -114,22 +113,22 @@ def llcTimed (A B : ℝ) (hA : 0 ≤ A) (hB : 0 < B) (ε : PosReal) (f l : Car) 
 
 /-! ### Safety and refinement -/
 
-private noncomputable def stopMargin (B : ℝ) (f l : Car) : ODEVars → ℝ :=
+private def stopMargin (B : ℝ) (f l : Car) : OdeSt → ℝ :=
   fun (x, v) => (x l + v l ^ 2 / (2 * B)) - (x f + v f ^ 2 / (2 * B))
 
 /-- While the stopping margin stays positive, the follower cannot reach the leader. -/
 private theorem staysSafe_of_margin {B : ℝ} (hB : 0 < B) {f l : Car} {ε : PosReal}
-    {x v : Car → ℝ} {a : Control} (hSafe : Safe B f l (x, v))
+    {x v : Car → ℝ} {a : Acc} (hSafe : Safe B f l (x, v))
     (hMargin : (llcPlant f l).StaysIn (fun s => 0 < stopMargin B f l s) ε () a (x, v)) :
     (llcPlant f l).StaysIn (Safe B f l) ε () a (x, v) := by
   unfold Plant.StaysIn at hMargin ⊢
   let ode := ((llcPlant f l).dynamics () a, timeODE)
-  let domain : ODEVars × ℝ → Prop := fun (s, t) => t ≤ (ε : ℝ) ∧ (llcPlant f l).domain () s
-  let pre : ODEVars × ℝ → Prop := fun (s, t) => s = (x, v) ∧ t = 0
+  let domain : OdeSt × ℝ → Prop := fun (s, t) => t ≤ (ε : ℝ) ∧ (llcPlant f l).domain () s
+  let pre : OdeSt × ℝ → Prop := fun (s, t) => s = (x, v) ∧ t = 0
   apply dC (post := fun (s, _) => Safe B f l s) hMargin
-  let cutDomain (s : ODEVars × ℝ) := domain s ∧ 0 < stopMargin B f l s.1
-  let gap : ODEVars × ℝ → ℝ := fun ((x', _), _) => x' f - x' l
-  let gap' : ODEVars × ℝ → ℝ := fun ((_, v'), _) => v' f - v' l
+  let cutDomain (s : OdeSt × ℝ) := domain s ∧ 0 < stopMargin B f l s.1
+  let gap : OdeSt × ℝ → ℝ := fun ((x', _), _) => x' f - x' l
+  let gap' : OdeSt × ℝ → ℝ := fun ((_, v'), _) => v' f - v' l
   have hOrder : Ensures (evolve ode cutDomain) pre (fun s => gap s < 0) := by
     apply noCrossing gap gap'
     · ode_deriv [ode, llcPlant, timeODE, gap, gap']
@@ -150,7 +149,7 @@ private theorem staysSafe_of_margin {B : ℝ} (hB : 0 < B) {f l : Car} {ε : Pos
 
 /-- Braking keeps the stopping margin. -/
 private theorem margin_brake {B : ℝ} (hB : 0 < B) {f l : Car} {ε : PosReal} {x v : Car → ℝ}
-    {a : Control} (hLead : -B ≤ a l) (hBrake : a f = -B) (hSafe : Safe B f l (x, v)) :
+    {a : Acc} (hLead : -B ≤ a l) (hBrake : a f = -B) (hSafe : Safe B f l (x, v)) :
     (llcPlant f l).StaysIn (fun s => 0 < stopMargin B f l s) ε () a (x, v) := by
   have divAsMul (p q : ℝ) : Div.div p q = p * q⁻¹ := div_eq_mul_inv p q
   apply (llcPlant f l).staysIn_pos_of_reserve ε (stopMargin B f l)
@@ -167,7 +166,7 @@ private theorem margin_brake {B : ℝ} (hB : 0 < B) {f l : Car} {ε : PosReal} {
 /-- Any admissible acceleration keeps the stopping margin for one period when the
 response-time guard holds. -/
 private theorem margin_response {A B : ℝ} (hA : 0 ≤ A) (hB : 0 < B) {f l : Car} {ε : PosReal}
-    {x v : Car → ℝ} {a : Control} (hLead : -B ≤ a l) (hFollow : a f ≤ A)
+    {x v : Car → ℝ} {a : Acc} (hLead : -B ≤ a l) (hFollow : a f ≤ A)
     (hResponse : Safe_ε A B ε f l (x, v)) :
     (llcPlant f l).StaysIn (fun s => 0 < stopMargin B f l s) ε () a (x, v) := by
   have divAsMul (p q : ℝ) : Div.div p q = p * q⁻¹ := div_eq_mul_inv p q
@@ -189,23 +188,23 @@ private theorem margin_response {A B : ℝ} (hA : 0 ≤ A) (hB : 0 < B) {f l : C
 
 /-- A stopped follower that stays stopped keeps the stopping margin. -/
 private theorem margin_stopped {B : ℝ} (hB : 0 < B) {f l : Car} {ε : PosReal} {x v : Car → ℝ}
-    {a : Control} (hLead : -B ≤ a l) (hStay : a f = 0) (hStop : v f = 0)
+    {a : Acc} (hLead : -B ≤ a l) (hStay : a f = 0) (hStop : v f = 0)
     (hSafe : Safe B f l (x, v)) :
     (llcPlant f l).StaysIn (fun s => 0 < stopMargin B f l s) ε () a (x, v) := by
   unfold Plant.StaysIn
   have divAsMul (p q : ℝ) : Div.div p q = p * q⁻¹ := div_eq_mul_inv p q
   let ode := ((llcPlant f l).dynamics () a, timeODE)
-  let domain : ODEVars × ℝ → Prop := fun (s, t) => t ≤ (ε : ℝ) ∧ (llcPlant f l).domain () s
-  let pre : ODEVars × ℝ → Prop := fun (s, t) => s = (x, v) ∧ t = 0
+  let domain : OdeSt × ℝ → Prop := fun (s, t) => t ≤ (ε : ℝ) ∧ (llcPlant f l).domain () s
+  let pre : OdeSt × ℝ → Prop := fun (s, t) => s = (x, v) ∧ t = 0
   have hStopped : Ensures (evolve ode domain) pre (fun ((_, v'), _) => v' f = 0) := by
-    apply dIeq (σ := ODEVars × ℝ) (fun ((_, v'), _) => v' f) (fun _ => a f)
+    apply dIeq (σ := OdeSt × ℝ) (fun ((_, v'), _) => v' f) (fun _ => a f)
     · ode_deriv [ode, llcPlant, timeODE]
     · rintro ⟨s, t⟩ ⟨rfl, rfl⟩
       exact hStop
     · intro _ _
       exact hStay
   apply dC (post := fun (s, _) => 0 < stopMargin B f l s) hStopped
-  apply dIgt (σ := ODEVars × ℝ) (fun (s, _) => stopMargin B f l s)
+  apply dIgt (σ := OdeSt × ℝ) (fun (s, _) => stopMargin B f l s)
     (fun ((_, v'), _) => (v' l * (B + a l) - v' f * (B + a f)) / B)
   · ode_deriv [ode, llcPlant, timeODE, stopMargin, divAsMul]
     field_simp [ne_of_gt hB]; ring
@@ -217,7 +216,7 @@ private theorem margin_stopped {B : ℝ} (hB : 0 < B) {f l : Car} {ε : PosReal}
     exact div_nonneg (mul_nonneg hvl (by linarith)) hB.le
 
 /-- What lane control may command. -/
-theorem mem_llcController {A B : ℝ} {f l : Car} {guard : ODEVars → Prop} {x v a : Car → ℝ} :
+theorem mem_llcController {A B : ℝ} {f l : Car} {guard : OdeSt → Prop} {x v a : Car → ℝ} :
     a ∈ SetM.run (llcController A B f l guard x v) ↔
       (-B ≤ a l ∧ a l ≤ A) ∧
         (a f = -B ∨ (guard (x, v) ∧ -B ≤ a f ∧ a f ≤ A) ∨ (v f = 0 ∧ a f = 0)) := by
@@ -244,13 +243,13 @@ theorem llcTimed_safety (A B : ℝ) (hA : 0 ≤ A) (hB : 0 < B) (ε : PosReal) (
 
 /-- Every run of the time-triggered pair from a safe state stays safe. -/
 theorem llcTimed_safe (A B : ℝ) (hA : 0 ≤ A) (hB : 0 < B) (ε : PosReal) (f l : Car)
-    (c : Config Unit Control ODEVars) (hSafe : Safe B f l c.state) :
+    (c : Config Unit Acc OdeSt) (hSafe : Safe B f l c.state) :
     ∀ y ∈ SetM.run ((llcTimed A B hA hB ε f l).program c), Safe B f l y.state :=
   (llcTimed_safety A B hA hB ε f l).ensures c hSafe
 
 /-- The time-triggered pair refines the event-triggered one from a safe state. -/
 theorem llcTimed_refines_llcEvent (A B : ℝ) (hA : 0 ≤ A) (hB : 0 < B) (ε : PosReal)
-    (f l : Car) (c : Config Unit Control ODEVars) (hSafe : Safe B f l c.state) :
+    (f l : Car) (c : Config Unit Acc OdeSt) (hSafe : Safe B f l c.state) :
     SetM.run ((llcTimed A B hA hB ε f l).program c) ⊆
       SetM.run ((llcEvent A B hA hB f l).program c) := by
   refine (llcTimed A B hA hB ε f l).refines_event (llcEvent A B hA hB f l)
@@ -270,39 +269,41 @@ theorem llcTimed_refines_llcEvent (A B : ℝ) (hA : 0 ≤ A) (hB : 0 < B) (ε : 
 
 /-- In the closed complement of the event region the follower is not strictly safe. -/
 private theorem outside_not_safe {B : ℝ} {f l : Car} {x v : Car → ℝ}
-    (hOutside : (llcRegions B f l).outsideRegion (x, v)) : ¬ Safe B f l (x, v) := by
-  have hOpen : IsOpen {st : ODEVars | Safe B f l st} := by
-    have hPosition (i : Car) : Continuous (fun st : ODEVars => st.1 i) := by fun_prop
+    (hOutside : (x, v) ∈ closure {s | ¬ llcEventRegion B f l s}) : ¬ Safe B f l (x, v) := by
+  have hOpen : IsOpen {st : OdeSt | Safe B f l st} := by
+    have hPosition (i : Car) : Continuous (fun st : OdeSt => st.1 i) := by fun_prop
     have hStopping (i : Car) :
-        Continuous (fun st : ODEVars => st.1 i + st.2 i ^ 2 / (2 * B)) := by fun_prop
+        Continuous (fun st : OdeSt => st.1 i + st.2 i ^ 2 / (2 * B)) := by fun_prop
     exact (isOpen_lt (hPosition f) (hPosition l)).inter
       (isOpen_lt (hStopping f) (hStopping l))
-  have hSubset : {st : ODEVars | ¬ (llcRegions B f l).eventRegion st} ⊆
-      {st : ODEVars | Safe B f l st}ᶜ := by
+  have hSubset : {st : OdeSt | ¬ llcEventRegion B f l st} ⊆
+      {st : OdeSt | Safe B f l st}ᶜ := by
     intro st hNot hSafe
     exact hNot ⟨hSafe.1.le, hSafe.2.le⟩
   exact closure_minimal hSubset hOpen.isClosed_compl hOutside
 
 /-- While the stopping margin stays nonnegative, a flow along the boundary keeps the weak
 order. -/
-private theorem keepsRegion_of_margin {B : ℝ} (hB : 0 < B) {f l : Car} {a : Control}
-    {x v : Car → ℝ} (hStart : (llcRegions B f l).eventRegion (x, v))
+private theorem keepsRegion_of_margin {B : ℝ} (hB : 0 < B) {f l : Car} {a : Acc}
+    {x v : Car → ℝ} (hStart : llcEventRegion B f l (x, v))
     (hMargin : Ensures (evolve ((llcPlant f l).dynamics () a)
-        (fun s => (llcRegions B f l).outsideRegion s ∧ (llcPlant f l).domain () s))
+        (fun s => s ∈ closure {s' | ¬ llcEventRegion B f l s'} ∧
+          (llcPlant f l).domain () s))
       (fun s => s = (x, v)) (fun s => 0 ≤ stopMargin B f l s)) :
     Ensures (evolve ((llcPlant f l).dynamics () a)
-        (fun s => (llcRegions B f l).outsideRegion s ∧ (llcPlant f l).domain () s))
-      (fun s => s = (x, v)) (llcRegions B f l).eventRegion := by
+        (fun s => s ∈ closure {s' | ¬ llcEventRegion B f l s'} ∧
+          (llcPlant f l).domain () s))
+      (fun s => s = (x, v)) (llcEventRegion B f l) := by
   let ode := (llcPlant f l).dynamics () a
-  let domain : ODEVars → Prop := fun s =>
-    (llcRegions B f l).outsideRegion s ∧ (llcPlant f l).domain () s
-  let pre : ODEVars → Prop := fun s => s = (x, v)
-  apply dC (post := (llcRegions B f l).eventRegion) hMargin
-  let cutDomain (s : ODEVars) := domain s ∧ 0 ≤ stopMargin B f l s
+  let domain : OdeSt → Prop := fun s =>
+    s ∈ closure {s' | ¬ llcEventRegion B f l s'} ∧ (llcPlant f l).domain () s
+  let pre : OdeSt → Prop := fun s => s = (x, v)
+  apply dC (post := llcEventRegion B f l) hMargin
+  let cutDomain (s : OdeSt) := domain s ∧ 0 ≤ stopMargin B f l s
   -- Apply the strict no-crossing rule with an arbitrary positive position offset.
   have hOrder (offset : ℝ) (hOffset : 0 < offset) :
       Ensures (evolve ode cutDomain) pre (fun (x', _) => x' f - x' l - offset < 0) := by
-    apply noCrossing (σ := ODEVars) (fun (x', _) => x' f - x' l - offset)
+    apply noCrossing (σ := OdeSt) (fun (x', _) => x' f - x' l - offset)
       (fun (_, v') => v' f - v' l)
     · ode_deriv [ode, llcPlant]
     · rintro s rfl
@@ -325,14 +326,15 @@ private theorem keepsRegion_of_margin {B : ℝ} (hB : 0 < B) {f l : Car} {a : Co
   exact lt_irrefl _ (by simpa only [sub_self] using h)
 
 /-- Braking keeps the stopping margin nonnegative. -/
-private theorem weakMargin_brake {B : ℝ} (hB : 0 < B) {f l : Car} {a : Control}
+private theorem weakMargin_brake {B : ℝ} (hB : 0 < B) {f l : Car} {a : Acc}
     {x v : Car → ℝ} (hLead : -B ≤ a l) (hBrake : a f = -B)
-    (hStart : (llcRegions B f l).eventRegion (x, v)) :
+    (hStart : llcEventRegion B f l (x, v)) :
     Ensures (evolve ((llcPlant f l).dynamics () a)
-        (fun s => (llcRegions B f l).outsideRegion s ∧ (llcPlant f l).domain () s))
+        (fun s => s ∈ closure {s' | ¬ llcEventRegion B f l s'} ∧
+          (llcPlant f l).domain () s))
       (fun s => s = (x, v)) (fun s => 0 ≤ stopMargin B f l s) := by
   have divAsMul (p q : ℝ) : Div.div p q = p * q⁻¹ := div_eq_mul_inv p q
-  apply dIge (σ := ODEVars) (stopMargin B f l)
+  apply dIge (σ := OdeSt) (stopMargin B f l)
     (fun (_, v') => (v' l * (B + a l) - v' f * (B + a f)) / B)
   · ode_deriv [llcPlant, stopMargin, divAsMul]
     field_simp [ne_of_gt hB]; ring
@@ -344,24 +346,26 @@ private theorem weakMargin_brake {B : ℝ} (hB : 0 < B) {f l : Car} {a : Control
     exact div_nonneg (mul_nonneg hvl (by linarith)) hB.le
 
 /-- A stopped follower that stays stopped keeps the stopping margin nonnegative. -/
-private theorem weakMargin_stopped {B : ℝ} (hB : 0 < B) {f l : Car} {a : Control}
+private theorem weakMargin_stopped {B : ℝ} (hB : 0 < B) {f l : Car} {a : Acc}
     {x v : Car → ℝ} (hLead : -B ≤ a l) (hStay : a f = 0) (hStop : v f = 0)
-    (hStart : (llcRegions B f l).eventRegion (x, v)) :
+    (hStart : llcEventRegion B f l (x, v)) :
     Ensures (evolve ((llcPlant f l).dynamics () a)
-        (fun s => (llcRegions B f l).outsideRegion s ∧ (llcPlant f l).domain () s))
+        (fun s => s ∈ closure {s' | ¬ llcEventRegion B f l s'} ∧
+          (llcPlant f l).domain () s))
       (fun s => s = (x, v)) (fun s => 0 ≤ stopMargin B f l s) := by
   have divAsMul (p q : ℝ) : Div.div p q = p * q⁻¹ := div_eq_mul_inv p q
   have hStopped : Ensures (evolve ((llcPlant f l).dynamics () a)
-        (fun s => (llcRegions B f l).outsideRegion s ∧ (llcPlant f l).domain () s))
+        (fun s => s ∈ closure {s' | ¬ llcEventRegion B f l s'} ∧
+          (llcPlant f l).domain () s))
       (fun s => s = (x, v)) (fun (_, v') => v' f = 0) := by
-    apply dIeq (σ := ODEVars) (fun (_, v') => v' f) (fun _ => a f)
+    apply dIeq (σ := OdeSt) (fun (_, v') => v' f) (fun _ => a f)
     · ode_deriv [llcPlant]
     · rintro s rfl
       exact hStop
     · intro _ _
       exact hStay
   apply dC (post := fun s => 0 ≤ stopMargin B f l s) hStopped
-  apply dIge (σ := ODEVars) (stopMargin B f l)
+  apply dIge (σ := OdeSt) (stopMargin B f l)
     (fun (_, v') => (v' l * (B + a l) - v' f * (B + a f)) / B)
   · ode_deriv [llcPlant, stopMargin, divAsMul]
     field_simp [ne_of_gt hB]; ring
@@ -388,7 +392,7 @@ theorem llcEvent_safety (A B : ℝ) (hA : 0 ≤ A) (hB : 0 < B) (f l : Car) :
 
 /-- Every run of the event-triggered model from the event region keeps the weak order. -/
 theorem llcEvent_safe (A B : ℝ) (hA : 0 ≤ A) (hB : 0 < B) (f l : Car)
-    (c : Config Unit Control ODEVars) (hRegion : (llcRegions B f l).eventRegion c.state) :
+    (c : Config Unit Acc OdeSt) (hRegion : llcEventRegion B f l c.state) :
     ∀ y ∈ SetM.run ((llcEvent A B hA hB f l).program c), Behind f l y.state :=
   fun y hy => ((llcEvent_safety A B hA hB f l).ensures c hRegion y hy).1
 
@@ -396,7 +400,7 @@ theorem llcEvent_safe (A B : ℝ) (hA : 0 ≤ A) (hB : 0 < B) (f l : Car)
 
 /-- The repaired pair has no time-lock: wherever the plant is defined, positive time can pass. -/
 theorem llcTimed_hasProgress (A B : ℝ) (hA : 0 ≤ A) (hB : 0 < B) (ε : PosReal) (f l : Car) :
-    ∀ x, (llcTimed A B hA hB ε f l).HasProgress x := by
+    ∀ x, (llcPlant f l).domain x.mode x.state → (llcTimed A B hA hB ε f l).HasProgress x := by
   apply TimedModel.hasProgress_of_evolution
   rintro ⟨⟩ u ⟨x, v⟩ ⟨hvf, hvl⟩
   refine ⟨(), Set.mem_singleton _, ?_⟩
@@ -433,7 +437,7 @@ theorem llcTimed_hasProgress (A B : ℝ) (hA : 0 ≤ A) (hB : 0 < B) (ε : PosRe
 
 /-- A stopped follower stays stopped for a full period. -/
 private theorem llcTimed_stay_step (A B : ℝ) (hA : 0 ≤ A) (hB : 0 < B) (ε : PosReal)
-    (f l : Car) (u : Control) (x v : Car → ℝ) (t : ℝ) (hvf : v f = 0) (hvl : 0 ≤ v l) :
+    (f l : Car) (u : Acc) (x v : Car → ℝ) (t : ℝ) (hvf : v f = 0) (hvl : 0 ≤ v l) :
     ∃ y ∈ SetM.run ((llcTimed A B hA hB ε f l).step ⟨(), u, (x, v), t⟩),
       t + ε ≤ y.time := by
   refine ⟨_, (llcTimed A B hA hB ε f l).mem_step_of_evolution _ (k := ()) (c := fun _ => 0)
@@ -446,8 +450,8 @@ private theorem llcTimed_stay_step (A B : ℝ) (hA : 0 ≤ A) (hB : 0 < B) (ε :
 
 /-- A moving follower brakes until it stops or the period ends. -/
 private theorem llcTimed_brake_step (A B : ℝ) (hA : 0 ≤ A) (hB : 0 < B) (ε : PosReal)
-    (f l : Car) (u : Control) (x v : Car → ℝ) (t : ℝ) (hvf : 0 < v f) (hvl : 0 ≤ v l) :
-    let a : Control := fun i => if i = f then -B else 0
+    (f l : Car) (u : Acc) (x v : Car → ℝ) (t : ℝ) (hvf : 0 < v f) (hvl : 0 ≤ v l) :
+    let a : Acc := fun i => if i = f then -B else 0
     let d := min (ε : ℝ) (v f / B)
     ⟨(), a, ((fun i => x i + v i * d + a i * d ^ 2 / 2), (fun i => v i + a i * d)), t + d⟩ ∈
       SetM.run ((llcTimed A B hA hB ε f l).step ⟨(), u, (x, v), t⟩) := by
@@ -476,7 +480,7 @@ private theorem llcTimed_brake_step (A B : ℝ) (hA : 0 ≤ A) (hB : 0 < B) (ε 
 
 /-- Runs of the time-triggered pair reach every time: within two cycles a full period passes. -/
 theorem llcTimed_diverges (A B : ℝ) (hA : 0 ≤ A) (hB : 0 < B) (ε : PosReal) (f l : Car) :
-    ∀ x, (llcTimed A B hA hB ε f l).Diverges x := by
+    ∀ x, (llcPlant f l).domain x.mode x.state → (llcTimed A B hA hB ε f l).Diverges x := by
   let m := llcTimed A B hA hB ε f l
   apply TimedModel.diverges_of_uniform _ ε.2
   rintro ⟨⟨⟩, u, ⟨x, v⟩, t⟩ ⟨hvf, hvl⟩
@@ -487,11 +491,11 @@ theorem llcTimed_diverges (A B : ℝ) (hA : 0 ≤ A) (hB : 0 < B) (ε : PosReal)
   · obtain ⟨y, hy, hTime⟩ := llcTimed_stay_step A B hA hB ε f l u x v t hstop hvl
     exact ⟨y, hOne y hy, hTime⟩
   have hvf' : 0 < v f := lt_of_le_of_ne hvf (Ne.symm hstop)
-  let a : Control := fun i => if i = f then -B else 0
+  let a : Acc := fun i => if i = f then -B else 0
   let d := min (ε : ℝ) (v f / B)
   let x' : Car → ℝ := fun i => x i + v i * d + a i * d ^ 2 / 2
   let v' : Car → ℝ := fun i => v i + a i * d
-  have hBrake : (⟨(), a, (x', v'), t + d⟩ : Config Unit Control ODEVars) ∈
+  have hBrake : (⟨(), a, (x', v'), t + d⟩ : Config Unit Acc OdeSt) ∈
       SetM.run (m.step ⟨(), u, (x, v), t⟩) :=
     llcTimed_brake_step A B hA hB ε f l u x v t hvf' hvl
   by_cases hLong : (ε : ℝ) ≤ v f / B
@@ -512,7 +516,7 @@ theorem llcTimed_diverges (A B : ℝ) (hA : 0 ≤ A) (hB : 0 < B) (ε : PosReal)
 /-! ### The monitor is needed -/
 
 /-- The controller without its response-time guard. -/
-def llcUnguarded (A B : ℝ) (f l : Car) : Controller Unit ODEVars Control :=
+def llcUnguarded (A B : ℝ) (f l : Car) : Controller Unit OdeSt Acc :=
   fun _ _ (x, v) => llcController A B f l (fun _ => True) x v
 
 /-- Without the response-time guard lane control is unsafe: a follower at speed 1, whose
@@ -537,7 +541,7 @@ theorem llcTimed_monitorNeeded (A B : ℝ) (hA : 0 ≤ A) (hB : 0 < B) (ε : Pos
   have hBinv : 0 < B⁻¹ := inv_pos.mpr hB
   let x : Car → ℝ := fun i => if i = l then 1 / (2 * B) + ε / 2 else 0
   let v : Car → ℝ := fun i => if i = l then 0 else 1
-  let a : Control := fun _ => 0
+  let a : Acc := fun _ => 0
   have hxf : x f = 0 := by simp [x, hfl]
   have hxl : x l = 1 / (2 * B) + ε / 2 := by simp [x]
   have hvf : v f = 1 := by simp [v, hfl]
@@ -545,7 +549,7 @@ theorem llcTimed_monitorNeeded (A B : ℝ) (hA : 0 ≤ A) (hB : 0 < B) (ε : Pos
   let m : TimedModel (llcPlant f l) := { llcTimed A B hA hB ε f l with
     controller := llcUnguarded A B f l
     controller_total := by controller_total }
-  let x₀ : Config Unit Control ODEVars := ⟨(), a, (x, v), 0⟩
+  let x₀ : Config Unit Acc OdeSt := ⟨(), a, (x, v), 0⟩
   -- Coasting for a full period.
   have hEvol := constantAcceleration_evolution ({f, l} : Set Car) a x v
     ((llcPlant f l).domain ()) ε fun t _ => by

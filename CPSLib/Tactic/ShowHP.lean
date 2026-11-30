@@ -96,15 +96,15 @@ elab "#show_hp " input:term : command => Command.runTermElabM fun _ => do
               (domain := fun ($s, $d) => $d ≤ (model.period : ℝ) ∧ plant.domain $k $s) ($s, 0))
         | .event =>
           `($evolve (ode := (plant.dynamics $k $c, $timeODE))
-              (domain := fun ($s, _) => (model.regions $k).eventRegion $s ∧ plant.domain $k $s)
+              (domain := fun ($s, _) => model.event $k $s ∧ plant.domain $k $s)
               ($s, 0)
             <|>
             $evolve (ode := (plant.dynamics $k $c, $timeODE))
-              (domain := fun ($s, _) => (model.regions $k).outsideRegion $s ∧ plant.domain $k $s)
+              (domain := fun ($s, _) => model.outside $k $s ∧ plant.domain $k $s)
               ($s, 0))
         | .switched =>
           `($evolve (ode := (plant.dynamics $k $c, $timeODE))
-              (domain := fun ($s, _) => model.region $k $s ∧ plant.domain $k $s) ($s, 0))
+              (domain := fun ($s, _) => plant.domain $k $s) ($s, 0))
         | .hybrid => `(model.flow $k $c $s)
       let mut body : Array (TSyntax `doElem) := #[]
       if showEnvironment then

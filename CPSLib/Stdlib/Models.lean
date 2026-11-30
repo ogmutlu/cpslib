@@ -17,16 +17,17 @@ In short:
   flow is neither periodic nor event-triggered is a `HybridModel` with its own flow.
 - `TimedModel` and `EventModel` extend `HybridModel` with a period or with event regions. Each
   fixes its flow by a default (`Plant.periodicFlow`, `Plant.eventFlow`), and `flow_eq` rejects
-  any other flow. `SwitchedModel` (in `CPSLib.Stdlib.Switched`) does the same for a region per
-  mode. Parameter facts are arguments of a model definition.
+  any other flow. `SwitchedModel` (in `CPSLib.Stdlib.Switched`) does the same with the plant's
+  domain as the region of each mode. Parameter facts are arguments of a model definition.
 - Programs return a `Config` with named fields, including the total elapsed time. Each flow
   measures its own duration with a clock that starts at zero, and the cycle adds it to `time`.
 - Safety arguments are structures with named obligations (`TimedModel.Safety`,
   `EventModel.Safety`), each with one generic theorem.
 - `TimedModel.refines_event` is one theorem for models with and without modes.
-- Liveness is stated on runs and on the plant's domain: `HybridModel.HasProgress` (some cycle
-  lets positive time pass, so no time-lock) and `HybridModel.Diverges` (runs reach every time,
-  so no Zeno behaviour).
+- Liveness is stated on runs: `HybridModel.HasProgress` (some cycle lets positive time pass,
+  so no time-lock) and `HybridModel.Diverges` (runs reach every time, so no Zeno behaviour).
+  Both are properties of one configuration; the lemmas require them at every configuration in
+  the plant's domain, since outside it no flow can start.
 - `Verified` bundles a safety claim with what keeps it from being vacuous: every decision on a
   run can be carried out (`HybridModel.Ready`), time diverges from every reachable
   configuration, the precondition is satisfiable, and the postcondition is falsifiable. Each
@@ -56,22 +57,6 @@ namespace CPSLib
 
 /-- Strictly positive real numbers, used for time-triggered maximum reaction delays. -/
 abbrev PosReal := { ε : ℝ // 0 < ε }
-
-/-- The topological closure of the states where `eventRegion` fails. -/
-abbrev closedComplement {S : Type} [TopologicalSpace S] (eventRegion : S → Prop) : S → Prop :=
-  fun st => st ∈ closure {s | ¬ eventRegion s}
-
-/-- Flow regions on the two sides of an event trigger.
-`eventRegion` must be closed, and `outsideRegion` must cover `closedComplement eventRegion`
-so continuous trajectories can always resume across the event boundary after a control update.
-Both proofs are filled automatically for standard predicates via `event_closed` and
-`event_outside_covers`. -/
-structure EventRegions (S : Type) [TopologicalSpace S] where
-  eventRegion : S → Prop
-  closed_event : IsClosed {s | eventRegion s} := by event_closed
-  outsideRegion : S → Prop := closedComplement eventRegion
-  outside_covers : ∀ st, closedComplement eventRegion st → outsideRegion st := by
-    event_outside_covers
 
 /-! ## Building blocks -/
 
@@ -127,7 +112,8 @@ its duration. -/
 def Plant.flowUnder {K S C D : Type} [Evolvable D S] (plant : Plant K S C D)
     (constraint : K → C → S → Prop) (k : K) (c : C) (s : S) : SetM (S × ℝ) :=
   evolve (plant.dynamics k c, timeODE)
-    (fun (s, _) => plant.domain k s ∧ constraint k c s) (s, 0)
+         (fun (s, _) => plant.domain k s ∧ constraint k c s)
+         (s, 0)
 
 namespace HybridModel
 
@@ -167,15 +153,25 @@ def Ready (h : HybridModel plant) (x : Config K C S) : Prop :=
     ∀ c ∈ SetM.run (h.controller k x.command x.state),
       (SetM.run (h.flow k c (h.reset k c x.state))).Nonempty
 
-/-- Progress at `x`: if `x` is in the plant's domain, some cycle lets positive time pass. A
-time-lock is a configuration where this fails; a model has none if it holds for every `x`. -/
+/-- Progress at `x`: some cycle from `x` lets positive time pass. A time-lock is a configuration
+where this fails. Outside the plant's domain no flow can start, so a model has no time-lock if
+this holds at every `x` in the domain. -/
 def HasProgress (h : HybridModel plant) (x : Config K C S) : Prop :=
-  plant.domain x.mode x.state → ∃ y ∈ SetM.run (h.step x), x.time < y.time
+  ∃ y ∈ SetM.run (h.step x), x.time < y.time
 
-/-- Divergence at `x`: if `x` is in the plant's domain, runs from `x` reach every time. Zeno
-behaviour (infinitely many cycles in bounded time) is a failure of this. -/
+/-- Divergence at `x`: runs from `x` reach every time. Zeno behaviour (infinitely many cycles in
+bounded time) is a failure of this. Like `HasProgress`, it is required at every `x` in the
+plant's domain. -/
 def Diverges (h : HybridModel plant) (x : Config K C S) : Prop :=
-  plant.domain x.mode x.state → ∀ T : ℝ, ∃ y ∈ SetM.run (h.program x), x.time + T ≤ y.time
+  ∀ T : ℝ, ∃ y ∈ SetM.run (h.program x), x.time + T ≤ y.time
+
+/-- Zero cycles: the program can always stop at once, so `x` is reachable from itself. -/
+theorem mem_program_self (h : HybridModel plant) (x : Config K C S) :
+    x ∈ SetM.run (h.program x) := by
+  simp only [program, mem_run_bind, mem_run_choose, true_and]
+  refine ⟨0, ?_⟩
+  rw [Std.Legacy.Range.forIn_eq_forIn_range']
+  simp
 
 /-- A verified safety claim about a model, which cannot hold vacuously. A safety claim speaks
 only about the runs a model has. A decision whose flow cannot start ends its run without a
@@ -186,6 +182,8 @@ or a trivial `post` makes any claim true. `Verified` rules all of these out:
 - `diverges`: from every configuration such a run reaches, time can still get anywhere, so
   there are neither time-locks nor Zeno runs.
 - `pre_satisfiable`: some configuration satisfies `pre`.
+- `reachable`: from every configuration in `pre` some configuration is reachable. This always
+  holds (zero cycles reach `x` itself), so it is filled in by default; `diverges` says much more.
 - `post_falsifiable`: some configuration violates `post`, so `post` is not trivially true.
 
 It fixes no proof method: each model kind proves it either from any proof of safety and
@@ -193,9 +191,9 @@ readiness together with `Diverges`, or from a safety argument. -/
 structure Verified (h : HybridModel plant) (pre post : Config K C S → Prop) : Prop where
   safe : ∀ x, pre x → ∀ y ∈ SetM.run (h.program x), post y
   ready : ∀ x, pre x → ∀ y ∈ SetM.run (h.program x), h.Ready y
-  diverges : ∀ x, pre x → ∀ y ∈ SetM.run (h.program x),
-    ∀ T : ℝ, ∃ z ∈ SetM.run (h.program y), y.time + T ≤ z.time
+  diverges : ∀ x, pre x → ∀ y ∈ SetM.run (h.program x), h.Diverges y
   pre_satisfiable : ∃ x, pre x
+  reachable : ∀ x, pre x → ∃ y, y ∈ SetM.run (h.program x) := fun x _ => ⟨x, h.mem_program_self x⟩
   post_falsifiable : ∃ x, ¬ post x
 
 /-- The monitor is needed for safety (the challenged controller of Selvaraj et al.). Without
@@ -257,25 +255,39 @@ end TimedModel
 
 /-! ## Event-triggered models -/
 
-/-- The flow of an event-triggered cycle: inside the event region, or along and beyond its
-boundary. A clock that starts at zero measures its duration. -/
+/-- The flow of an event-triggered cycle in mode `k`: inside the event region, or along and
+beyond its boundary, always inside the plant's domain. A clock that starts at zero measures its
+duration. -/
 def Plant.eventFlow {K S C D : Type} [TopologicalSpace S] [Evolvable D S]
-    (plant : Plant K S C D) (regions : K → EventRegions S) (k : K) (c : C) (s : S) :
+    (plant : Plant K S C D) (event outside : K → S → Prop) (k : K) (c : C) (s : S) :
     SetM (S × ℝ) :=
   evolve (plant.dynamics k c, timeODE)
-    (fun (s, _) => (regions k).eventRegion s ∧ plant.domain k s) (s, 0)
+    (fun (s, _) => event k s ∧ plant.domain k s) (s, 0)
   <|>
   evolve (plant.dynamics k c, timeODE)
-    (fun (s, _) => (regions k).outsideRegion s ∧ plant.domain k s) (s, 0)
+    (fun (s, _) => outside k s ∧ plant.domain k s) (s, 0)
 
-/-- An event-triggered model: the next decision comes at the latest when the state reaches
-the boundary of the event region. -/
+/-- An event-triggered model: the next decision comes at the latest when the state reaches the
+boundary of the event region. In mode `k` the flow runs inside `event k ∧ plant.domain k` until
+the event, and inside `outside k ∧ plant.domain k` along and beyond the event boundary. Both
+evolution domains are closed, so a run reaches every boundary of them, and together the regions
+cover the plant's domain, so every state of it has a flow. By default `outside` is the closure of
+the complement of the event region, and the three proofs are filled automatically for standard
+predicates. -/
 structure EventModel {K S C D : Type} [TopologicalSpace S] [Evolvable D S]
     (plant : Plant K S C D) extends HybridModel plant where
-  regions : K → EventRegions S
-  flow := plant.eventFlow regions
+  /-- The event region of each mode: the flow runs inside it until the event. -/
+  event : K → S → Prop
+  /-- Where the flow runs along and beyond the event boundary. By default the closure of the
+  complement of the event region. -/
+  outside : K → S → Prop := fun k s => s ∈ closure {s' | ¬ event k s'}
+  event_closed : ∀ k, IsClosed {s | event k s ∧ plant.domain k s} := by regions_closed
+  outside_closed : ∀ k, IsClosed {s | outside k s ∧ plant.domain k s} := by regions_closed
+  /-- Every state of the plant's domain lies in the event region or beyond it. -/
+  covers_whole : ∀ k s, plant.domain k s → event k s ∨ outside k s := by covers_whole
+  flow := plant.eventFlow event outside
   /-- The flow is the event-triggered one. -/
-  flow_eq : flow = plant.eventFlow regions := by rfl
+  flow_eq : flow = plant.eventFlow event outside := by rfl
 
 namespace EventModel
 
@@ -285,15 +297,15 @@ variable {K S C D : Type} [TopologicalSpace S] [Evolvable D S] {plant : Plant K 
 command `c` stays in the event region. It holds trivially when `s` is strictly inside. -/
 def KeepsRegion (e : EventModel plant) (k : K) (c : C) (s : S) : Prop :=
   Ensures (evolve (plant.dynamics k c)
-      (fun s => (e.regions k).outsideRegion s ∧ plant.domain k s))
-    (fun s' => s' = s) (e.regions k).eventRegion
+      (fun s => e.outside k s ∧ plant.domain k s))
+    (fun s' => s' = s) (e.event k)
 
 /-- The safety argument of an event-triggered model, as two named obligations. -/
 structure Safety (e : EventModel plant) : Prop where
-  environment : ∀ k s, (e.regions k).eventRegion s →
-    ∀ k' ∈ SetM.run (e.environment k s), (e.regions k').eventRegion s := by
+  environment : ∀ k s, e.event k s →
+    ∀ k' ∈ SetM.run (e.environment k s), e.event k' s := by
     intro _ _ h _ h'; obtain rfl := Set.mem_singleton_iff.mp h'; exact h
-  controller : ∀ k c s, (e.regions k).eventRegion s →
+  controller : ∀ k c s, e.event k s →
     ∀ c' ∈ SetM.run (e.controller k c s), e.KeepsRegion k c' (e.reset k c' s)
 
 end EventModel

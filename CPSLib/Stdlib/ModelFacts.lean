@@ -7,7 +7,7 @@ import Mathlib.Analysis.Calculus.Deriv.Pow
 # Hybrid models: theorems
 
 The definitions are in `CPSLib.Stdlib.Models`. This file proves what models need about them.
-First, which side of an event boundary a state lies on (`EventRegions`). Once for every model
+Once for every model
 kind (`HybridModel`): the program is the loop of cycles (`program_eq`), the loop rule,
 divergence from a uniform gain, the first way to prove `Verified`, and what `MonitorNeeded`
 means. For each kind: the generic theorem of its safety argument, proof rules for progress, and
@@ -17,34 +17,6 @@ of constant acceleration.
 -/
 
 namespace CPSLib
-
-namespace EventRegions
-
-variable {S : Type} [TopologicalSpace S]
-
-/-- Every state lies in `eventRegion` or `outsideRegion`. -/
-theorem mem_event_or_outside (r : EventRegions S) (st : S) :
-    r.eventRegion st ∨ r.outsideRegion st := by
-  by_cases h : r.eventRegion st
-  · exact Or.inl h
-  · exact Or.inr (r.outside_covers st (subset_closure h))
-
-/-- Every boundary point of `eventRegion` lies in `eventRegion`. -/
-theorem mem_event_of_frontier (r : EventRegions S) {st : S}
-    (h : st ∈ frontier {s | r.eventRegion s}) : r.eventRegion st := by
-  have hcl : st ∈ closure {s | r.eventRegion s} := h.1
-  rwa [r.closed_event.closure_eq] at hcl
-
-/-- Every boundary point of `eventRegion` lies in `outsideRegion`. -/
-theorem mem_outside_of_frontier (r : EventRegions S) {st : S}
-    (h : st ∈ frontier {s | r.eventRegion s}) : r.outsideRegion st := by
-  apply r.outside_covers
-  have hnot : st ∈ closure ({s | r.eventRegion s}ᶜ) := by
-    rw [← frontier_compl] at h
-    exact h.1
-  simpa [closedComplement, Set.compl_def] using hnot
-
-end EventRegions
 
 /-- The environment always has a move. -/
 theorem ControlLoop.environment_total {K S C : Type} (loop : ControlLoop K S C) (k : K) (s : S) :
@@ -109,14 +81,6 @@ private theorem mem_iterate_iff (h : HybridModel plant) (x y : Config K C S) :
   rw [iterate_eq]
   simp only [mem_run_bind, mem_run_choose, true_and]
 
-/-- Zero cycles. -/
-theorem mem_program_self (h : HybridModel plant) (x : Config K C S) :
-    x ∈ SetM.run (h.program x) := by
-  rw [program_eq, mem_iterate_iff]
-  refine ⟨0, ?_⟩
-  rw [Std.Legacy.Range.forIn_eq_forIn_range']
-  exact Set.mem_singleton x
-
 /-- One more cycle. -/
 theorem mem_program_step (h : HybridModel plant) {x y z : Config K C S}
     (hy : y ∈ SetM.run (h.program x)) (hz : z ∈ SetM.run (h.step y)) :
@@ -175,7 +139,7 @@ theorem diverges_of_uniform (h : HybridModel plant)
     {δ : ℝ} (hδ : 0 < δ)
     (hGain : ∀ x : Config K C S, plant.domain x.mode x.state →
       ∃ y ∈ SetM.run (h.program x), x.time + δ ≤ y.time) :
-    ∀ x, h.Diverges x := by
+    ∀ x, plant.domain x.mode x.state → h.Diverges x := by
   have hMany : ∀ n : ℕ, ∀ x : Config K C S, plant.domain x.mode x.state →
       ∃ y ∈ SetM.run (h.program x), x.time + n * δ ≤ y.time := by
     intro n
@@ -204,9 +168,10 @@ theorem verified_of_diverges (h : HybridModel plant)
     {pre post : Config K C S → Prop}
     (hSafe : ∀ x, pre x → ∀ y ∈ SetM.run (h.program x), post y)
     (hReady : ∀ x, pre x → ∀ y ∈ SetM.run (h.program x), h.Ready y)
-    (hDiv : ∀ x, h.Diverges x) (hPreSat : ∃ x, pre x)
+    (hDiv : ∀ x, plant.domain x.mode x.state → h.Diverges x) (hPreSat : ∃ x, pre x)
     (hPostFals : ∃ x, ¬ post x) : h.Verified pre post := by
-  refine ⟨hSafe, hReady, fun x hx y hy T => ?_, hPreSat, hPostFals⟩
+  refine { safe := hSafe, ready := hReady, diverges := fun x hx y hy T => ?_,
+           pre_satisfiable := hPreSat, post_falsifiable := hPostFals }
   obtain ⟨z, hz, hTime, hDom⟩ := hZero y (hReady x hx y hy)
   obtain ⟨w, hw, hTimeW⟩ := hDiv z hDom T
   refine ⟨w, h.mem_program_trans (h.mem_program_step (h.mem_program_self y) hz) hw, ?_⟩
@@ -289,7 +254,7 @@ theorem hasProgress_of_evolution (m : TimedModel plant)
         ∃ d : ℝ, 0 < d ∧ d ≤ m.period ∧ ∃ traj : ℝ → S,
           IsEvolution traj (Evolvable.denotation (plant.dynamics k' c')) (plant.domain k')
             (m.reset k' c' s) d) :
-    ∀ x, m.HasProgress x := by
+    ∀ x, plant.domain x.mode x.state → m.HasProgress x := by
   intro x hx
   obtain ⟨k, hk, c, hc, d, hd, hdPeriod, traj, hEvol⟩ := h x.mode x.command x.state hx
   exact ⟨_, m.mem_step_of_evolution x hk hc hd.le hdPeriod hEvol, lt_add_of_pos_right _ hd⟩
@@ -298,7 +263,7 @@ theorem hasProgress_of_evolution (m : TimedModel plant)
 theorem diverges_of_uniform (m : TimedModel plant) {δ : ℝ} (hδ : 0 < δ)
     (hGain : ∀ x : Config K C S, plant.domain x.mode x.state →
       ∃ y ∈ SetM.run (m.program x), x.time + δ ≤ y.time) :
-    ∀ x, m.Diverges x :=
+    ∀ x, plant.domain x.mode x.state → m.Diverges x :=
   m.toHybridModel.diverges_of_uniform m.step_domain hδ hGain
 
 /-- A flow can start exactly where the plant's domain holds. -/
@@ -329,7 +294,7 @@ theorem verified_of_diverges (m : TimedModel plant)
     {pre post : Config K C S → Prop}
     (hSafe : ∀ x, pre x → ∀ y ∈ SetM.run (m.program x), post y)
     (hReady : ∀ x, pre x → ∀ y ∈ SetM.run (m.program x), m.Ready y)
-    (hDiv : ∀ x, m.Diverges x) (hPreSat : ∃ x, pre x)
+    (hDiv : ∀ x, plant.domain x.mode x.state → m.Diverges x) (hPreSat : ∃ x, pre x)
     (hPostFals : ∃ x, ¬ post x) : m.Verified pre post :=
   m.toHybridModel.verified_of_diverges (fun _ hx => m.exists_step_of_ready hx) hSafe hReady hDiv
     hPreSat hPostFals
@@ -357,7 +322,7 @@ theorem Safety.verified {m : TimedModel plant}
     {inv : K → C → S → Prop} (safety : m.Safety inv)
     (hAdmissible : ∀ k c s, inv k c s → ∀ c' ∈ SetM.run (m.controller k c s),
       plant.domain k (m.reset k c' s))
-    (hDiv : ∀ x, m.Diverges x) {pre post : Config K C S → Prop}
+    (hDiv : ∀ x, plant.domain x.mode x.state → m.Diverges x) {pre post : Config K C S → Prop}
     (hPre : ∀ x, pre x → inv x.mode x.command x.state)
     (hPost : ∀ x, inv x.mode x.command x.state → post x) (hPreSat : ∃ x, pre x)
     (hPostFals : ∃ x, ¬ post x) :
@@ -418,40 +383,66 @@ namespace EventModel
 
 variable {K S C D : Type} [TopologicalSpace S] [Evolvable D S] {plant : Plant K S C D}
 
+/-- Every state of the plant's domain lies in the event region or beyond it. -/
+theorem mem_event_or_outside (e : EventModel plant) {k : K} {st : S} (hd : plant.domain k st) :
+    e.event k st ∨ e.outside k st :=
+  e.covers_whole k st hd
+
+/-- Every limit point of the evolution domain inside the event region lies in it. -/
+theorem mem_event_of_closure (e : EventModel plant) {k : K} {st : S}
+    (h : st ∈ closure {s | e.event k s ∧ plant.domain k s}) :
+    e.event k st ∧ plant.domain k st := by
+  rwa [(e.event_closed k).closure_eq] at h
+
+/-- Every limit point of the evolution domain beyond the event boundary lies in it. -/
+theorem mem_outside_of_closure (e : EventModel plant) {k : K} {st : S}
+    (h : st ∈ closure {s | e.outside k s ∧ plant.domain k s}) :
+    e.outside k st ∧ plant.domain k st := by
+  rwa [(e.outside_closed k).closure_eq] at h
+
+/-- A state of the domain approached from outside the event region lies beyond it: the flow can
+resume across the event boundary. This is the coverage of the closed complement, relative to the
+domain, and it follows from `covers_whole` and `outside_closed`. -/
+theorem mem_outside_of_closure_not_event (e : EventModel plant) {k : K} {st : S}
+    (h : st ∈ closure {s | ¬ e.event k s ∧ plant.domain k s}) : e.outside k st := by
+  refine (e.mem_outside_of_closure (closure_mono ?_ h)).1
+  rintro s ⟨hne, hs⟩
+  exact ⟨(e.covers_whole k s hs).resolve_left hne, hs⟩
+
 /-- The flow, unfolded. -/
 theorem flow_def (e : EventModel plant) (k : K) (c : C) (s : S) :
     e.flow k c s =
       (evolve (plant.dynamics k c, timeODE)
-        (fun (s, _) => (e.regions k).eventRegion s ∧ plant.domain k s) (s, 0)
+        (fun (s, _) => e.event k s ∧ plant.domain k s) (s, 0)
       <|>
       evolve (plant.dynamics k c, timeODE)
-        (fun (s, _) => (e.regions k).outsideRegion s ∧ plant.domain k s) (s, 0)) := by
+        (fun (s, _) => e.outside k s ∧ plant.domain k s) (s, 0)) := by
   rw [e.flow_eq]
   rfl
 
 /-- A command issued strictly inside the event region needs no further argument. -/
 theorem keepsRegion_of_inside (e : EventModel plant) (k : K) (c : C) (s : S)
-    (h : ¬ (e.regions k).outsideRegion s) : e.KeepsRegion k c s := by
+    (h : ¬ e.outside k s) : e.KeepsRegion k c s := by
   rintro s₀ rfl s' hs'
   exact absurd (SemanticODE.evolveSemantic_domain_at_start _ _ hs').1 h
 
 /-- One cycle of a safe event-triggered model stays in the event region. -/
 theorem Safety.step {e : EventModel plant} (safety : e.Safety) (x : Config K C S)
-    (hx : (e.regions x.mode).eventRegion x.state) :
-    ∀ y ∈ SetM.run (e.step x), (e.regions y.mode).eventRegion y.state := by
+    (hx : e.event x.mode x.state) :
+    ∀ y ∈ SetM.run (e.step x), e.event y.mode y.state := by
   intro y hy
   simp only [HybridModel.step, flow_def, mem_run_bind, mem_run_orElse, mem_run_pure,
     Prod.exists] at hy
   obtain ⟨k, hk, c, hc, s, d, hIn | hOut, rfl⟩ := hy
   · exact (SemanticODE.evolveSemantic_domain_at_end _ _ hIn).1
   · exact safety.controller _ _ _ (safety.environment _ _ hx k hk) c hc _ rfl s
-      (mem_evolve_of_clocked _ (fun s => (e.regions k).outsideRegion s ∧ plant.domain k s) hOut)
+      (mem_evolve_of_clocked _ (fun s => e.outside k s ∧ plant.domain k s) hOut)
 
 /-- Every run of a safe event-triggered model stays in the event region. -/
 theorem Safety.ensures {e : EventModel plant} (safety : e.Safety) (x : Config K C S)
-    (hx : (e.regions x.mode).eventRegion x.state) :
-    ∀ y ∈ SetM.run (e.program x), (e.regions y.mode).eventRegion y.state :=
-  e.program_invariant (fun x => (e.regions x.mode).eventRegion x.state) safety.step x hx
+    (hx : e.event x.mode x.state) :
+    ∀ y ∈ SetM.run (e.program x), e.event y.mode y.state :=
+  e.program_invariant (fun x => e.event x.mode x.state) safety.step x hx
 
 /-- Every cycle ends in the plant's domain. -/
 theorem step_domain (e : EventModel plant) (x : Config K C S) :
@@ -470,9 +461,9 @@ theorem mem_step_of_evolution (e : EventModel plant) (x : Config K C S) {k : K} 
     (hc : c ∈ SetM.run (e.controller k x.command x.state))
     {d : ℝ} (hd : 0 ≤ d) {traj : ℝ → S}
     (hEvol : IsEvolution traj (Evolvable.denotation (plant.dynamics k c))
-        (fun s => (e.regions k).eventRegion s ∧ plant.domain k s) (e.reset k c x.state) d ∨
+        (fun s => e.event k s ∧ plant.domain k s) (e.reset k c x.state) d ∨
       IsEvolution traj (Evolvable.denotation (plant.dynamics k c))
-        (fun s => (e.regions k).outsideRegion s ∧ plant.domain k s) (e.reset k c x.state) d) :
+        (fun s => e.outside k s ∧ plant.domain k s) (e.reset k c x.state) d) :
     ⟨k, c, traj d, x.time + d⟩ ∈ SetM.run (e.step x) := by
   simp only [HybridModel.step, flow_def, mem_run_bind, mem_run_orElse, mem_run_pure, Prod.exists]
   refine ⟨k, hk, c, hc, traj d, d, ?_, rfl⟩
@@ -492,12 +483,12 @@ theorem hasProgress_of_evolution (e : EventModel plant)
       ∃ k' ∈ SetM.run (e.environment k s), ∃ c' ∈ SetM.run (e.controller k' c s),
         ∃ d : ℝ, 0 < d ∧ ∃ traj : ℝ → S,
           IsEvolution traj (Evolvable.denotation (plant.dynamics k' c'))
-              (fun s => (e.regions k').eventRegion s ∧ plant.domain k' s)
+              (fun s => e.event k' s ∧ plant.domain k' s)
               (e.reset k' c' s) d ∨
             IsEvolution traj (Evolvable.denotation (plant.dynamics k' c'))
-              (fun s => (e.regions k').outsideRegion s ∧ plant.domain k' s)
+              (fun s => e.outside k' s ∧ plant.domain k' s)
               (e.reset k' c' s) d) :
-    ∀ x, e.HasProgress x := by
+    ∀ x, plant.domain x.mode x.state → e.HasProgress x := by
   intro x hx
   obtain ⟨k, hk, c, hc, d, hd, traj, hEvol⟩ := h x.mode x.command x.state hx
   exact ⟨_, e.mem_step_of_evolution x hk hc hd.le hEvol, lt_add_of_pos_right _ hd⟩
@@ -506,7 +497,7 @@ theorem hasProgress_of_evolution (e : EventModel plant)
 theorem diverges_of_uniform (e : EventModel plant) {δ : ℝ} (hδ : 0 < δ)
     (hGain : ∀ x : Config K C S, plant.domain x.mode x.state →
       ∃ y ∈ SetM.run (e.program x), x.time + δ ≤ y.time) :
-    ∀ x, e.Diverges x :=
+    ∀ x, plant.domain x.mode x.state → e.Diverges x :=
   e.toHybridModel.diverges_of_uniform e.step_domain hδ hGain
 
 /-- A flow can start exactly where the plant's domain holds. -/
@@ -519,7 +510,7 @@ theorem flow_nonempty_iff (e : EventModel plant) (k : K) (c : C) (s : S) :
     · exact (SemanticODE.evolveSemantic_domain_at_start _ _ hp).2
   · intro h
     refine ⟨(s, 0), ?_⟩
-    rcases (e.regions k).mem_event_or_outside s with hIn | hOut
+    rcases e.mem_event_or_outside h with hIn | hOut
     · exact Or.inl (SemanticODE.mem_evolveSemantic _ _ _ 0 (fun t => (s, t)) le_rfl
         ⟨rfl, fun _ _ => ⟨hIn, h⟩, Evolvable.zero_duration _ _,
           fun t _ => (hasDerivAt_id t).hasDerivWithinAt⟩)
@@ -537,7 +528,7 @@ theorem exists_step_of_ready (e : EventModel plant) {x : Config K C S}
   have hy :
       (⟨k, c, e.reset k c x.state, x.time + 0⟩ : Config K C S) ∈ SetM.run (e.step x) := by
     refine e.mem_step_of_evolution x hk hc le_rfl (traj := fun _ => e.reset k c x.state) ?_
-    rcases (e.regions k).mem_event_or_outside (e.reset k c x.state) with hIn | hOut
+    rcases e.mem_event_or_outside hw with hIn | hOut
     · exact Or.inl ⟨rfl, fun _ _ => ⟨hIn, hw⟩, Evolvable.zero_duration _ _⟩
     · exact Or.inr ⟨rfl, fun _ _ => ⟨hOut, hw⟩, Evolvable.zero_duration _ _⟩
   exact ⟨_, hy, add_zero _, e.step_domain x _ hy⟩
@@ -547,7 +538,7 @@ theorem verified_of_diverges (e : EventModel plant)
     {pre post : Config K C S → Prop}
     (hSafe : ∀ x, pre x → ∀ y ∈ SetM.run (e.program x), post y)
     (hReady : ∀ x, pre x → ∀ y ∈ SetM.run (e.program x), e.Ready y)
-    (hDiv : ∀ x, e.Diverges x) (hPreSat : ∃ x, pre x)
+    (hDiv : ∀ x, plant.domain x.mode x.state → e.Diverges x) (hPreSat : ∃ x, pre x)
     (hPostFals : ∃ x, ¬ post x) : e.Verified pre post :=
   e.toHybridModel.verified_of_diverges (fun _ hx => e.exists_step_of_ready hx) hSafe hReady hDiv
     hPreSat hPostFals
@@ -555,11 +546,11 @@ theorem verified_of_diverges (e : EventModel plant)
 /-- The second way: a safety argument whose event region only admits decisions that can be carried
 out, and divergence on the domain. -/
 theorem Safety.verified {e : EventModel plant} (safety : e.Safety)
-    (hAdmissible : ∀ k c s, (e.regions k).eventRegion s →
+    (hAdmissible : ∀ k c s, e.event k s →
       ∀ c' ∈ SetM.run (e.controller k c s), plant.domain k (e.reset k c' s))
-    (hDiv : ∀ x, e.Diverges x) {pre post : Config K C S → Prop}
-    (hPre : ∀ x, pre x → (e.regions x.mode).eventRegion x.state)
-    (hPost : ∀ x, (e.regions x.mode).eventRegion x.state → post x) (hPreSat : ∃ x, pre x)
+    (hDiv : ∀ x, plant.domain x.mode x.state → e.Diverges x) {pre post : Config K C S → Prop}
+    (hPre : ∀ x, pre x → e.event x.mode x.state)
+    (hPost : ∀ x, e.event x.mode x.state → post x) (hPreSat : ∃ x, pre x)
     (hPostFals : ∃ x, ¬ post x) :
     e.Verified pre post :=
   e.verified_of_diverges
@@ -580,7 +571,7 @@ variable {K S C D : Type} [TopologicalSpace S] [Evolvable D S] {plant : Plant K 
 theorem flow_subset_event_flow (m : TimedModel plant) (e : EventModel plant)
     {k : K} {c : C} {s : S} {region : S → Prop}
     (hStay : plant.StaysIn region m.period k c s)
-    (hRegion : ∀ s, region s → (e.regions k).eventRegion s) :
+    (hRegion : ∀ s, region s → e.event k s) :
     SetM.run (m.flow k c s) ⊆ SetM.run (e.flow k c s) := by
   intro p hp
   rw [m.flow_def] at hp
@@ -605,7 +596,7 @@ argument lies in the event region and its environment and decisions are among th
 model's. -/
 theorem refines_event (m : TimedModel plant) (e : EventModel plant)
     {inv : K → C → S → Prop} (safety : m.Safety inv)
-    (hRegion : ∀ k c s, inv k c s → (e.regions k).eventRegion s)
+    (hRegion : ∀ k c s, inv k c s → e.event k s)
     (hEnvironment : ∀ k c s, inv k c s →
       SetM.run (m.environment k s) ⊆ SetM.run (e.environment k s))
     (hController : ∀ k c s, inv k c s →
