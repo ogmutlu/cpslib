@@ -1,5 +1,6 @@
 import CPSLib.Examples.IJRR17.Model
 import CPSLib.Tactic.OdeDeriv
+import CPSLib.Stdlib.Helpers
 
 /-!
 # IJRR17: safety and liveness following `robix.kyx`
@@ -1477,52 +1478,6 @@ theorem dwpfs_eq (A b bo τ V Ω ε : ℝ) (hA : 0 ≤ A) (hb : 0 < b) (hV : 0 �
 /-! Successful finite runs are needed for the archive's diamond modalities.
 These membership lemmas complement the demonic `vcgen` safety contracts. -/
 
-theorem run_bind {α β : Type} (p : SetM α) (f : α → SetM β) (x : α) (y : β)
-    (hx : x ∈ SetM.run p) (hy : y ∈ SetM.run (f x)) : y ∈ SetM.run (p >>= f) := by
-  change y ∈ ⋃ z ∈ SetM.run p, SetM.run (f z)
-  exact Set.mem_iUnion.mpr ⟨x, Set.mem_iUnion.mpr ⟨hx, hy⟩⟩
-
-noncomputable def repeatStep {σ : Type} (step : σ → SetM σ) : ℕ → σ → SetM σ
-  | 0, x => pure x
-  | n + 1, x => do
-      let y ← step x
-      repeatStep step n y
-
-theorem forIn_list_repeat {α σ : Type} (step : σ → SetM σ) (xs : List α) (x : σ) :
-    forIn xs x (fun _ st => do let next ← step st; pure (ForInStep.yield next)) =
-      repeatStep step xs.length x := by
-  induction xs generalizing x with
-  | nil => simp [repeatStep]
-  | cons a xs ih =>
-    simp only [List.forIn_cons, bind_assoc, pure_bind]
-    simp only [ih, List.length_cons, repeatStep]
-
-theorem forIn_range_repeat {σ : Type} (step : σ → SetM σ) (n : ℕ) (x : σ) :
-    forIn [:n] x (fun _ st => do let next ← step st; pure (ForInStep.yield next)) =
-      repeatStep step n x := by
-  rw [Std.Legacy.Range.forIn_eq_forIn_range', forIn_list_repeat]
-  simp [Std.Legacy.Range.size]
-
-noncomputable def finiteLoop {σ : Type} (step : σ → SetM σ) (x : σ) : SetM σ := do
-  let n ← choose ℕ
-  repeatStep step n x
-
-def Reach {σ : Type} (step : σ → SetM σ) (x y : σ) : Prop :=
-  ∃ n, y ∈ SetM.run (repeatStep step n x)
-
-theorem reach_refl {σ : Type} (step : σ → SetM σ) (x : σ) : Reach step x x :=
-  ⟨0, Set.mem_singleton x⟩
-
-theorem reach_prepend {σ : Type} (step : σ → SetM σ) (x y z : σ)
-    (hxy : y ∈ SetM.run (step x)) (hyz : Reach step y z) : Reach step x z := by
-  obtain ⟨n, hn⟩ := hyz
-  exact ⟨n + 1, run_bind _ _ y z hxy hn⟩
-
-theorem reach_run {σ : Type} (step : σ → SetM σ) (x y : σ)
-    (h : Reach step x y) : y ∈ SetM.run (finiteLoop step x) := by
-  obtain ⟨n, hn⟩ := h
-  exact run_bind _ _ n y (Set.mem_univ n) hn
-
 noncomputable def obstacleStep (bo V ε : ℝ) (do_ : Vec2) (st : Vec2 × ℝ) : SetM (Vec2 × ℝ) := do
   let ao ← chooseFrom {ao : ℝ | -bo ≤ ao ∧ st.2 + ao * ε ≤ V}
   let (res, _t) ← evolve (obstacleODE do_ ao, timeODE) (obstacleDomain ε) (st, 0)
@@ -1565,9 +1520,9 @@ theorem obstacle_brake_step (bo V ε so T : ℝ) (do_ o : Vec2)
     (o + (so * T - bo / 2 * T ^ 2) • do_, so - bo * T) ∈
       SetM.run (obstacleStep bo V ε do_ (o, so)) := by
   unfold obstacleStep
-  apply run_bind _ _ (-bo) _ (show -bo ∈ {ao : ℝ | -bo ≤ ao ∧ so + ao * ε ≤ V} from
+  apply mem_run_bind_of (x := -bo) (show -bo ∈ {ao : ℝ | -bo ≤ ao ∧ so + ao * ε ≤ V} from
     ⟨le_rfl, by nlinarith⟩)
-  apply run_bind _ _ ((o + (so * T - bo / 2 * T ^ 2) • do_, so - bo * T), T) _
+  apply mem_run_bind_of (x := ((o + (so * T - bo / 2 * T ^ 2) • do_, so - bo * T), T))
     (obstacle_brake_evolution bo ε so T do_ o hbo hT hTε hstop)
   exact Set.mem_singleton _
 
@@ -1884,8 +1839,8 @@ theorem waypoint_step_run (A b ε g Δg Vg p s a T : ℝ)
     (p + s * T + a / 2 * T ^ 2, s + a * T) ∈
       SetM.run (waypointStep A b ε g Δg Vg (p, s)) := by
   unfold waypointStep
-  apply run_bind _ _ a _ hctrl
-  apply run_bind _ _ ((p + s * T + a / 2 * T ^ 2, s + a * T), T) _
+  apply mem_run_bind_of (x := a) hctrl
+  apply mem_run_bind_of (x := ((p + s * T + a / 2 * T ^ 2, s + a * T), T))
     (line_evolution a ε p s T hs hT hTε hsT)
   exact Set.mem_singleton _
 
@@ -1950,7 +1905,7 @@ theorem dynamicWindowWP_live :
     apply Exists.intro { pos := pr, speed := A * ε }
     apply And.intro ?_ hpr
     rw [dwwp_eq_loop]
-    apply run_bind _ _ (pr, A * ε) _
+    apply mem_run_bind_of (x := (pr, A * ε))
       (reach_run _ _ _ (reach_prepend _ _ _ _ hstep hreach))
     exact Set.mem_singleton _
 
@@ -2257,25 +2212,11 @@ theorem intersection_step_run (A b Vmin ε p s o v a T : ℝ)
     (p + s * T + a / 2 * T ^ 2, s + a * T, o + v * T, v) ∈
       SetM.run (intersectionStep A b Vmin ε (p, s, o, v)) := by
   unfold intersectionStep
-  apply run_bind _ _ 0 _ (driveActual_mem A b 0 (by linarith) hA)
-  apply run_bind _ _ a _ hctrl
-  apply run_bind _ _ ((p + s * T + a / 2 * T ^ 2, s + a * T, o + v * T, v), T) _
+  apply mem_run_bind_of (x := 0) (driveActual_mem A b 0 (by linarith) hA)
+  apply mem_run_bind_of (x := a) hctrl
+  apply mem_run_bind_of (x := ((p + s * T + a / 2 * T ^ 2, s + a * T, o + v * T, v), T))
     (intersection_evolution a ε Vmin p s o v T hs hv hT hTε hsT)
   exact Set.mem_singleton _
-
-theorem repeatStep_add {σ : Type} (step : σ → SetM σ) (n m : ℕ) (x : σ) :
-    repeatStep step (n + m) x = (do let y ← repeatStep step n x; repeatStep step m y) := by
-  induction n generalizing x with
-  | zero => simp [repeatStep]
-  | succ n ih => simp [repeatStep, Nat.succ_add, ih, bind_assoc]
-
-theorem reach_trans {σ : Type} (step : σ → SetM σ) (x y z : σ)
-    (hxy : Reach step x y) (hyz : Reach step y z) : Reach step x z := by
-  obtain ⟨n, hn⟩ := hxy
-  obtain ⟨m, hm⟩ := hyz
-  apply Exists.intro (n + m)
-  rw [repeatStep_add]
-  exact run_bind _ _ y z hn hm
 
 theorem intersection_wait_reach (A b Vmin ε p v : ℝ)
     (hA : 0 ≤ A) (hb : 0 ≤ b) (_hV : 0 < Vmin) (hε : 0 < ε) (hv : Vmin ≤ v) (n : ℕ) :
@@ -2357,7 +2298,7 @@ theorem dynamicWindowCX_live :
     apply Exists.intro { pos := pr, speed := A * ε, posObs := or_, vObs := v }
     apply And.intro ?_ hpr
     rw [dwcx_eq_loop]
-    apply run_bind _ _ (pr, A * ε, or_, v) _
+    apply mem_run_bind_of (x := (pr, A * ε, or_, v))
       (reach_run _ _ _ (reach_trans _ _ _ _ hwait (reach_prepend _ _ _ _ hstep hcoast)))
     exact Set.mem_singleton _
 

@@ -13,7 +13,7 @@ noncomputable section
 
 open CPSLib
 open ACASX.Extra.Immediate.Simulation
-  (cast_sign exactStep_cast mem_bind_iff mem_ensure_iff mem_pure_iff)
+  (cast_sign exactStep_cast)
 
 namespace ACASX.Extra.Safeable.Simulation
 
@@ -173,7 +173,7 @@ private theorem flightR_mem (p : Parameters) (horizon : 0 ≤ p.horizon)
     after ∈ SetM.run (flightR p horizon advisory.toReal (commandToReal command) state.toReal) ↔
       AdmissibleQ p advisory state command ∧ after = (flightEndQ p state command).toReal := by
   rw [flightEnd_cast]
-  simp only [flightR, mem_bind_iff, mem_ensure_iff, mem_pure_iff, exists_and_left, exists_const,
+  simp only [flightR, mem_run_bind, mem_run_ensure, mem_run_pure, exists_and_left, exists_const,
     commandToReal, TimedState.toReal, domainClocked, Safeable.flight, TimeHorizon.includes,
     Parameters.duration, sub_zero]
   constructor
@@ -243,7 +243,7 @@ private theorem flightsR_mem (p : Parameters) (horizon : 0 ≤ p.horizon)
   | nil =>
     simp [flightsR, flightsQ]
   | cons command commands ih =>
-    rw [List.map_cons, flightsR_cons, mem_bind_iff, flightsQ_cons]
+    rw [List.map_cons, flightsR_cons, mem_run_bind, flightsQ_cons]
     simp only [flightR_mem]
     by_cases h : AdmissibleQ p advisory state command
     · simpa only [h, true_and, ite_true, exists_eq_left] using
@@ -278,7 +278,7 @@ private theorem roundsR_mem (p : Parameters) (bounds : BoundsQ p) (horizon : 0 �
     simp [safeableResponseProgR, roundsQ, TimedState.toReal, priorResult]
   | cons round rounds ih =>
     rw [List.map_cons, progR_cons, roundsQ_cons]
-    simp only [mem_bind_iff, mem_ensure_iff, exists_and_left, exists_const, Round.toReal]
+    simp only [mem_run_bind, mem_run_ensure, exists_and_left, exists_const, Round.toReal]
     let reset : TimedState := { state with clock := 0 }
     have hreset : reset.toReal = (state.toReal.1, 0) := by simp [reset, TimedState.toReal]
     rw [← hreset]
@@ -331,24 +331,6 @@ theorem progQ_equiv_real (p : Parameters) (rounds : List Round) (bounds : Bounds
 
 /-! ## Equivalence with the original hybrid program -/
 
-private theorem setM_ext {α : Type} {x y : SetM α}
-    (h : ∀ a, a ∈ SetM.run x ↔ a ∈ SetM.run y) : x = y :=
-  Set.ext h
-
-private theorem mem_choose_iff (x : α) : x ∈ SetM.run (choose α) ↔ True :=
-  iff_true_intro (Set.mem_univ x)
-
-private theorem mem_evolve_iff [Evolvable α σ]
-    (ode : α) (domain : σ → Prop) (initial final : σ) :
-    final ∈ SetM.run (evolve ode domain initial) ↔
-      ∃ T ≥ (0 : ℝ), ∃ path : ℝ → σ,
-        IsEvolution path (Evolvable.denotation ode) domain initial T ∧ final = path T := by
-  unfold evolve evolveSemantic
-  change (final ∈ ⋃ T ∈ {d : ℝ | 0 ≤ d},
-    ⋃ path ∈ {f : ℝ → σ |
-      IsEvolution f (Evolvable.denotation ode) domain initial T}, {path T}) ↔ _
-  simp only [Set.mem_iUnion, Set.mem_ofPred_eq, Set.mem_singleton_iff, exists_prop]
-
 private def originalFlight (p : Parameters) (horizon : 0 ≤ p.horizon)
     (advisory : TwoSidedAdvisory) (state : Encounter × ℝ) : SetM (Encounter × ℝ) := do
   let a ← choose ℝ
@@ -361,10 +343,10 @@ private theorem originalFlight_eq (p : Parameters) (horizon : 0 ≤ p.horizon)
     (advisory : TwoSidedAdvisory) (state : Encounter × ℝ) :
     originalFlight p horizon advisory state =
       (choose CommandR >>= fun command => flightR p horizon advisory command state) := by
-  apply setM_ext
+  apply SetM.ext
   intro after
-  simp only [originalFlight, flightR, mem_bind_iff, mem_ensure_iff, mem_pure_iff,
-    exists_and_left, exists_const, mem_evolve_iff, mem_choose_iff, true_and]
+  simp only [originalFlight, flightR, mem_run_bind, mem_run_ensure, mem_run_pure,
+    exists_and_left, exists_const, mem_evolve_iff, mem_run_choose, true_and]
   constructor
   · rintro ⟨a, _, ⟨T, hT, path, hevo, rfl⟩, rfl⟩
     have solution : ∀ t ∈ Set.Icc 0 T,
@@ -422,28 +404,28 @@ private theorem countLoop_mem {α σ : Type} (step : α → σ → SetM σ) (slo
       | nil => exact h
       | cons => simp at hlen
   | cons slot slots ih =>
-    simp only [runList_cons, mem_bind_iff, mem_choose_iff, true_and]
+    simp only [runList_cons, mem_run_bind, mem_run_choose, true_and]
     constructor
     · rintro ⟨next, ⟨a, ha⟩, htail⟩
       obtain ⟨tail, hlen, hrun⟩ := (ih next).mp htail
       refine ⟨a :: tail, by simp [hlen], ?_⟩
-      rw [runList_cons, mem_bind_iff]
+      rw [runList_cons, mem_run_bind]
       exact ⟨next, ha, hrun⟩
     · rintro ⟨choices, hlen, hrun⟩
       cases choices with
       | nil => simp at hlen
       | cons a tail =>
-        rw [runList_cons, mem_bind_iff] at hrun
+        rw [runList_cons, mem_run_bind] at hrun
         obtain ⟨next, ha, htail⟩ := hrun
         exact ⟨next, ⟨a, ha⟩, (ih next).mpr ⟨tail, by simpa using hlen, htail⟩⟩
 
 private theorem runCount_eq {α σ : Type} (step : α → σ → SetM σ) (state : σ) :
     runCount (fun current => choose α >>= fun a => step a current) state =
       (choose (List α) >>= fun choices => runList step choices state) := by
-  apply setM_ext
+  apply SetM.ext
   intro final
   simp only [runCount, Std.Legacy.Range.forIn_eq_forIn_range', Std.Legacy.Range.size,
-    Nat.sub_zero, Nat.add_sub_cancel, Nat.div_one, mem_bind_iff, mem_choose_iff, true_and]
+    Nat.sub_zero, Nat.add_sub_cancel, Nat.div_one, mem_run_bind, mem_run_choose, true_and]
   change (∃ n, final ∈ SetM.run (runList (fun _ current => choose α >>= fun a => step a current)
     (List.range' 0 n) state)) ↔ _
   simp only [countLoop_mem, List.length_range']
@@ -480,15 +462,15 @@ private theorem originalRound_eq (p : Parameters) (horizon : 0 ≤ p.horizon)
     (state : Encounter × TwoSidedAdvisory × ℝ) :
     originalRound p horizon state =
       (choose RoundR >>= fun round => roundR p horizon round state) := by
-  apply setM_ext
+  apply SetM.ext
   intro final
   have flightEq (adv : TwoSidedAdvisory) :
       originalFlight p horizon adv =
         fun current => choose CommandR >>= fun command => flightR p horizon adv command current :=
     funext (originalFlight_eq p horizon adv)
   simp only [originalRound, roundR, flightEq, runCount_eq, flightsR_eq_runList, bind_assoc,
-    mem_bind_iff, mem_ensure_iff, mem_pure_iff, exists_and_left, exists_const,
-    mem_choose_iff, true_and]
+    mem_run_bind, mem_run_ensure, mem_run_pure, exists_and_left, exists_const,
+    mem_run_choose, true_and]
   constructor
   · rintro ⟨advisory, hsafe, commands, after, hafter, rfl⟩
     exact ⟨⟨advisory, commands⟩, hsafe, after, hafter, rfl⟩
@@ -539,7 +521,7 @@ theorem progQ_refines_original (p : Parameters) (rounds : List Round) (bounds : 
   have realRun := (progQ_equiv_real p rounds bounds initial advisory).subset run
   apply (progR_equiv_original p bounds.2.2
     initial.encounter.toReal advisory.toReal (initial.clock : ℝ)).subset
-  exact (mem_bind_iff _ _ _).mpr
+  exact (mem_run_bind _ _ _).mpr
     ⟨rounds.map Round.toReal, Set.mem_univ _, realRun⟩
 
 /-- At a clock within the horizon, the executable initial guard agrees with the HP guard. -/

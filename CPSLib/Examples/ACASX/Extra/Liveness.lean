@@ -44,17 +44,12 @@ theorem flight_evolution (initial : Encounter) (advisory : Advisory) (rv alo a T
   exact ⟨by simp [flight, displacement], compliance,
     fun t _ => (flight_derivative initial rv a t).hasDerivWithinAt⟩
 
-private theorem bind_mem {α β : Type} (p : SetM α) (f : α → SetM β)
-    (x : α) (y : β) (hx : x ∈ SetM.run p) (hy : y ∈ SetM.run (f x)) :
-    y ∈ SetM.run (p >>= f) :=
-  Set.mem_iUnion.mpr ⟨x, Set.mem_iUnion.mpr ⟨hx, hy⟩⟩
-
 /-- The zero-iteration result exists for every input, including unsafe inputs. -/
 theorem zero_iterations (rp hp rv alo : ℝ) (initial : Encounter) (advisory : Advisory) :
     (⟨initial, advisory⟩ : Result) ∈
       SetM.run (immediateResponseProg rp hp rv alo initial advisory) := by
   unfold immediateResponseProg
-  apply bind_mem _ _ 0 _ (Set.mem_univ _)
+  apply mem_run_bind_of (x := 0) (Set.mem_univ _)
   simp only [Std.Legacy.Range.forIn_eq_forIn_range', Std.Legacy.Range.size]
   norm_num only [List.range', List.forIn_nil, pure_bind]
   exact Set.mem_singleton _
@@ -67,15 +62,15 @@ theorem one_iteration (rp hp rv alo a T : ℝ) (initial : Encounter) (advisory :
     (⟨arrival initial rv a T, advisory⟩ : Result) ∈
       SetM.run (immediateResponseProg rp hp rv alo initial advisory) := by
   unfold immediateResponseProg
-  apply bind_mem _ _ 1 _ (Set.mem_univ _)
+  apply mem_run_bind_of (x := 1) (Set.mem_univ _)
   simp only [Std.Legacy.Range.forIn_eq_forIn_range', Std.Legacy.Range.size]
   norm_num only [List.range', List.forIn_cons, List.forIn_nil]
   simp only [bind_assoc]
-  apply bind_mem _ _ false _ (Set.mem_univ _)
+  apply mem_run_bind_of (x := false) (Set.mem_univ _)
   simp only [Bool.false_eq_true, ↓reduceIte]
   simp only [bind_assoc]
-  apply bind_mem _ _ a _ (Set.mem_univ _)
-  apply bind_mem _ _ (flight initial rv a T) _
+  apply mem_run_bind_of (x := a) (Set.mem_univ _)
+  apply mem_run_bind_of (x := flight initial rv a T)
     (SemanticODE.mem_evolveSemantic _ _ _ T _ hT
       (flight_evolution initial advisory rv alo a T compliance))
   simp only [pure_bind]
@@ -183,11 +178,6 @@ theorem flight_evolution (initial : Encounter) (advisory : TwoSidedAdvisory)
     fun t _ => (flight_derivative initial rv a 0 t).hasDerivWithinAt⟩
   simpa [flight, domainClocked, TimeHorizon.includes] using domain
 
-private theorem bind_mem {α β : Type} (p : SetM α) (f : α → SetM β)
-    (x : α) (y : β) (hx : x ∈ SetM.run p) (hy : y ∈ SetM.run (f x)) :
-    y ∈ SetM.run (p >>= f) :=
-  Set.mem_iUnion.mpr ⟨x, Set.mem_iUnion.mpr ⟨hx, hy⟩⟩
-
 /-- Zero outer iterations preserve the initial encounter, advisory, and clock. -/
 theorem zero_iterations (rp hp rv alo aup : ℝ) (duration : Duration) (vloEx vupEx : ℝ)
     (initial : Encounter) (advisory : TwoSidedAdvisory) (clock : ℝ) :
@@ -195,7 +185,7 @@ theorem zero_iterations (rp hp rv alo aup : ℝ) (duration : Duration) (vloEx vu
       SetM.run (safeableResponseProg rp hp rv alo aup duration vloEx vupEx
         initial advisory clock) := by
   unfold safeableResponseProg clockedResponseProg
-  apply bind_mem _ _ 0 _ (Set.mem_univ _)
+  apply mem_run_bind_of (x := 0) (Set.mem_univ _)
   simp only [Std.Legacy.Range.forIn_eq_forIn_range', Std.Legacy.Range.size]
   norm_num only [List.range', List.forIn_nil, pure_bind]
   exact Set.mem_singleton _
@@ -213,17 +203,17 @@ theorem one_round (rp hp rv alo aup : ℝ) (duration : Duration) (vloEx vupEx : 
       ∈ SetM.run (safeableResponseProg rp hp rv alo aup duration vloEx vupEx
         initial old clock) := by
   unfold safeableResponseProg clockedResponseProg
-  apply bind_mem _ _ 1 _ (Set.mem_univ _)
+  apply mem_run_bind_of (x := 1) (Set.mem_univ _)
   simp only [Std.Legacy.Range.forIn_eq_forIn_range', Std.Legacy.Range.size]
   norm_num only [List.range', List.forIn_cons, List.forIn_nil]
   simp only [bind_assoc]
-  apply bind_mem _ _ advisory _ (Set.mem_univ _)
-  apply bind_mem _ _ () _ (by exact safe)
-  apply bind_mem _ _ 1 _ (Set.mem_univ _)
+  apply mem_run_bind_of (x := advisory) (Set.mem_univ _)
+  apply mem_run_bind_of (x := ()) (by exact safe)
+  apply mem_run_bind_of (x := 1) (Set.mem_univ _)
   norm_num only [List.range', List.forIn_cons, List.forIn_nil]
   simp only [bind_assoc, pure_bind]
-  apply bind_mem _ _ a _ (Set.mem_univ _)
-  apply bind_mem _ _ (flight initial rv a 0 T) _
+  apply mem_run_bind_of (x := a) (Set.mem_univ _)
+  apply mem_run_bind_of (x := flight initial rv a 0 T)
     (SemanticODE.mem_evolveSemantic _ _ _ T _ hT evolution)
   change _ ∈ ({_} : Set TimedResult)
   simp [flight, Immediate.arrival, Immediate.flight]

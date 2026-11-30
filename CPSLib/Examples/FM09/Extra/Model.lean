@@ -1,5 +1,7 @@
 import CPSLib.Examples.FM09.Model
 
+noncomputable section
+
 open CPSLib
 
 namespace FM09

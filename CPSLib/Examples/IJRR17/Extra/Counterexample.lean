@@ -100,7 +100,7 @@ theorem collision_evolution :
 theorem obstacle_control_zero_updates (O : Set Obstacle) (V : Obstacle → ℝ)
     (v : Obstacle → Vec2) : v ∈ SetM.run (ctrl_obstacles O V v) := by
   unfold ctrl_obstacles
-  apply run_bind _ _ 0 _ (Set.mem_univ _)
+  apply mem_run_bind_of (x := 0) (Set.mem_univ _)
   simp [Std.Legacy.Range.forIn_eq_forIn_range', Std.Legacy.Range.size]
 
 theorem accelerating_control :
@@ -109,10 +109,10 @@ theorem accelerating_control :
         (robotPosition 0) (fun _ => obstacleStart) 0 0 1) := by
   apply Or.inr
   apply Or.inr
-  apply run_bind _ _ 1 _ (driveActual_mem 1 1 1 (by norm_num) le_rfl)
-  apply run_bind _ _ (0 : ℝ) _ (by exact ⟨by norm_num, le_rfl⟩)
-  apply run_bind _ _ (1 : ℝ) _ (by exact ⟨by norm_num, by norm_num⟩)
-  apply run_bind _ _ () _ ?_
+  apply mem_run_bind_of (x := 1) (driveActual_mem 1 1 1 (by norm_num) le_rfl)
+  apply mem_run_bind_of (x := (0 : ℝ)) (by exact ⟨by norm_num, le_rfl⟩)
+  apply mem_run_bind_of (x := (1 : ℝ)) (by exact ⟨by norm_num, by norm_num⟩)
+  apply mem_run_bind_of (x := ()) ?_
   · exact Set.mem_singleton _
   · change ∀ i : Obstacle, i ∈ Set.univ →
       actualMargin 1 0 1 0 1 < infNorm (robotPosition 0 - obstacleStart)
@@ -129,12 +129,12 @@ theorem collision_run :
         (robotPosition 0) (robotDirection 0) (fun _ => obstacleStart)
         (fun _ => obstacleVelocity) 0 0 1) := by
   unfold dynamicWindowNobs
-  apply run_bind _ _ (1 : ℕ) _ (Set.mem_univ _)
+  apply mem_run_bind_of (x := (1 : ℕ)) (Set.mem_univ _)
   simp only [Std.Legacy.Range.forIn_eq_forIn_range', Std.Legacy.Range.size]
   norm_num only [List.range', List.forIn_cons, List.forIn_nil, bind_assoc, pure_bind]
-  apply run_bind _ _ (fun _ => obstacleVelocity) _ (obstacle_control_zero_updates _ _ _)
-  apply run_bind _ _ ((1 : ℝ), (0 : ℝ), (1 : ℝ)) _ accelerating_control
-  exact run_bind _ _ _ _ collision_evolution (Set.mem_singleton _)
+  apply mem_run_bind_of (x := fun _ => obstacleVelocity) (obstacle_control_zero_updates _ _ _)
+  apply mem_run_bind_of (x := ((1 : ℝ), (0 : ℝ), (1 : ℝ))) accelerating_control
+  exact mem_run_bind_of collision_evolution (Set.mem_singleton _)
 
 /--
 A successful run refutes the printed journal claim without initial obstacle-velocity

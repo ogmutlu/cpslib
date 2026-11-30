@@ -4,14 +4,53 @@ import Mathlib.Analysis.Calculus.LocalExtr.Basic
 /-!
 # Helpers
 
-General facts used across the standard library: an ODE no-crossing rule, differential
-refinement (`dR`) and differential cut as an equivalence (`Equiv.dC`), and lemmas about
-loops over ranges in `SetM`.
+General facts used across the standard library and the examples: membership in an evolution,
+an ODE no-crossing rule, differential refinement (`dR`) and differential cut as an equivalence
+(`Equiv.dC`), two derivative facts, lemmas about loops over ranges in `SetM`, and finite runs of
+a step function (`repeatStep`, `Reach`).
 -/
 
 namespace CPSLib
 
 open Std.WP
+
+/-! ## Evolutions -/
+
+/-- A state is reached by an evolution exactly when some trajectory witnesses it. -/
+theorem mem_evolve_iff [Evolvable α σ] (ode : α) (dom : σ → Prop) (s s' : σ) :
+    s' ∈ SetM.run (evolve ode dom s) ↔
+      ∃ d : ℝ, 0 ≤ d ∧ ∃ traj : ℝ → σ,
+        IsEvolution traj (Evolvable.denotation ode) dom s d ∧ traj d = s' := by
+  unfold evolve evolveSemantic
+  change s' ∈ ⋃ duration ∈ {duration : ℝ | 0 ≤ duration},
+      ⋃ trajectory ∈ {trajectory : ℝ → σ |
+        IsEvolution trajectory (Evolvable.denotation ode) dom s duration},
+        {trajectory duration} ↔ _
+  simp only [Set.mem_iUnion, Set.mem_singleton_iff, Set.mem_ofPred_eq, exists_prop]
+  constructor
+  · rintro ⟨d, hd, traj, htraj, rfl⟩
+    exact ⟨d, hd, traj, htraj, rfl⟩
+  · rintro ⟨d, hd, traj, htraj, rfl⟩
+    exact ⟨d, hd, traj, htraj, rfl⟩
+
+/-- Forgetting the clock: a clocked evolution whose domain ignores the clock is an evolution. -/
+theorem mem_evolve_of_clocked {D S : Type} [Evolvable D S] (ode : D) (dom : S → Prop)
+    {s s' : S} {d : ℝ}
+    (h : (s', d) ∈ SetM.run (evolve (ode, timeODE) (fun p : S × ℝ => dom p.1) (s, 0))) :
+    s' ∈ SetM.run (evolve ode dom s) := by
+  obtain ⟨d', hd, traj, hEvol, hEnd⟩ := (mem_evolve_iff _ _ _ _).mp h
+  exact (mem_evolve_iff _ _ _ _).mpr ⟨d', hd, fun τ => (traj τ).1,
+    ⟨congrArg Prod.fst hEvol.1, hEvol.2.1, hEvol.2.2.1⟩, congrArg Prod.fst hEnd⟩
+
+/-- Every point along an evolution is itself a final state of the evolution. -/
+theorem evolve_prefix_closed [Evolvable α σ]
+    (ode : α) (domain : σ → Prop) (st : σ) (T : ℝ) (trajectory : ℝ → σ)
+    (hevol : IsEvolution trajectory (Evolvable.denotation ode) domain st T) :
+    ∀ t ∈ Set.Icc 0 T, trajectory t ∈ SetM.run (evolve ode domain st) := by
+  intro t ht
+  have hsub : Set.Icc 0 t ⊆ Set.Icc 0 T := Set.Icc_subset_Icc_right ht.2
+  exact (mem_evolve_iff _ _ _ _).mpr ⟨t, ht.1, trajectory, ⟨hevol.1,
+    fun τ hτ => hevol.2.1 τ (hsub hτ), Evolvable.rest_closed ode trajectory hsub hevol.2.2⟩, rfl⟩
 
 /-- An initially negative observable stays negative if its derivative is strictly
 negative at every domain state where the observable is nonnegative. -/
@@ -52,16 +91,9 @@ theorem dR [Evolvable α σ]
     (hdom : ∀ st, H₁ st → H₂ st) :
     ∀ st, pre st → SetM.run (evolve ode H₁ st) ⊆ SetM.run (evolve ode H₂ st) := by
   intro st _ final hfinal
-  change final ∈
-    ⋃ duration ∈ {duration : ℝ | 0 ≤ duration},
-      ⋃ trajectory ∈ {trajectory : ℝ → σ |
-        IsEvolution trajectory (Evolvable.denotation ode) H₁ st duration},
-        {trajectory duration} at hfinal
-  simp only [Set.mem_iUnion, Set.mem_singleton_iff] at hfinal
-  rcases hfinal with ⟨duration, hduration, trajectory, hEvolution, rfl⟩
-  exact SemanticODE.mem_evolveSemantic (Evolvable.denotation ode) H₂ st
-    duration trajectory hduration
-    ⟨hEvolution.1, fun t ht => hdom (trajectory t) (hEvolution.2.1 t ht), hEvolution.2.2⟩
+  obtain ⟨duration, hduration, trajectory, hEvolution, rfl⟩ := (mem_evolve_iff _ _ _ _).mp hfinal
+  exact (mem_evolve_iff _ _ _ _).mpr ⟨duration, hduration, trajectory,
+    ⟨hEvolution.1, fun t ht => hdom _ (hEvolution.2.1 t ht), hEvolution.2.2⟩, rfl⟩
 
 /-- Rule `(DC)` (Differential Cut as Equivalence) -/
 theorem Equiv.dC [Evolvable α σ] {ode : α} {H₁ H₂ : σ → Prop} {pre : σ → Prop}
@@ -72,28 +104,55 @@ theorem Equiv.dC [Evolvable α σ] {ode : α} {H₁ H₂ : σ → Prop} {pre : �
   intro initial hPre
   apply Set.Subset.antisymm
   · intro final hfinal
-    change final ∈
-      ⋃ duration ∈ {duration : ℝ | 0 ≤ duration},
-        ⋃ trajectory ∈ {trajectory : ℝ → σ |
-          IsEvolution trajectory (Evolvable.denotation ode) H₁ initial duration},
-          {trajectory duration} at hfinal
-    simp only [Set.mem_iUnion, Set.mem_singleton_iff] at hfinal
-    rcases hfinal with ⟨duration, hduration, trajectory, hEvolution, rfl⟩
-    have hCutAlong : ∀ t ∈ Set.Icc (0 : ℝ) duration, H₂ (trajectory t) := by
-      intro t ht
-      have hSubset : Set.Icc (0 : ℝ) t ⊆ Set.Icc (0 : ℝ) duration :=
-        fun u hu => ⟨hu.1, hu.2.trans ht.2⟩
-      have hPrefix : IsEvolution trajectory (Evolvable.denotation ode) H₁ initial t :=
-        ⟨hEvolution.1,
-         fun u hu => hEvolution.2.1 u (hSubset hu),
-         Evolvable.rest_closed ode trajectory hSubset hEvolution.2.2⟩
-      exact hcut initial hPre (trajectory t)
-        (SemanticODE.mem_evolveSemantic (Evolvable.denotation ode) H₁ initial t
-          trajectory ht.1 hPrefix)
-    exact SemanticODE.mem_evolveSemantic (Evolvable.denotation ode)
-      (fun st => H₁ st ∧ H₂ st) initial duration trajectory hduration
-      ⟨hEvolution.1, fun t ht => ⟨hEvolution.2.1 t ht, hCutAlong t ht⟩, hEvolution.2.2⟩
+    obtain ⟨duration, hduration, trajectory, hEvolution, rfl⟩ :=
+      (mem_evolve_iff _ _ _ _).mp hfinal
+    have hCutAlong : ∀ t ∈ Set.Icc (0 : ℝ) duration, H₂ (trajectory t) := fun t ht =>
+      hcut initial hPre (trajectory t)
+        (evolve_prefix_closed ode H₁ initial duration trajectory hEvolution t ht)
+    exact (mem_evolve_iff _ _ _ _).mpr ⟨duration, hduration, trajectory,
+      ⟨hEvolution.1, fun t ht => ⟨hEvolution.2.1 t ht, hCutAlong t ht⟩, hEvolution.2.2⟩, rfl⟩
   · exact dR (pre := pre) (fun _ h => h.1) initial hPre
+
+/-! ## Derivatives -/
+
+/-- A function with zero derivative on `[0, T]` has the same value at both ends. -/
+theorem constant_of_zero_derivative {E : Type} [NormedAddCommGroup E] [NormedSpace ℝ E]
+    (f : ℝ → E) (T : ℝ) (hT : 0 ≤ T)
+    (hf : ∀ t ∈ Set.Icc 0 T, HasDerivWithinAt f 0 (Set.Icc 0 T) t) : f T = f 0 := by
+  have hbound := norm_image_sub_le_of_norm_deriv_le_segment' hf
+    (C := 0) (fun _ _ => by simp) T ⟨hT, le_rfl⟩
+  simpa only [zero_mul, norm_le_zero_iff, sub_eq_zero] using hbound
+
+/-- Derivative through a `min`: it suffices that both branches have the same derivative
+wherever they are the minimum. -/
+theorem min_comp_deriv {r q : ℝ → ℝ} {F : ℝ → ℝ → ℝ}
+    {s : Set ℝ} {x k : ℝ}
+    (hr : ContinuousWithinAt r s x) (hq : ContinuousWithinAt q s x)
+    (hleft : r x ≤ q x → HasDerivWithinAt (fun y => F y (r y)) k s x)
+    (hright : q x ≤ r x → HasDerivWithinAt (fun y => F y (q y)) k s x) :
+    HasDerivWithinAt (fun y => F y (min (r y) (q y))) k s x := by
+  rcases lt_trichotomy (r x) (q x) with h | h | h
+  · apply (hleft h.le).congr_of_eventuallyEq
+    · exact (hr.eventually_lt hq h).mono fun y hy => by dsimp; rw [min_eq_left hy.le]
+    · rw [min_eq_left h.le]
+  · have hl : HasDerivWithinAt (fun y => F y (min (r y) (q y))) k
+        (s ∩ {y | r y ≤ q y}) x := by
+      apply ((hleft h.le).mono Set.inter_subset_left).congr
+      · intro y hy; rw [min_eq_left hy.2]
+      · rw [min_eq_left h.le]
+    have hg : HasDerivWithinAt (fun y => F y (min (r y) (q y))) k
+        (s ∩ {y | q y ≤ r y}) x := by
+      apply ((hright h.ge).mono Set.inter_subset_left).congr
+      · intro y hy; rw [min_eq_right hy.2]
+      · rw [min_eq_right h.ge]
+    apply (hl.union hg).mono
+    intro y hy
+    rcases le_total (r y) (q y) with h | h
+    · exact Or.inl ⟨hy, h⟩
+    · exact Or.inr ⟨hy, h⟩
+  · apply (hright h.le).congr_of_eventuallyEq
+    · exact (hq.eventually_lt hr h).mono fun y hy => by dsimp; rw [min_eq_right hy.le]
+    · rw [min_eq_right h.le]
 
 /-! ## Loops over ranges -/
 
@@ -132,5 +191,66 @@ theorem map_forIn_range {σ τ : Type v} (project : σ → τ)
   | succ n ih =>
     rw [forIn_range_succ step, forIn_range_succ step', map_bind, ← ih, bind_map_left]
     simp only [hStep]
+
+/-! ## Finite runs
+
+Safety contracts quantify over all runs; liveness and counterexamples need one successful run.
+`repeatStep step n` takes exactly `n` steps, `finiteLoop` a nondeterministic number of them, and
+`Reach step x y` says that some number of steps leads from `x` to `y`. -/
+
+def repeatStep {σ : Type} (step : σ → SetM σ) : ℕ → σ → SetM σ
+  | 0, x => pure x
+  | n + 1, x => do
+      let y ← step x
+      repeatStep step n y
+
+theorem forIn_list_repeat {α σ : Type} (step : σ → SetM σ) (xs : List α) (x : σ) :
+    forIn xs x (fun _ st => do let next ← step st; pure (ForInStep.yield next)) =
+      repeatStep step xs.length x := by
+  induction xs generalizing x with
+  | nil => simp [repeatStep]
+  | cons a xs ih =>
+    simp only [List.forIn_cons, bind_assoc, pure_bind]
+    simp only [ih, List.length_cons, repeatStep]
+
+theorem forIn_range_repeat {σ : Type} (step : σ → SetM σ) (n : ℕ) (x : σ) :
+    forIn [:n] x (fun _ st => do let next ← step st; pure (ForInStep.yield next)) =
+      repeatStep step n x := by
+  rw [Std.Legacy.Range.forIn_eq_forIn_range', forIn_list_repeat]
+  simp [Std.Legacy.Range.size]
+
+theorem repeatStep_add {σ : Type} (step : σ → SetM σ) (n m : ℕ) (x : σ) :
+    repeatStep step (n + m) x = (do let y ← repeatStep step n x; repeatStep step m y) := by
+  induction n generalizing x with
+  | zero => simp [repeatStep]
+  | succ n ih => simp [repeatStep, Nat.succ_add, ih, bind_assoc]
+
+def finiteLoop {σ : Type} (step : σ → SetM σ) (x : σ) : SetM σ := do
+  let n ← choose ℕ
+  repeatStep step n x
+
+def Reach {σ : Type} (step : σ → SetM σ) (x y : σ) : Prop :=
+  ∃ n, y ∈ SetM.run (repeatStep step n x)
+
+theorem reach_refl {σ : Type} (step : σ → SetM σ) (x : σ) : Reach step x x :=
+  ⟨0, Set.mem_singleton x⟩
+
+theorem reach_prepend {σ : Type} (step : σ → SetM σ) (x y z : σ)
+    (hxy : y ∈ SetM.run (step x)) (hyz : Reach step y z) : Reach step x z := by
+  obtain ⟨n, hn⟩ := hyz
+  exact ⟨n + 1, mem_run_bind_of hxy hn⟩
+
+theorem reach_trans {σ : Type} (step : σ → SetM σ) (x y z : σ)
+    (hxy : Reach step x y) (hyz : Reach step y z) : Reach step x z := by
+  obtain ⟨n, hn⟩ := hxy
+  obtain ⟨m, hm⟩ := hyz
+  apply Exists.intro (n + m)
+  rw [repeatStep_add]
+  exact mem_run_bind_of hn hm
+
+theorem reach_run {σ : Type} (step : σ → SetM σ) (x y : σ)
+    (h : Reach step x y) : y ∈ SetM.run (finiteLoop step x) := by
+  obtain ⟨n, hn⟩ := h
+  exact mem_run_bind_of (Set.mem_univ n) hn
 
 end CPSLib

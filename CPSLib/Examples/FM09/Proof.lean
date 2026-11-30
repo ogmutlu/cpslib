@@ -1,5 +1,6 @@
 import CPSLib.Examples.FM09.Model
 import CPSLib.Tactic.OdeDeriv
+import CPSLib.Stdlib.Helpers
 
 noncomputable section
 
@@ -59,16 +60,6 @@ open Defs
 theorem inner_perp_self (v : Vec2) : ⟪v, perp v⟫ = 0 := by
   simp [PiLp.inner_apply, Fin.sum_univ_two, perp]
   ring
-
-theorem evolve_prefix_closed {α σ : Type} [Evolvable α σ]
-    (ode : α) (domain : σ → Prop) (st : σ) (T : ℝ) (trajectory : ℝ → σ)
-    (_hT : 0 ≤ T) (hevol : IsEvolution trajectory (Evolvable.denotation ode) domain st T) :
-    ∀ t ∈ Set.Icc 0 T, trajectory t ∈ SetM.run (evolve ode domain st) := by
-  intro t ht
-  apply SemanticODE.mem_evolveSemantic _ domain st t trajectory ht.1
-  have hsub : Set.Icc 0 t ⊆ Set.Icc 0 T := Set.Icc_subset_Icc_right ht.2
-  exact ⟨hevol.1, fun τ hτ => hevol.2.1 τ (hsub hτ),
-    Evolvable.rest_closed ode trajectory hsub hevol.2.2⟩
 
 noncomputable def speedGap (s : ℝ) : Vec2 × Vec2 × Vec2 × Vec2 → ℝ := fun (_, d, _, _) =>
   ‖d‖ ^ 2 - s ^ 2
@@ -325,13 +316,6 @@ theorem straightTrajectory_evolution (x d y e : Vec2) (T : ℝ) :
   have hy := ((hasDerivAt_id t).smul_const e).const_add y
   simpa using (hx.prodMk ((hasDerivAt_const t d).prodMk
     (hy.prodMk (hasDerivAt_const t e)))).hasDerivWithinAt
-
-theorem constant_of_zero_derivative {E : Type} [NormedAddCommGroup E] [NormedSpace ℝ E]
-    (f : ℝ → E) (T : ℝ) (hT : 0 ≤ T)
-    (hf : ∀ t ∈ Set.Icc 0 T, HasDerivWithinAt f 0 (Set.Icc 0 T) t) : f T = f 0 := by
-  have hbound := norm_image_sub_le_of_norm_deriv_le_segment' hf
-    (C := 0) (fun _ _ => by simp) T ⟨hT, le_rfl⟩
-  simpa only [zero_mul, norm_le_zero_iff, sub_eq_zero] using hbound
 
 noncomputable def rotate (κ t : ℝ) (v : Vec2) : Vec2 :=
   Real.cos (κ * t) • v + Real.sin (κ * t) • perp v
@@ -649,11 +633,6 @@ theorem pairwise_AC3 :
     ?_ (xr, dr, yr, er) hrun
   intro T hT path hevo hradius
   exact entry_evolution_tangent r ω T c x d y e path hr hentry hspeed he hT hevo hradius
-
-theorem bind_mem {α β : Type} {p : SetM α} {q : α → SetM β} {a : α} {b : β}
-    (ha : a ∈ SetM.run p) (hb : b ∈ SetM.run (q a)) : b ∈ SetM.run (p >>= q) := by
-  change b ∈ ⋃ a ∈ SetM.run p, SetM.run (q a)
-  exact Set.mem_iUnion_of_mem a (Set.mem_iUnion_of_mem ha hb)
 
 theorem speed_constant_variable (ω : ℝ → ℝ) (v : ℝ → Vec2) (T : ℝ) (hT : 0 ≤ T)
     (hv : ∀ t ∈ Set.Icc 0 T,

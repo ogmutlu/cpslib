@@ -46,32 +46,6 @@ theorem mem_outside_of_frontier (r : EventRegions S) {st : S}
 
 end EventRegions
 
-/-- A state is reached by an evolution exactly when some trajectory witnesses it. -/
-theorem mem_evolve_iff {α σ : Type} [Evolvable α σ] (ode : α) (dom : σ → Prop) (s s' : σ) :
-    s' ∈ SetM.run (evolve ode dom s) ↔
-      ∃ d : ℝ, 0 ≤ d ∧ ∃ traj : ℝ → σ,
-        IsEvolution traj (Evolvable.denotation ode) dom s d ∧ traj d = s' := by
-  unfold evolve evolveSemantic
-  change s' ∈ ⋃ duration ∈ {duration : ℝ | 0 ≤ duration},
-      ⋃ trajectory ∈ {trajectory : ℝ → σ |
-        IsEvolution trajectory (Evolvable.denotation ode) dom s duration},
-        {trajectory duration} ↔ _
-  simp only [Set.mem_iUnion, Set.mem_singleton_iff, Set.mem_ofPred_eq, exists_prop]
-  constructor
-  · rintro ⟨d, hd, traj, htraj, rfl⟩
-    exact ⟨d, hd, traj, htraj, rfl⟩
-  · rintro ⟨d, hd, traj, htraj, rfl⟩
-    exact ⟨d, hd, traj, htraj, rfl⟩
-
-/-- Forgetting the clock: a clocked evolution whose domain ignores the clock is an evolution. -/
-theorem mem_evolve_of_clocked {D S : Type} [Evolvable D S] (ode : D) (dom : S → Prop)
-    {s s' : S} {d : ℝ}
-    (h : (s', d) ∈ SetM.run (evolve (ode, timeODE) (fun p : S × ℝ => dom p.1) (s, 0))) :
-    s' ∈ SetM.run (evolve ode dom s) := by
-  obtain ⟨d', hd, traj, hEvol, hEnd⟩ := (mem_evolve_iff _ _ _ _).mp h
-  exact (mem_evolve_iff _ _ _ _).mpr ⟨d', hd, fun τ => (traj τ).1,
-    ⟨congrArg Prod.fst hEvol.1, hEvol.2.1, hEvol.2.2.1⟩, congrArg Prod.fst hEnd⟩
-
 /-- The environment always has a move. -/
 theorem ControlLoop.environment_total {K S C : Type} (loop : ControlLoop K S C) (k : K) (s : S) :
     (SetM.run (loop.environment k s)).Nonempty :=

@@ -1,6 +1,8 @@
 import CPSLib.Examples.FM09.Extra.Model
 import CPSLib.Examples.FM09.Proof
 
+noncomputable section
+
 open CPSLib
 open Std.WP
 open scoped RealInnerProductSpace
@@ -203,7 +205,7 @@ theorem AC4_live :
   simp only [hfinal] at hradii hrun
   refine ⟨xr, dr, yr, er, ?_, hradii⟩
   unfold entry_f
-  apply bind_mem hrun
+  apply mem_run_bind_of hrun
   simp only [hradii.1, ite_true]
   rfl
 
@@ -233,14 +235,14 @@ theorem AC6_feasible :
     rw [hmul]
   apply Exists.intro ω
   unfold agree_f
-  apply bind_mem (a := c)
+  apply mem_run_bind_of (x := c)
   · trivial
-  apply bind_mem (a := r)
+  apply mem_run_bind_of (x := r)
   · exact hr
-  apply bind_mem (a := ())
+  apply mem_run_bind_of (x := ())
   · exact hentry
   simp only [show Separated (far p r) x y from hsep, ite_true]
-  apply bind_mem (a := ω)
+  apply mem_run_bind_of (x := ω)
   · trivial
   simp only [hspeed, ite_true]
   rfl

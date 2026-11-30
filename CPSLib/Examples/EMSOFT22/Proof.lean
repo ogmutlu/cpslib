@@ -1,5 +1,6 @@
 import CPSLib.Examples.EMSOFT22.Model
 import CPSLib.Tactic.OdeDeriv
+import CPSLib.Stdlib.Helpers
 import Mathlib.Analysis.Calculus.ContDiff.Basic
 import Mathlib.Analysis.SpecialFunctions.Pow.Deriv
 import Mathlib.Analysis.SpecialFunctions.Sqrt
@@ -124,35 +125,6 @@ private theorem airFormula_deriv (params : Parameters)
   · dsimp
     simp only [div_eq_mul_inv, mul_inv_rev]
     ring
-
-private theorem min_comp_deriv {r q : ℝ → ℝ} {F : ℝ → ℝ → ℝ}
-    {s : Set ℝ} {x k : ℝ}
-    (hr : ContinuousWithinAt r s x) (hq : ContinuousWithinAt q s x)
-    (hleft : r x ≤ q x → HasDerivWithinAt (fun y => F y (r y)) k s x)
-    (hright : q x ≤ r x → HasDerivWithinAt (fun y => F y (q y)) k s x) :
-    HasDerivWithinAt (fun y => F y (min (r y) (q y))) k s x := by
-  rcases lt_trichotomy (r x) (q x) with h | h | h
-  · apply (hleft h.le).congr_of_eventuallyEq
-    · exact (hr.eventually_lt hq h).mono fun y hy => by dsimp; rw [min_eq_left hy.le]
-    · rw [min_eq_left h.le]
-  · have hl : HasDerivWithinAt (fun y => F y (min (r y) (q y))) k
-        (s ∩ {y | r y ≤ q y}) x := by
-      apply ((hleft h.le).mono Set.inter_subset_left).congr
-      · intro y hy; rw [min_eq_left hy.2]
-      · rw [min_eq_left h.le]
-    have hg : HasDerivWithinAt (fun y => F y (min (r y) (q y))) k
-        (s ∩ {y | q y ≤ r y}) x := by
-      apply ((hright h.ge).mono Set.inter_subset_left).congr
-      · intro y hy; rw [min_eq_right hy.2]
-      · rw [min_eq_right h.ge]
-    apply (hl.union hg).mono
-    intro y hy
-    rcases le_total (r y) (q y) with h | h
-    · exact Or.inl ⟨hy, h⟩
-    · exact Or.inr ⟨hy, h⟩
-  · apply (hright h.le).congr_of_eventuallyEq
-    · exact (hq.eventually_lt hr h).mono fun y hy => by dsimp; rw [min_eq_right hy.le]
-    · rw [min_eq_right h.le]
 
 private theorem air_deriv (params : Parameters)
     {v ab : ℝ → ℝ} {v' ab' x : ℝ} {s : Set ℝ}
@@ -597,12 +569,16 @@ private theorem split_free_bounds (params : Parameters) (track : Track)
       FreeBounds c q train.p train.v (s.p, s.v, s.ab, s.t) ∧ 0 ≤ s.v ∧ s.t ≤ params.T
   all_goals try simp_all only [SetM.wp_pure, binderNameHint, true_and, and_true]
   · simp [FreeBounds]
-  · rename_i state hstate
-    obtain ⟨ha, ht₀, hvel, hpos⟩ := hstate.2.2.1
+  · rename_i hstate
+    obtain ⟨ha, -⟩ := hstate.2.2.1
+    exact ha
+  · rename_i hstate
+    obtain ⟨-, -, hvel, -⟩ := hstate.2.2.1
+    exact hvel.trans (by gcongr; exact hstate.2.2.2.2)
+  · rename_i hstate
+    obtain ⟨-, ht₀, -, hpos⟩ := hstate.2.2.1
     have hc : 0 ≤ c := hq.trans hqc
-    refine ⟨ha, hvel.trans ?_, hpos.trans ?_⟩
-    · gcongr; exact hstate.2.2.2.2
-    · gcongr <;> exact hstate.2.2.2.2
+    exact hpos.trans (by gcongr <;> exact hstate.2.2.2.2)
   · rename_i state hstate
     exact free_mode_bounds params track train.al c q train.p train.v mode hmax hq hqc hbound
       _ hstate.2.2.1

@@ -4,9 +4,6 @@ import CPSLib.Tactic.EventRegion
 /-!
 # Hybrid models: definitions
 
-Models are defined by filling in structures, and they denote `SetM` programs.
-`meetings/triggered-design.md` explains the choices.
-
 In short:
 - One `Plant` with a mode `K` (use `Unit` when there is none). Its `domain` is where the
   physics is valid. Assumptions about the environment during a flow that read the command

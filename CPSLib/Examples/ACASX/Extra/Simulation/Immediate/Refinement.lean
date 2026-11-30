@@ -203,24 +203,10 @@ theorem simulate_choices (p : Parameters) (initial : State) (advisory : Advisory
 
 /-! ## Equivalence of the rational and real programs -/
 
-@[simp] theorem mem_bind_iff {α β : Type} (xs : SetM α) (f : α → SetM β) (y : β) :
-    y ∈ SetM.run (xs >>= f) ↔ ∃ x ∈ SetM.run xs, y ∈ SetM.run (f x) := by
-  change y ∈ ⋃ x ∈ SetM.run xs, SetM.run (f x) ↔ _
-  simp only [Set.mem_iUnion, exists_prop]
-
-@[simp] theorem mem_pure_iff {α : Type} (x y : α) :
-    y ∈ SetM.run (pure x : SetM α) ↔ y = x := Set.mem_singleton_iff
-
-@[simp] theorem mem_ensure_iff (P : Prop) (u : Unit) :
-    u ∈ SetM.run (ensure P) ↔ P := Iff.rfl
-
 @[simp] theorem mem_map_iff {α β : Type} (xs : SetM α) (f : α → β) (y : β) :
     y ∈ SetM.run (f <$> xs) ↔ ∃ x ∈ SetM.run xs, y = f x := by
-  rw [map_eq_pure_bind, mem_bind_iff]
-  simp only [mem_pure_iff]
-
-@[simp] theorem mem_abort_iff {α : Type} (y : α) :
-    y ∈ SetM.run (abort : SetM α) ↔ False := Iff.rfl
+  rw [map_eq_pure_bind, mem_run_bind]
+  simp only [mem_run_pure]
 
 /-- The real flight checks precisely the original guard and the entire continuous domain. -/
 theorem responseR_mem (p : Parameters) (choice : ChoiceR)
@@ -304,7 +290,7 @@ private theorem simulate_real (p : Parameters) (bounds : BoundsQ p)
     split at accepted
     next checks =>
       obtain ⟨tail, tailAccepted, rfl⟩ := Option.map_eq_some_iff.mp accepted
-      rw [List.map_cons, progR_cons, mem_bind_iff]
+      rw [List.map_cons, progR_cons, mem_run_bind]
       refine ⟨((exactStep p.rv initial choice.toCommand).toReal,
         (choice.advisoryAfter advisory).toReal), ?_, ?_⟩
       · rw [exactStep_cast]
@@ -358,10 +344,10 @@ private theorem real_simulate (p : Parameters) (bounds : BoundsQ p)
         (finish initial advisory trace).2.toReal⟩ := by
   induction choices generalizing initial advisory with
   | nil =>
-    rw [List.map_nil, progR_nil, mem_pure_iff] at run
+    rw [List.map_nil, progR_nil, mem_run_pure] at run
     exact ⟨[], simulate_nil p initial advisory, run⟩
   | cons choice choices ih =>
-    rw [List.map_cons, progR_cons, mem_bind_iff] at run
+    rw [List.map_cons, progR_cons, mem_run_bind] at run
     obtain ⟨⟨after, next⟩, step, rest⟩ := run
     obtain ⟨checks, heq⟩ :=
       responseR_admissible p bounds initial advisory choice (after, next) step
@@ -382,11 +368,6 @@ theorem real_refines_progQ (p : Parameters) (choices : List Choice) (bounds : Bo
   exact real_simulate p bounds choices initial advisory result run
 
 /-! ## Equivalence with the original hybrid program -/
-
-theorem bind_mem {α β : Type} (p : SetM α) (f : α → SetM β)
-    (x : α) (y : β) (hx : x ∈ SetM.run p) (hy : y ∈ SetM.run (f x)) :
-    y ∈ SetM.run (p >>= f) :=
-  Set.mem_iUnion.mpr ⟨x, Set.mem_iUnion.mpr ⟨hx, hy⟩⟩
 
 /-- One original nondeterministic iteration, before the `for` loop's yield marker. -/
 private def hpStep (rp hp rv alo : ℝ) (state : Encounter × Advisory) :
@@ -434,10 +415,10 @@ theorem iteration_path (p : Parameters) (state : Encounter) (advisory : Advisory
   | none =>
     simp only [hrep, Option.getD_none] at evolution ⊢
     unfold hpStep
-    apply bind_mem _ _ false _ (Set.mem_univ _)
+    apply mem_run_bind_of (x := false) (Set.mem_univ _)
     simp only [Bool.false_eq_true, ↓reduceIte]
-    apply bind_mem _ _ choice.acceleration _ (Set.mem_univ _)
-    apply bind_mem _ _ (path T) _
+    apply mem_run_bind_of (x := choice.acceleration) (Set.mem_univ _)
+    apply mem_run_bind_of (x := path T)
       (SemanticODE.mem_evolveSemantic _ _ _ T path hT evolution)
     exact Set.mem_singleton _
   | some next =>
@@ -445,13 +426,13 @@ theorem iteration_path (p : Parameters) (state : Encounter) (advisory : Advisory
     have safe : next.LoSafeFor state p.rp p.hp p.rv p.alo := by
       simpa only [hrep, Option.elim_some] using guard
     unfold hpStep
-    apply bind_mem _ _ true _ (Set.mem_univ _)
+    apply mem_run_bind_of (x := true) (Set.mem_univ _)
     simp only [↓reduceIte]
-    apply bind_mem _ _ next _ (Set.mem_univ _)
-    apply bind_mem
-      (ensure (next.LoSafeFor state p.rp p.hp p.rv p.alo)) _ () _ safe
-    apply bind_mem _ _ choice.acceleration _ (Set.mem_univ _)
-    apply bind_mem _ _ (path T) _
+    apply mem_run_bind_of (x := next) (Set.mem_univ _)
+    apply mem_run_bind_of (p := ensure (next.LoSafeFor state p.rp p.hp p.rv p.alo)) (x := ())
+      safe
+    apply mem_run_bind_of (x := choice.acceleration) (Set.mem_univ _)
+    apply mem_run_bind_of (x := path T)
       (SemanticODE.mem_evolveSemantic _ _ _ T path hT evolution)
     exact Set.mem_singleton _
 
@@ -461,7 +442,7 @@ theorem responseR_iteration (p : Parameters) (choice : ChoiceR)
     (run : after ∈ SetM.run (responseR p choice initial advisory)) :
     ForInStep.yield after ∈ SetM.run (hpIteration p.rp p.hp p.rv p.alo (initial, advisory)) := by
   obtain ⟨guard, duration, compliance, rfl⟩ := (responseR_mem _ _ _ _ _).mp run
-  simp only [hpIteration, mem_bind_iff, mem_pure_iff]
+  simp only [hpIteration, mem_run_bind, mem_run_pure]
   refine ⟨_, ?_, rfl⟩
   apply iteration_path p initial advisory choice ?_ choice.duration duration
     (flight initial p.rv choice.acceleration)
@@ -479,16 +460,16 @@ private theorem original_step (p : Parameters) (initial : Encounter) (advisory :
     (⟨next.1, next.2⟩ : Result) ∈
       SetM.run (immediateResponseProg p.rp p.hp p.rv p.alo initial advisory) := by
   simp only [original_eq_loop] at reachable ⊢
-  rw [mem_bind_iff] at reachable
+  rw [mem_run_bind] at reachable
   obtain ⟨n, _, reachable⟩ := reachable
-  rw [mem_bind_iff] at reachable
+  rw [mem_run_bind] at reachable
   obtain ⟨pair, loop, eq⟩ := reachable
   have pair_eq : pair = current := by
-    have eq := mem_pure_iff _ _ |>.mp eq
+    have eq := mem_run_pure _ _ |>.mp eq
     cases pair; cases current; cases eq; rfl
   subst pair
-  refine bind_mem _ _ (n + 1) _ (Set.mem_univ _) ?_
-  refine bind_mem _ _ next _ ?_ (Set.mem_singleton _)
+  refine mem_run_bind_of (x := n + 1) (Set.mem_univ _) ?_
+  refine mem_run_bind_of (x := next) ?_ (Set.mem_singleton _)
   have range_eq (m : ℕ) :
       ForIn.forIn [:m] (initial, advisory)
         (fun _ s => do
@@ -499,9 +480,9 @@ private theorem original_step (p : Parameters) (initial : Encounter) (advisory :
     simp only [Std.Legacy.Range.forIn_eq_forIn_range', Std.Legacy.Range.size,
       Nat.sub_zero, Nat.add_sub_cancel, Nat.div_one, hpIteration]
   rw [← range_eq, CPSLib.forIn_range_succ]
-  refine bind_mem _ _ current _ ?_ ?_
+  refine mem_run_bind_of (x := current) ?_ ?_
   · simpa only [range_eq] using loop
-  · simp only [hpIteration, mem_bind_iff, mem_pure_iff, ForInStep.yield.injEq] at step
+  · simp only [hpIteration, mem_run_bind, mem_run_pure, ForInStep.yield.injEq] at step
     obtain ⟨candidate, candidateRun, eq⟩ := step
     cases eq
     exact candidateRun
@@ -528,19 +509,6 @@ theorem progR_refines_original (p : Parameters) (choices : List ChoiceR) :
     simp only [binderNameHint, SetM.wp_pure]
     exact original_step p initial advisory (current, active) (after, next) reachable
       (responseR_iteration p choice current active (after, next) step)
-
-private theorem mem_evolve_iff [Evolvable α σ]
-    (ode : α) (domain : σ → Prop) (st final : σ) :
-    final ∈ SetM.run (evolve ode domain st) ↔
-      ∃ duration : ℝ, 0 ≤ duration ∧ ∃ trajectory : ℝ → σ,
-        IsEvolution trajectory (Evolvable.denotation ode) domain st duration ∧
-        final = trajectory duration := by
-  unfold evolve evolveSemantic
-  change (final ∈ ⋃ duration ∈ {d : ℝ | 0 ≤ d},
-    ⋃ trajectory ∈ {path : ℝ → σ |
-      IsEvolution path (Evolvable.denotation ode) domain st duration},
-      ({trajectory duration} : Set σ)) ↔ _
-  simp only [Set.mem_iUnion, Set.mem_ofPred_eq, Set.mem_singleton_iff, exists_prop]
 
 private theorem hpStep_eq (rp hp rv alo : ℝ) (state : Encounter × Advisory) :
     hpStep rp hp rv alo state = (do
@@ -590,30 +558,30 @@ theorem hpStep_exists_choiceR (p : Parameters)
     (step : after ∈ SetM.run (hpStep p.rp p.hp p.rv p.alo (initial, advisory))) :
     ∃ choice : ChoiceR,
       after ∈ SetM.run (responseR p choice initial advisory) := by
-  rw [hpStep_eq, mem_bind_iff] at step
+  rw [hpStep_eq, mem_run_bind] at step
   obtain ⟨replace, _, step⟩ := step
   cases replace
   · simp only [Bool.false_eq_true, ↓reduceIte, pure_bind] at step
-    rw [mem_bind_iff] at step
+    rw [mem_run_bind] at step
     rcases step with ⟨a, _, step⟩
-    rw [mem_bind_iff] at step
+    rw [mem_run_bind] at step
     rcases step with ⟨xt, hxt, heq⟩
-    rw [mem_pure_iff] at heq
+    rw [mem_run_pure] at heq
     rw [mem_evolve_iff] at hxt
     rcases hxt with ⟨T, hT, path, hevo, rfl⟩
     rw [heq]
     exact ⟨⟨a, T, none⟩,
       evolution_to_responseR p initial advisory none trivial a T hT path hevo⟩
   · simp only [↓reduceIte, pure_bind] at step
-    rw [mem_bind_iff] at step
+    rw [mem_run_bind] at step
     rcases step with ⟨nextAdv, _, step⟩
-    rw [mem_bind_iff] at step
+    rw [mem_run_bind] at step
     rcases step with ⟨_, hsafe, step⟩
-    rw [mem_bind_iff] at step
+    rw [mem_run_bind] at step
     rcases step with ⟨a, _, step⟩
-    rw [mem_bind_iff] at step
+    rw [mem_run_bind] at step
     rcases step with ⟨xt, hxt, heq⟩
-    rw [mem_pure_iff] at heq
+    rw [mem_run_pure] at heq
     rw [mem_evolve_iff] at hxt
     rcases hxt with ⟨T, hT, path, hevo, rfl⟩
     rw [heq]
@@ -629,17 +597,17 @@ private theorem hpLoop_exists_choices (p : Parameters) (l : List ℕ)
         SetM.run (immediateResponseProgR p.rp p.hp p.rv p.alo initial advisory choices) := by
   induction l generalizing initial advisory with
   | nil =>
-    rw [List.forIn_nil, mem_pure_iff] at loop
+    rw [List.forIn_nil, mem_run_pure] at loop
     subst loop
     exact ⟨[], by rw [progR_nil]; exact Set.mem_singleton _⟩
   | cons _ l ih =>
     rw [List.forIn_cons] at loop
-    simp only [hpIteration, bind_assoc, pure_bind, mem_bind_iff] at loop
+    simp only [hpIteration, bind_assoc, pure_bind, mem_run_bind] at loop
     obtain ⟨next, step, rest⟩ := loop
     obtain ⟨choice, hchoice⟩ := hpStep_exists_choiceR p initial advisory next step
     obtain ⟨choices, hchoices⟩ := ih next.1 next.2 rest
     refine ⟨choice :: choices, ?_⟩
-    rw [progR_cons, mem_bind_iff]
+    rw [progR_cons, mem_run_bind]
     exact ⟨next, hchoice, hchoices⟩
 
 /-- The original HP refines `immediateResponseProgR` with nondeterministically chosen `ChoiceR`s. -/
@@ -650,15 +618,15 @@ theorem original_refines_progR (p : Parameters) :
           let choices ← choose (List ChoiceR)
           immediateResponseProgR p.rp p.hp p.rv p.alo initial advisory choices) := by
   intro initial advisory result run
-  rw [original_eq_loop, mem_bind_iff] at run
+  rw [original_eq_loop, mem_run_bind] at run
   obtain ⟨n, _, run⟩ := run
-  rw [mem_bind_iff] at run
+  rw [mem_run_bind] at run
   obtain ⟨final, hloop, heq⟩ := run
-  rw [mem_pure_iff] at heq
+  rw [mem_run_pure] at heq
   subst heq
   obtain ⟨choices, hchoices⟩ :=
     hpLoop_exists_choices p (List.range' 0 n) initial advisory final hloop
-  exact bind_mem _ _ choices _ (Set.mem_univ _) hchoices
+  exact mem_run_bind_of (x := choices) (Set.mem_univ _) hchoices
 
 /-- Under parameter bounds, Q embedded into reals is equivalent to R on rational inputs. -/
 theorem progQ_equiv_real (p : Parameters) (choices : List Choice) (bounds : BoundsQ p) :
@@ -683,7 +651,7 @@ theorem progR_equiv_original (p : Parameters) :
   intro result run
   change result ∈ SetM.run (choose (List ChoiceR) >>= fun choices =>
     immediateResponseProgR p.rp p.hp p.rv p.alo initial advisory choices) at run
-  rw [mem_bind_iff] at run
+  rw [mem_run_bind] at run
   obtain ⟨choices, _, run⟩ := run
   exact progR_refines_original p choices initial advisory run
 

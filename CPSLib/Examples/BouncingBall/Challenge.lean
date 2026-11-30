@@ -1,4 +1,7 @@
 import CPSLib.Core.ODE
+
+noncomputable section
+
 open CPSLib
 
 namespace BouncingBall

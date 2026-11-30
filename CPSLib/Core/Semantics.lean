@@ -66,6 +66,15 @@ def ensure (P : Prop) : SetM Unit := {_u | P}
   change y ∈ ⋃ x ∈ SetM.run p, SetM.run (f x) ↔ _
   simp only [Set.mem_iUnion, exists_prop]
 
+/-- A run of `p >>= f` through an intermediate result `x`. -/
+theorem mem_run_bind_of {α β : Type u} {p : SetM α} {f : α → SetM β} {x : α} {y : β}
+    (hx : x ∈ SetM.run p) (hy : y ∈ SetM.run (f x)) : y ∈ SetM.run (p >>= f) :=
+  (mem_run_bind p f y).mpr ⟨x, hx, hy⟩
+
+theorem SetM.ext {α : Type u} {p q : SetM α}
+    (h : ∀ x, x ∈ SetM.run p ↔ x ∈ SetM.run q) : p = q :=
+  Set.ext h
+
 @[simp] theorem mem_run_orElse {α : Type u} (p q : SetM α) (x : α) :
     x ∈ SetM.run (p <|> q) ↔ x ∈ SetM.run p ∨ x ∈ SetM.run q :=
   Iff.rfl

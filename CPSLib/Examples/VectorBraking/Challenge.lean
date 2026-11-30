@@ -1,5 +1,8 @@
 import CPSLib.Core.ODE
 import Mathlib.Analysis.InnerProductSpace.Calculus
+
+noncomputable section
+
 open CPSLib
 
 namespace VectorBraking

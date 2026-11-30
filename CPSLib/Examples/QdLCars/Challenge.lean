@@ -1,4 +1,7 @@
 import CPSLib.Core.QODE
+
+noncomputable section
+
 open CPSLib
 
 namespace QdLCars
