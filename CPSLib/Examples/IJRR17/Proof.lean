@@ -19,6 +19,8 @@ claims use explicit trajectories and successful finite runs: obstacleProg brakin
 waypoint acceleration and coasting, and waiting before crossing an intersection.
 -/
 
+noncomputable section
+
 open CPSLib
 open Std.WP
 set_option experimental.vcgen true
@@ -125,13 +127,7 @@ noncomputable def staticDyn (_A _b ε a r : ℝ) (v p d o : Vec2) (s ω : ℝ) :
     ⦃fun (a, _ω, _r, o) => StaticReady A b ε p d o s a⦄ := by
   unfold staticControl ctrl_robot
   vcgen
-  constructor
-  · vcgen
-    simp_all (config := { zetaDelta := true })
-  · vcgen
-    constructor
-    all_goals vcgen
-    all_goals simp_all (config := { zetaDelta := true })
+  all_goals simp_all (config := { zetaDelta := true })
 
 noncomputable def directionEnergy : (Vec2 × Vec2 × ℝ × ℝ × Vec2) × ℝ → ℝ :=
   fun ((_p, d, _s, _ω, _o), _t) => d 0 ^ 2 + d 1 ^ 2 - 1
@@ -448,13 +444,7 @@ noncomputable def passiveDyn (_A _b _V ε a r : ℝ) (v p d o : Vec2) (s ω : �
     ⦃fun (a, _ω, _r, o) => PassiveReady A b V ε p d o s a⦄ := by
   unfold passiveControl ctrl_robot
   vcgen
-  constructor
-  · vcgen
-    simp_all (config := { zetaDelta := true })
-  · vcgen
-    constructor
-    all_goals vcgen
-    all_goals simp_all (config := { zetaDelta := true })
+  all_goals simp_all (config := { zetaDelta := true })
 
 @[spec] theorem passiveDyn_spec (A b V ε a r : ℝ) (hA : 0 ≤ A)
     (hb : 0 < b) (hV : 0 ≤ V) (v p d o : Vec2) (s ω : ℝ) :
@@ -557,18 +547,13 @@ noncomputable def locationControl (A b V Ω ε Δp : ℝ) (_p pm _d o : Vec2)
     ⦃fun (a, _ω, _r, o) => PassiveReady A b V ε p d o s a⦄ := by
   unfold locationControl ctrl_robot
   vcgen
-  constructor
-  · vcgen
-    simp_all (config := { zetaDelta := true })
-  · vcgen
-    constructor
-    all_goals vcgen
-    · simp_all (config := { zetaDelta := true })
-    · rename_i hguard
-      have hpre : distanceSq pm p ≤ Δp ^ 2 ∧ sm = s ∧ PassiveInv b V p d o s := by assumption
-      exact Or.inr (Or.inr ⟨hA, le_rfl, hpre.2.2.2.1,
-        location_safe A b V ε Δp p pm _ s hΔ hpre.1
-          (by simpa [hpre.2.1] using hguard)⟩)
+  case vc1 => simp_all (config := { zetaDelta := true })
+  case vc2 => simp_all (config := { zetaDelta := true })
+  case vc3 =>
+    rename_i hpre _ _ hguard
+    exact Or.inr (Or.inr ⟨hA, le_rfl, hpre.2.2.2.1,
+      location_safe A b V ε Δp p pm _ s hΔ hpre.1
+        (by simpa [hpre.2.1] using hguard)⟩)
 
 noncomputable def dynamicWindowPSLU' (A b V Ω ε Δp : ℝ) (hΔ : 0 ≤ Δp) (hA : 0 ≤ A) (hb : 0 < b) (hV : 0 ≤ V)
     (p d o v : Vec2) (s ω r : ℝ) : SetM Result
@@ -621,17 +606,12 @@ noncomputable def velocityControl (A b V Ω ε : ℝ) (p _d o : Vec2)
     ⦃fun (a, _ω, _r, o) => PassiveReady A b V ε p d o s a⦄ := by
   unfold velocityControl ctrl_robot
   vcgen
-  constructor
-  · vcgen
-    simp_all (config := { zetaDelta := true })
-  · vcgen
-    constructor
-    all_goals vcgen
-    · simp_all (config := { zetaDelta := true })
-    · rename_i hguard
-      have hpre : s ≤ sm ∧ PassiveInv b V p d o s := by assumption
-      exact Or.inr (Or.inr ⟨hA, le_rfl, hpre.2.2.1,
-        (stoppingMargin_speed_mono A b V ε s sm hA hb hV hε hpre.2.1 hpre.1).trans_lt hguard⟩)
+  case vc1 => simp_all (config := { zetaDelta := true })
+  case vc2 => simp_all (config := { zetaDelta := true })
+  case vc3 =>
+    rename_i hpre _ _ hguard
+    exact Or.inr (Or.inr ⟨hA, le_rfl, hpre.2.2.1,
+      (stoppingMargin_speed_mono A b V ε s sm hA hb hV hε hpre.2.1 hpre.1).trans_lt hguard⟩)
 
 noncomputable def dynamicWindowPSVU' (A b V Ω ε Δs : ℝ) (hε : 0 ≤ ε) (hA : 0 ≤ A) (hb : 0 < b) (hV : 0 ≤ V)
     (p d o v : Vec2) (s ω r : ℝ) : SetM Result
@@ -684,13 +664,7 @@ noncomputable def perturbAct (_A _b _V _ε Δa : ℝ) (_p _d _o : Vec2) (_s a : 
     ⦃fun (a, _ω, _r, o) => PerturbReady A b V ε Δa p d o s a⦄ := by
   unfold perturbControl ctrl_robot
   vcgen
-  constructor
-  · vcgen
-    simp_all (config := { zetaDelta := true })
-  · vcgen
-    constructor
-    all_goals vcgen
-    all_goals simp_all (config := { zetaDelta := true })
+  all_goals simp_all (config := { zetaDelta := true })
 
 @[spec] theorem perturbAct_spec (A b V ε Δa : ℝ) (hA : 0 ≤ A) (hb : 0 < b)
     (hΔ : 0 < Δa) (p d o : Vec2) (s a : ℝ) :
@@ -847,7 +821,10 @@ def ActualReady (b V ε : ℝ) (p d o : Vec2) (s a : ℝ) : Prop :=
     ⦃True⦄ driveActual A b ⦃fun a => -b ≤ a ∧ a ≤ A⦄ := by
   unfold driveActual
   vcgen
-  assumption
+  all_goals
+    rename_i h
+    obtain ⟨_, _⟩ := h
+    assumption
 
 noncomputable def actualControl (A b V Ω ε : ℝ) (p _d o : Vec2) (s sm ω r : ℝ) :=
   ctrl_robot b Ω (driveActual A b) (fun p o s a => actualMargin b V ε s a < infNorm (p - o))
@@ -861,13 +838,7 @@ noncomputable def actualDyn (_b _V ε a r : ℝ) (v p d o : Vec2) (s ω : ℝ) :
     ⦃fun (a, _ω, _r, o) => ActualReady b V ε p d o s a⦄ := by
   unfold actualControl ctrl_robot
   vcgen
-  constructor
-  · vcgen
-    simp_all (config := { zetaDelta := true })
-  · vcgen
-    constructor
-    all_goals vcgen
-    all_goals simp_all (config := { zetaDelta := true })
+  all_goals simp_all (config := { zetaDelta := true })
 
 @[spec] theorem actualDyn_spec (b V ε a r : ℝ) (hb : 0 < b) (hV : 0 ≤ V) (hε : 0 < ε)
     (v p d o : Vec2) (s ω : ℝ) :
@@ -982,20 +953,15 @@ noncomputable def asyncControl (A b V Ω ε : ℝ) (p _d o : Vec2) (s ω r : ℝ
     ⦃fun (a, ω, _r, o) => ReactionInv A b V ε a p d o s ω 0⦄ := by
   unfold asyncControl ctrl_robot
   vcgen
-  constructor
-  · vcgen
-    simp_all (config := { zetaDelta := true })
-  · vcgen
-    constructor
-    all_goals vcgen
-    · simp_all (config := { zetaDelta := true })
-    · rename_i hguard
-      have hpre : PassiveInv b V p d o s := by assumption
-      obtain ⟨i, σ, hσ, hmargin⟩ := signed_witness _ _ hguard
-      refine ⟨hpre.1, hpre.2.1, hε, Or.inr (Or.inr ⟨rfl, i, σ, hσ, ?_⟩)⟩
-      dsimp [passiveResponse, stoppingMargin] at hmargin ⊢
-      simp only [sub_zero] at hmargin ⊢
-      linarith
+  case vc1 => simp_all (config := { zetaDelta := true })
+  case vc2 => simp_all (config := { zetaDelta := true })
+  case vc3 =>
+    rename_i hpre _ _ hguard
+    obtain ⟨i, σ, hσ, hmargin⟩ := signed_witness _ _ hguard
+    refine ⟨hpre.1, hpre.2.1, hε, Or.inr (Or.inr ⟨rfl, i, σ, hσ, ?_⟩)⟩
+    dsimp [passiveResponse, stoppingMargin] at hmargin ⊢
+    simp only [sub_zero] at hmargin ⊢
+    linarith
 
 theorem speed_upper (a r ε smax : ℝ) (v : Vec2) (ha : a ≤ 0) :
     (fun ((_p, _d, s, _ω, _o), _t) => s ≤ smax)
@@ -1212,13 +1178,7 @@ noncomputable def orientControl (A b V Ω ε γ : ℝ) (p _d o : Vec2) (s ω r �
   unfold orientControl ctrl_orientation
   dsimp only
   vcgen
-  constructor
-  · vcgen
-    simp_all (config := { zetaDelta := true }) [show ¬ b < 0 by linarith]
-  · vcgen
-    constructor
-    all_goals vcgen
-    all_goals simp_all (config := { zetaDelta := true }) [SetM.run, mul_comm]
+  all_goals simp_all (config := { zetaDelta := true }) [show ¬ b < 0 by linarith, SetM.run, mul_comm]
 
 theorem orientation_step (A b V ε γ a r : ℝ) (visible : Bool)
     (hA : 0 ≤ A) (hb : 0 < b) (hV : 0 ≤ V)
@@ -1470,13 +1430,7 @@ noncomputable def friendlyDyn (_A _b _V ε _C a r : ℝ) (v p d o : Vec2) (s ω 
     ⦃fun (a, _ω, _r, o) => FriendlyReady A b V ε C p d o s a⦄ := by
   unfold friendlyControl ctrl_robot
   vcgen
-  constructor
-  · vcgen
-    simp_all (config := { zetaDelta := true })
-  · vcgen
-    constructor
-    all_goals vcgen
-    all_goals simp_all (config := { zetaDelta := true })
+  all_goals simp_all (config := { zetaDelta := true })
 
 @[spec] theorem friendlyDyn_spec (A b V ε C a r : ℝ) (hA : 0 ≤ A) (hb : 0 < b) (hV : 0 ≤ V)
     (v p d o : Vec2) (s ω : ℝ) :
@@ -1801,17 +1755,7 @@ noncomputable def waypointCtrl (A b ε g Δg Vg p s : ℝ) :=
   unfold waypointCtrl waypointControl
   dsimp only
   vcgen
-  constructor
-  · vcgen
-    simp_all (config := { zetaDelta := true })
-  · vcgen
-    constructor
-    · vcgen
-      simp_all (config := { zetaDelta := true })
-    · vcgen
-      constructor
-      all_goals vcgen
-      all_goals simp_all (config := { zetaDelta := true }) [SetM.run]
+  all_goals simp_all (config := { zetaDelta := true }) [SetM.run]
 
 theorem waypoint_phase (A b ε g Δg Vg p s a : ℝ)
     (hbounds : WaypointBounds A b ε Δg Vg)
@@ -2133,19 +2077,12 @@ noncomputable def intersectionCtrl (A b Vmin ε p s o v : ℝ) :=
   unfold intersectionCtrl intersectionControl
   dsimp only
   vcgen
-  case vc1 => simp_all (config := { zetaDelta := true })
-  case vc2 => simp_all (config := { zetaDelta := true }) [SetM.run]
-  case vc3 => simp_all (config := { zetaDelta := true })
   case vc4 =>
     have hstop := intersection_fallback A b Vmin ε p s o v (by assumption)
       (by assumption) (by assumption) (by assumption)
-    constructor
-    · vcgen
-      simp_all (config := { zetaDelta := true })
-    · vcgen
-      constructor
-      all_goals vcgen
-      all_goals simp_all [stopDist]
+    exact Or.inr (Or.inr (Or.inr (Or.inl ⟨rfl, hstop⟩)))
+  case vc5 => simp_all [stopDist]
+  all_goals simp_all (config := { zetaDelta := true }) [SetM.run]
 
 theorem intersection_phase (A b Vmin ε p s o v a ao : ℝ)
     (hA : 0 < A) (hb : 0 < b) (hV : 0 < Vmin) (hε : 0 < ε)
@@ -2548,13 +2485,7 @@ noncomputable def robotControl (A b Ω ε : ℝ) (obsIds : Set Obstacle) (Vobs :
     ⦃fun (a, _ω, _r) => Ready b ε obsIds Vobs pos dir posObs speed a⦄ := by
   unfold robotControl ctrl_robotNobs
   vcgen
-  constructor
-  · vcgen
-    simp_all (config := { zetaDelta := true })
-  · vcgen
-    constructor
-    all_goals vcgen
-    all_goals simp_all (config := { zetaDelta := true })
+  all_goals simp_all (config := { zetaDelta := true })
 
 theorem ready_direction (b ε : ℝ) (obsIds : Set Obstacle) (Vobs : Obstacle → ℝ)
     (pos dir : Vec2) (posObs : Obstacle → Vec2) (speed a : ℝ)

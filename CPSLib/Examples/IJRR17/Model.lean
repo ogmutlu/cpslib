@@ -19,6 +19,8 @@ The final models address navigation: reaching a waypoint and crossing an interse
 Let us start with some definitions that will be useful for the robot models.
 -/
 
+noncomputable section
+
 open CPSLib
 
 namespace IJRR17

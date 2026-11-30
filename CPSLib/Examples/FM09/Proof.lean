@@ -1,6 +1,8 @@
 import CPSLib.Examples.FM09.Model
 import CPSLib.Tactic.OdeDeriv
 
+noncomputable section
+
 open CPSLib
 open Std.WP
 open scoped RealInnerProductSpace

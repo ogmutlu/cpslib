@@ -24,6 +24,8 @@ preserves the strict position ordering. The insertion check establishes the
 condition for each new pair, and strict position ordering excludes collisions.
 -/
 
+noncomputable section
+
 open CPSLib
 open Std.WP
 set_option experimental.vcgen true

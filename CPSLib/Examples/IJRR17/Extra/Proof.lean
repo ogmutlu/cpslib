@@ -127,13 +127,7 @@ noncomputable def imperfectControl (A b Ω ε Δd : ℝ) (p _d o : Vec2)
     ⦃fun (a, _ω, _r, o) => ImperfectReady A b ε Δd p d o s a⦄ := by
   unfold imperfectControl ctrl_robot
   vcgen
-  constructor
-  · vcgen
-    simp_all (config := { zetaDelta := true })
-  · vcgen
-    constructor
-    all_goals vcgen
-    all_goals simp_all (config := { zetaDelta := true })
+  all_goals simp_all (config := { zetaDelta := true })
 
 theorem imperfect_clearance (b ε Δd a r : ℝ) (hb : 0 < b) (hΔ : 0 ≤ Δd)
     (ha : a = -b ∨ 0 ≤ a) (p d o : Vec2) (s ω : ℝ)
@@ -316,8 +310,6 @@ noncomputable def instantVelocityControl (V Ω ε : ℝ) (p _d o : Vec2) (s ω r
     ⦃fun (s, _ω, _r, o) => VelocityReady V ε p d o s⦄ := by
   unfold instantVelocityControl velocityRobotControl
   vcgen
-  constructor
-  all_goals vcgen
   all_goals simp_all (config := { zetaDelta := true })
 
 noncomputable def velocityDyn (_V ε r : ℝ) (v p d o : Vec2) (s ω : ℝ) :=
@@ -464,8 +456,6 @@ noncomputable def instantOrientationControl (V ε γ : ℝ) (p _d o : Vec2)
     ⦃fun (s, _ω, r, o, β, visible) => VelocityOrientationReady V ε γ p d o s r β visible⦄ := by
   unfold instantOrientationControl velocityOrientationControl
   vcgen
-  constructor
-  all_goals vcgen
   all_goals simp_all (config := { zetaDelta := true })
 
 noncomputable def velocityOrientationStep (_V ε _γ r : ℝ) (_visible : Bool)

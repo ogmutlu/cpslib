@@ -53,6 +53,8 @@ contains everything a claim about a model mentions. The theorems about these def
 Worked examples: `CPSLib/Examples/FM11/Extra/llcEventTime.lean` and `ghcEventTime.lean`.
 -/
 
+noncomputable section
+
 namespace CPSLib
 
 /-- Strictly positive real numbers, used for time-triggered maximum reaction delays. -/

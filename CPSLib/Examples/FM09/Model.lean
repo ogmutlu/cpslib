@@ -12,6 +12,8 @@ The programs below generalize the two-aircraft controllers in Figs. 5 and 10 to
 an arbitrary finite fleet.
 -/
 
+noncomputable section
+
 open CPSLib
 open scoped RealInnerProductSpace
 

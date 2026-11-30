@@ -139,6 +139,12 @@ theorem hasDerivWithinAt_mul_apply
     HasDerivWithinAt (fun τ => f τ * g τ) (f' * g t + f t * g') interval t := by
   with_reducible_and_instances exact hf.mul hg
 
+theorem hasDerivWithinAt_div_const_apply
+    {f : ℝ → ℝ} {f' : ℝ} {interval : Set ℝ} {t : ℝ}
+    (hf : HasDerivWithinAt f f' interval t) (c : ℝ) :
+    HasDerivWithinAt (fun τ => f τ / c) (f' / c) interval t :=
+  hf.div_const c
+
 theorem hasDerivWithinAt_inner_apply
     {G : Type} [NormedAddCommGroup G] [InnerProductSpace ℝ G]
     {f g : ℝ → G} {f' g' : G} {interval : Set ℝ} {t : ℝ}
@@ -217,24 +223,25 @@ macro_rules
       `(tactic|
         first
         | assumption
-        | (apply OdeDeriv.hasDerivWithinAt_add_apply <;> ode_deriv_step)
-        | (apply OdeDeriv.hasDerivWithinAt_sub_apply <;> ode_deriv_step)
-        | (apply OdeDeriv.hasDerivWithinAt_neg_apply <;> ode_deriv_step)
-        | (apply OdeDeriv.hasDerivWithinAt_norm_sq_apply <;> ode_deriv_step)
-        | (apply OdeDeriv.hasDerivWithinAt_pow_apply <;> ode_deriv_step)
-        | (apply OdeDeriv.hasDerivWithinAt_sin_apply <;> ode_deriv_step)
-        | (apply OdeDeriv.hasDerivWithinAt_cos_apply <;> ode_deriv_step)
-        | (apply OdeDeriv.hasDerivWithinAt_smul_apply <;> ode_deriv_step)
-        | (apply OdeDeriv.hasDerivWithinAt_mul_apply <;> ode_deriv_step)
-        | (apply OdeDeriv.hasDerivWithinAt_inner_apply <;> ode_deriv_step)
-        | (apply OdeDeriv.hasDerivWithinAt_fst <;> ode_deriv_step)
-        | (apply OdeDeriv.hasDerivWithinAt_snd <;> ode_deriv_step)
-        | (apply OdeDeriv.hasDerivWithinAt_toLp_vecCons <;> ode_deriv_step)
-        | (apply OdeDeriv.hasDerivWithinAt_toLp <;> ode_deriv_step)
-        | (apply OdeDeriv.hasDerivWithinAt_vecCons <;> ode_deriv_step)
-        | apply OdeDeriv.hasDerivWithinAt_vecEmpty
-        | (apply OdeDeriv.hasDerivWithinAt_piLp_apply <;> ode_deriv_step)
-        | (apply OdeDeriv.hasDerivWithinAt_apply <;> ode_deriv_step)
+        | ((with_reducible apply OdeDeriv.hasDerivWithinAt_add_apply) <;> ode_deriv_step)
+        | ((with_reducible apply OdeDeriv.hasDerivWithinAt_sub_apply) <;> ode_deriv_step)
+        | ((with_reducible apply OdeDeriv.hasDerivWithinAt_neg_apply) <;> ode_deriv_step)
+        | ((with_reducible apply OdeDeriv.hasDerivWithinAt_norm_sq_apply) <;> ode_deriv_step)
+        | ((with_reducible apply OdeDeriv.hasDerivWithinAt_pow_apply) <;> ode_deriv_step)
+        | ((with_reducible apply OdeDeriv.hasDerivWithinAt_sin_apply) <;> ode_deriv_step)
+        | ((with_reducible apply OdeDeriv.hasDerivWithinAt_cos_apply) <;> ode_deriv_step)
+        | ((with_reducible apply OdeDeriv.hasDerivWithinAt_mul_apply) <;> ode_deriv_step)
+        | ((with_reducible apply OdeDeriv.hasDerivWithinAt_div_const_apply) <;> ode_deriv_step)
+        | ((with_reducible apply OdeDeriv.hasDerivWithinAt_smul_apply) <;> ode_deriv_step)
+        | ((with_reducible apply OdeDeriv.hasDerivWithinAt_inner_apply) <;> ode_deriv_step)
+        | ((with_reducible apply OdeDeriv.hasDerivWithinAt_fst) <;> ode_deriv_step)
+        | ((with_reducible apply OdeDeriv.hasDerivWithinAt_snd) <;> ode_deriv_step)
+        | ((with_reducible apply OdeDeriv.hasDerivWithinAt_toLp_vecCons) <;> ode_deriv_step)
+        | ((with_reducible apply OdeDeriv.hasDerivWithinAt_toLp) <;> ode_deriv_step)
+        | ((with_reducible apply OdeDeriv.hasDerivWithinAt_vecCons) <;> ode_deriv_step)
+        | with_reducible apply OdeDeriv.hasDerivWithinAt_vecEmpty
+        | ((with_reducible apply OdeDeriv.hasDerivWithinAt_piLp_apply) <;> ode_deriv_step)
+        | ((with_reducible apply OdeDeriv.hasDerivWithinAt_apply) <;> ode_deriv_step)
         | (solve
             | apply IndexedDeriv.hasDerivWithinAt_apply <;>
                 first

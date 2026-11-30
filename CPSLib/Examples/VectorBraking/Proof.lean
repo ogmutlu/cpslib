@@ -24,6 +24,8 @@ forces the projection `inner(u, x)` to remain positive and therefore excludes
 `x = 0`.
 -/
 
+noncomputable section
+
 open CPSLib
 open Std.WP
 set_option experimental.vcgen true

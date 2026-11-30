@@ -17,6 +17,8 @@ program and rational execution embedding follow below. Shorter executions are
 represented by shorter choice lists or a shorter final duration.
 -/
 
+noncomputable section
+
 open CPSLib
 
 namespace ACASX.Extra.Immediate.Simulation

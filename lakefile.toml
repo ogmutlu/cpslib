@@ -13,13 +13,13 @@ maxSynthPendingDepth = 3
 [[require]]
 name = "mathlib"
 scope = "leanprover-community"
-rev = "v4.35.0"
+rev = "v4.36.0"
 
 [[require]]
 name = "verso"
 git = "https://github.com/leanprover/verso.git"
-# Verso v4.35.0, matching lean-toolchain.
-rev = "304b8561790c50222551c937ce02928df0d5b445"
+# Verso v4.36.0, matching lean-toolchain.
+rev = "v4.36.0"
 
 [[lean_lib]]
 name = "CPSLib"

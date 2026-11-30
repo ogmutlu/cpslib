@@ -105,7 +105,7 @@ python3 -m http.server 8000 --directory .lake/build/literate-html
 ## Check example proofs
 
 You can check the example proofs directly with Lean Comparator, included in the
-project's Lean 4.35 toolchain. From the repository root, pass an example's config:
+project's Lean toolchain. From the repository root, pass an example's config:
 
 ```sh
 lake comparator --config=CPSLib/Examples/ACASX/config.json

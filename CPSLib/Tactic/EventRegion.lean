@@ -59,7 +59,7 @@ theorem isClosed_false {S : Type*} [TopologicalSpace S] :
 theorem covers_of_subset_of_isClosed {S : Type*} [TopologicalSpace S] {H O : S → Prop}
     (hSub : ∀ s, ¬ H s → O s) (hClosed : IsClosed {s | O s}) :
     ∀ st, st ∈ closure {s | ¬ H s} → O st :=
-  fun _ hst ↦ closure_minimal hSub hClosed hst
+  fun _ hst ↦ closure_minimal (fun s hs ↦ hSub s hs) hClosed hst
 
 /-- Prove `IsClosed {s | P s}` for closed algebraic/logical event regions. -/
 macro "event_closed" : tactic =>
@@ -69,9 +69,9 @@ macro "event_closed" : tactic =>
       | exact CPSLib.EventRegionTactic.isClosed_true
       | exact CPSLib.EventRegionTactic.isClosed_false
       | exact isClosed_closure
-      | apply CPSLib.EventRegionTactic.isClosed_and
-      | apply CPSLib.EventRegionTactic.isClosed_or
-      | (apply CPSLib.EventRegionTactic.isClosed_forall; intro _)
+      | with_reducible apply CPSLib.EventRegionTactic.isClosed_and
+      | with_reducible apply CPSLib.EventRegionTactic.isClosed_or
+      | (with_reducible apply CPSLib.EventRegionTactic.isClosed_forall; intro _)
       | (apply isClosed_le <;> fun_prop)
       | (apply CPSLib.EventRegionTactic.isClosed_ge <;> fun_prop)
       | (apply isClosed_eq <;> fun_prop)

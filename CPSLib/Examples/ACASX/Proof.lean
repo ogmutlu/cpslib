@@ -1,6 +1,8 @@
 import CPSLib.Examples.ACASX.Model
 import CPSLib.Tactic.OdeDeriv
 
+noncomputable section
+
 open CPSLib
 open Std.WP
 set_option experimental.vcgen true
@@ -1413,6 +1415,10 @@ theorem boundedResponseProg_eq (rp hp rv alo aup : ℝ) (limit : TimeHorizon)
     ACASX.boundedResponseProg rp hp rv alo aup limit encounter advisory t =
       boundedResponseProgAnnotated rp hp rv alo aup limit encounter advisory t := rfl
 
+-- Lean 4.36's verification-condition generator cannot match the `let`s that unfolding the
+-- reducible `SafeableFor` exposes, so it stays folded here.
+set_option allowUnsafeReducibility true in
+attribute [local semireducible] TwoSidedAdvisory.SafeableFor in
 def safeableResponseProgAnnotated (rp hp rv alo aup : ℝ) (duration : Duration) (vloEx vupEx : ℝ)
     (encounter : Encounter) (advisory : TwoSidedAdvisory) (t : ℝ) : SetM TimedResult
     requires 0 < alo ∧ 0 < aup ∧ t ≤ duration.val ∧

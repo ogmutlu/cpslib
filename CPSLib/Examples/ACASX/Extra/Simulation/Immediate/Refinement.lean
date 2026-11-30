@@ -13,6 +13,8 @@ import CPSLib.Stdlib.Helpers
   hybrid program.
 -/
 
+noncomputable section
+
 open CPSLib
 
 namespace ACASX.Extra.Immediate.Simulation

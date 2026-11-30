@@ -9,6 +9,8 @@ population across several lanes. Each controller alternates discrete acceleratio
 choices with continuous car motion.
 -/
 
+noncomputable section
+
 open CPSLib
 
 namespace FM11

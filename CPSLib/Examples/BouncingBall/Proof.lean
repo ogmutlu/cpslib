@@ -14,6 +14,8 @@ constant and `r` is the air resistance. The loop invariant combines
 nonnegative height with the energy bound `v^2 + 2*g*x <= 2*g*H`.
 -/
 
+noncomputable section
+
 open CPSLib
 open Std.WP
 set_option experimental.vcgen true
@@ -125,10 +127,11 @@ def prog' (g c r x₀ v₀ : ℝ) : SetM ℝ
 where finally
   | spec =>
     case vc1 => simp_all
-    case vc2 =>
+    case vc2 => simp_all
+    case vc3 =>
       simp_all
       nlinarith
-    case vc4 =>
+    case vc5 =>
       rename_i hinv hx hall
       exact hall x₀ (bounce_preserves (c := c) (by simp_all) (by simp_all) hinv)
 

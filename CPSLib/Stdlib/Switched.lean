@@ -49,6 +49,8 @@ Lemma 3 is `Switched.stateDependent_invariant_iff`, proved through the safety ar
 `Switched.controlled_invariant`.
 -/
 
+noncomputable section
+
 namespace CPSLib
 
 /-! ## State-dependent switching -/

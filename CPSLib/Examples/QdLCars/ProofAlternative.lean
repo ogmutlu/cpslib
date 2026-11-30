@@ -1,5 +1,8 @@
 import CPSLib.Core.QODE
 import CPSLib.Tactic.OdeDeriv
+
+noncomputable section
+
 open CPSLib
 open Std.WP
 set_option experimental.vcgen true

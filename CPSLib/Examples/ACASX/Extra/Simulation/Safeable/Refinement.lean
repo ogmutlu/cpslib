@@ -9,6 +9,8 @@ for the same rational inputs and supplied rounds, under `BoundsQ`.
 Nondeterministically choosing the real rounds recovers the original hybrid program.
 -/
 
+noncomputable section
+
 open CPSLib
 open ACASX.Extra.Immediate.Simulation
   (cast_sign exactStep_cast mem_bind_iff mem_ensure_iff mem_pure_iff)

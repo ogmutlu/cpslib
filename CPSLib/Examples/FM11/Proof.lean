@@ -1,6 +1,9 @@
 import CPSLib.Examples.FM11.Model
 import CPSLib.Tactic.OdeDeriv
 import Mathlib.Analysis.Calculus.LocalExtr.Basic
+import Std.Internal.ForIn.Lemmas
+
+noncomputable section
 
 open CPSLib
 open Std.WP
@@ -200,15 +203,6 @@ def f_ctrl' (A b B ε : ℝ) (f l : Car) (x v a : Car → ℝ) : SetM (Car → �
   (do
     unless v f = 0 do abort
     return Function.update a f 0)
-where finally
-  | spec =>
-    constructor
-    · vcgen
-      simp_all
-    · vcgen
-      constructor
-      all_goals vcgen
-      all_goals simp_all
 
 theorem acceleration_pair_preserved (cars : Finset Car) (ε : ℝ) (f l : Car)
     (hf : f ∈ cars) (hl : l ∈ cars) (P : ℝ → ℝ → Prop) :
@@ -485,14 +479,9 @@ def ctrl_i' (A b B ε : ℝ) (cars : Finset Car) (i : Car)
     return Function.update a i 0)
 where finally
   | spec =>
-    constructor
-    · vcgen
-      simp_all
-    · vcgen
-      constructor
-      all_goals vcgen
-      all_goals simp_all [SetM.run]
-      all_goals grind
+    rename_i hl hsafe hai
+    simp only [Function.update_self]
+    exact Or.inr (Or.inl ⟨l, hl.2.1, hl, hsafe, hai⟩)
 
 theorem ctrl_i_eq (A b B ε : ℝ) (cars : Finset Car) (i : Car) (x v a : Car → ℝ) :
     ctrl_i A b B ε cars i x v a = ctrl_i' A b B ε cars i x v a := rfl
@@ -653,8 +642,10 @@ def delete' (cars : Finset Car) (b B : ℝ) (x v : Car → ℝ) : SetM (Finset C
   return cars.erase n
 where finally
   | spec =>
-    apply laneSafe_subset cars _ (Finset.erase_subset _ _) b B
-    all_goals tauto
+    rename_i hpre hn i hi l hl hleader hne
+    have hD := laneSafe_subset cars (cars.erase n) (Finset.erase_subset _ _) b B hpre.1.1 hpre.1.2
+      x v hpre.2
+    exact ((hD.2.2 i hi l hl hleader).2 hne).2.1
 
 def new' (cars : Finset Car) : SetM (Car × Finset Car)
     requires True
@@ -674,12 +665,6 @@ def create' (cars : Finset Car) (b B : ℝ) (x v : Car → ℝ) : SetM (Finset C
   unless n.IsAheadItsFollower cars_new b B x v do abort
   unless n.IsBehindItsLeader cars_new b B x v do abort
   return cars_new
-where finally
-  | spec =>
-    simp only at *
-    rcases ‹_ ∉ cars ∧ _ = insert _ cars› with ⟨_, rfl⟩
-    apply laneSafe_insert
-    all_goals tauto
 
 def lhc' (A b B ε : ℝ) (cars : Finset Car) (x v a : Car → ℝ) :
     SetM LhcResult
@@ -739,9 +724,13 @@ def delete_l' (lanes : Finset Lane) (cars : Lane → Finset Car)
   return cars
 where finally
   | spec =>
-    all_goals simp_all
-    have hl : l ∈ lanes := Finset.mem_toList.mp (by rw [‹lanes.toList = _›]; simp)
-    grind
+    all_goals
+      have hl : l ∈ lanes := by
+        have h := ‹ForIn.toList lanes.toList = _›
+        simp only [Std.Internal.ForIn.toList_list] at h
+        rw [← Finset.mem_toList, h]
+        simp
+      grind
 
 def create_l' (lanes : Finset Lane) (cars : Lane → Finset Car)
     (b B : ℝ) (x v : Car → ℝ) : SetM (Lane → Finset Car)
@@ -761,9 +750,13 @@ def create_l' (lanes : Finset Lane) (cars : Lane → Finset Car)
   return cars
 where finally
   | spec =>
-    all_goals simp_all
-    have hl : l ∈ lanes := Finset.mem_toList.mp (by rw [‹lanes.toList = _›]; simp)
-    grind
+    all_goals
+      have hl : l ∈ lanes := by
+        have h := ‹ForIn.toList lanes.toList = _›
+        simp only [Std.Internal.ForIn.toList_list] at h
+        rw [← Finset.mem_toList, h]
+        simp
+      grind
 
 theorem ctrl_i_choice (A b B ε : ℝ) (cars : Finset Car) (i : Car)
     (x v a : Car → ℝ) (ai : ℝ)

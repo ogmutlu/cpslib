@@ -45,7 +45,7 @@ def seq [HP F σ τ] [HP G τ α] (f : F) (g : G) : σ → SetM α :=
 notation:25 f ";;" g => seq f g
 
 /-- `abort` statement inside a program makes it return the empty set -/
-def abort : SetM α := fun _ => False
+def abort : SetM α := {_x | False}
 
 /-- `x ← choose α` nondeterministically choose a value `x` of type `α` -/
 def choose (α : Type u) : SetM α := Set.univ
@@ -55,7 +55,7 @@ def chooseFrom (S : Set α) : SetM α := S
 
 /-- Equivalent to the test `?P`.
 On most cases, this is not needed and `if` statements can be used instead -/
-def ensure (P : Prop) : SetM Unit := fun _ => P
+def ensure (P : Prop) : SetM Unit := {_u | P}
 
 @[simp] theorem mem_run_pure {α : Type u} (a x : α) :
     x ∈ SetM.run (pure a : SetM α) ↔ x = a :=

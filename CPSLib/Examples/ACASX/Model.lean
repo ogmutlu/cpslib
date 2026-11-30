@@ -19,6 +19,8 @@ advisories whose safety depends on a suitable follow-up.
 Let us start with some definitions that will be useful for all models.
 -/
 
+noncomputable section
+
 open CPSLib
 
 namespace ACASX

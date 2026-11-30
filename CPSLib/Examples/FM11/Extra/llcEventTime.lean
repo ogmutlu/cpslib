@@ -30,6 +30,8 @@ Results, each obtained from a generic theorem of `ModelFacts.lean`:
   plant's domain: from a safe state with a reversing leader no decision can be carried out.
 -/
 
+noncomputable section
+
 open CPSLib
 
 namespace CPSLib.Llc
@@ -315,7 +317,9 @@ private theorem keepsRegion_of_margin {B : ℝ} (hB : 0 < B) {f l : Car} {a : Co
   rintro initial hInitial ⟨x', v'⟩ hFinal
   have hStop : Ensures (evolve ode cutDomain) pre (fun st => 0 ≤ stopMargin B f l st) :=
     dW fun _ h => h.2
-  refine ⟨?_, sub_nonneg.mp (hStop initial hInitial _ hFinal)⟩
+  have hStopFinal := hStop initial hInitial _ hFinal
+  dsimp only [stopMargin] at hStopFinal
+  refine ⟨?_, by linarith⟩
   by_contra! hGap
   have h := hOrder (x' f - x' l) (sub_pos.mpr hGap) initial hInitial _ hFinal
   exact lt_irrefl _ (by simpa only [sub_self] using h)

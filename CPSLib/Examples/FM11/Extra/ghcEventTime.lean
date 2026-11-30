@@ -18,6 +18,8 @@ the proofs reuse the FM11 lane proofs.
   with two more. Progress is `ghcTimed_hasProgress`.
 -/
 
+noncomputable section
+
 open CPSLib Std.WP
 
 namespace CPSLib.Ghc

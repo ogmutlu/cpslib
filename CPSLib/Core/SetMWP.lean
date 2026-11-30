@@ -14,8 +14,8 @@ namespace CPSLib
 open Std.WP Lean.Order
 
 instance : WP (SetM α) α Prop EStack⟨⟩ where
-  wpTrans xs := ⟨fun Q _ => ∀ a ∈ SetM.run xs, Q a⟩
-  wp_trans_monotone _ := fun _ _ _ _ _ hQ h a ha => hQ a (h a ha)
+  trans xs := ⟨fun Q _ => ∀ a ∈ SetM.run xs, Q a⟩
+  trans_monotone _ := fun _ _ _ _ _ hQ h a ha => hQ a (h a ha)
 
 instance : WPMonad SetM Prop EStack⟨⟩ where
   toWP _ := inferInstance
