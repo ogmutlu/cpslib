@@ -93,7 +93,7 @@ elab "#show_hp " input:term : command => Command.runTermElabM fun _ => do
     let showEnvironment := !(← isDefault (← mkAppM ``ControlLoop.environment #[loop])
       (← `(fun k _ => (pure k : SetM _))))
     let showReset := !(← isDefault (← mkAppM ``ControlLoop.reset #[loop])
-      (← `(fun _ s => s)))
+      (← `(fun _ _ s => s)))
     -- The plant's domain is shown only where it is not `True`.
     let showDomain := !(← isDefault (← mkAppM ``Plant.domain #[plant]) (← `(fun _ _ => True)))
     let avoid ← params.toList.mapM fun p => return (← p.fvarId!.getDecl).userName
@@ -147,7 +147,7 @@ elab "#show_hp " input:term : command => Command.runTermElabM fun _ => do
         body := body.push (← `(doElem| $k:ident ← model.environment $k $s))
       body := body.push (← `(doElem| $c:ident ← model.controller $k $c $s $t))
       if showReset then
-        body := body.push (← `(doElem| $s:ident := model.reset $k $s))
+        body := body.push (← `(doElem| $s:ident := model.reset $k $c $s))
       body := body.push (← `(doElem| let ($s', $d) ← $flow:term))
       body := body.push (← `(doElem| $s:ident := $s'))
       body := body.push (← `(doElem| $t:ident := $t + $d))

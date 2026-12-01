@@ -263,7 +263,7 @@ theorem llcTimed_refines_llcEvent (A B : ℝ) (hA : 0 ≤ A) (hB : 0 < B) (ε : 
     SetM.run ((llcTimed A B hA hB ε f l).program c) ⊆
       SetM.run ((llcEvent A B hA hB f l).program c) := by
   refine (llcTimed A B hA hB ε f l).refines_event (llcEvent A B hA hB f l)
-    (llcTimed_safety A B hA hB ε f l) ?_ (fun _ _ _ _ => subset_rfl) ?_ (fun _ _ => rfl)
+    (llcTimed_safety A B hA hB ε f l) ?_ (fun _ _ _ _ => subset_rfl) ?_ (fun _ _ _ => rfl)
     c hSafe
   · rintro ⟨⟩ _ ⟨x, v⟩ ⟨h1, h2⟩
     exact ⟨h1.le, h2.le⟩

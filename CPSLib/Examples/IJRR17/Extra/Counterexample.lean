@@ -151,7 +151,8 @@ theorem journal_claim_false : ¬(
   have h := hclaim 1 1 0 1 Set.univ (fun _ => 0)
     (robotPosition 0) (robotDirection 0) (fun _ => obstacleStart)
     (fun _ => obstacleVelocity) 0 0 1 (by norm_num) (by simp)
-    (by norm_num [UnitDirection, robotDirection, e₀, e₁])
+    ⟨rfl, one_ne_zero,
+      (unitDirection_iff _).mpr (by norm_num [UnitDirectionSq, robotDirection, e₀, e₁])⟩
     _ collision_run (by norm_num) 0 (Set.mem_univ _)
   simp [infNorm] at h
 

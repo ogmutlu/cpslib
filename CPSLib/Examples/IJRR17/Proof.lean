@@ -6,11 +6,12 @@ import CPSLib.Stdlib.Helpers
 # IJRR17: safety and liveness following `robix.kyx`
 
 Independent proofs of journal Theorems 1--12, with the corrected statement for Theorem 10. The archive corollaries
-are proved in `Extra/Proof.lean`, together with the corrected Theorem 10 under
-explicit initial obstacle-velocity bounds. The counterexample to the printed
-Theorem 10 is in `Extra/Counterexample.lean`.
-The original journal statements are retained, and no admitted
-challenge theorem is imported.
+are proved in `Extra/Proof.lean`. The counterexample to the printed
+Theorem 10 is in `Extra/Counterexample.lean`. No admitted challenge theorem is imported.
+
+The challenge states safety with the paper's norms (`‖p - o‖`, `‖d‖ = 1`, `‖v‖ ≤ V`). The proofs
+below work with the archive's polynomial forms instead (`distanceSq`, `UnitDirectionSq`, and the
+other `…Sq` predicates), and the section "The challenge statements" at the end translates.
 
 The safety proofs use the archive's stopping-distance, friendly-margin,
 orientation, remaining-reaction-timeODE, waypoint, and intersection invariants.
@@ -29,41 +30,44 @@ set_option experimental.intrinsic true
 
 namespace IJRR17
 
+/-! ## The archive's polynomial forms -/
+
+/-- Squared Euclidean separation, `‖p - o‖ ^ 2` (`norm_sub_sq`), as the archive writes it. -/
+def distanceSq (p o : Vec2) : ℝ :=
+  (p 0 - o 0) ^ 2 + (p 1 - o 1) ^ 2
+
 @[reducible]
-def UnitDirection (d : Vec2) : Prop := d 0 ^ 2 + d 1 ^ 2 = 1
+def UnitDirectionSq (d : Vec2) : Prop := d 0 ^ 2 + d 1 ^ 2 = 1
 
 /-- Bounds shared by archive Theorems 1--9. `Ω` only bounds steering choices. -/
 @[reducible]
 def Bounds (A b V ε : ℝ) : Prop := 0 ≤ A ∧ 0 < b ∧ 0 ≤ V ∧ 0 < ε
 
-/-- Initial state of archive Theorems 1, 2, and 5--9 (no extra radius assumption). -/
+/-- `Initial` in polynomial form. -/
 @[reducible]
-def Initial (p d o : Vec2) (s : ℝ) : Prop :=
-  s = 0 ∧ 0 < distanceSq p o ∧ UnitDirection d
+def InitialSq (p d o : Vec2) (s : ℝ) : Prop :=
+  s = 0 ∧ 0 < distanceSq p o ∧ UnitDirectionSq d
 
-/-- The shared collision-exclusion target, journal (26), archive Theorems 2, 5--9. -/
+/-- `PassiveSafe` in polynomial form. -/
 @[reducible]
-def PassiveSafe (p o : Vec2) (s : ℝ) : Prop := 0 < s → 0 < distanceSq p o
+def PassiveSafeSq (p o : Vec2) (s : ℝ) : Prop := 0 < s → 0 < distanceSq p o
 
-/-- Archive Theorem 3's initial state, including stoppedness and bounded coarse
-obstacleProg velocity. These are stronger than the printed formula (36). -/
+/-- `FriendlyInitial` in polynomial form. -/
 @[reducible]
-def FriendlyInitial (bo τ V : ℝ) (p d o v : Vec2) (s : ℝ) : Prop :=
+def FriendlyInitialSq (bo τ V : ℝ) (p d o v : Vec2) (s : ℝ) : Prop :=
   s = 0 ∧ friendlyMargin bo τ V < infNorm (p - o) ∧
-    v 0 ^ 2 + v 1 ^ 2 ≤ V ^ 2 ∧ UnitDirection d
+    v 0 ^ 2 + v 1 ^ 2 ≤ V ^ 2 ∧ UnitDirectionSq d
 
-/-- Exact polynomial/vector form of the archived safety-and-diamond target.
-The robot is fixed in the separate obstacle-stopping program. The diamond is
-conditional on clearance and velocity/direction consistency, not robot stoppedness. -/
+/-- `PassiveFriendlySafe` in polynomial form, as archive Theorem 3 states it. -/
 @[reducible]
-def PassiveFriendlySafe (bo τ V ε : ℝ) (p o v : Vec2) (s : ℝ) : Prop :=
+def PassiveFriendlySafeSq (bo τ V ε : ℝ) (p o v : Vec2) (s : ℝ) : Prop :=
   (0 < s → friendlyMargin bo τ V ^ 2 < distanceSq p o) ∧
   (∀ (so : ℝ) (do_ : Vec2),
     (0 ≤ so ∧ so ^ 2 = v 0 ^ 2 + v 1 ^ 2 ∧ so • do_ = v ∧
       friendlyMargin bo τ V ^ 2 < distanceSq p o) →
       ∃ res ∈ SetM.run (obstacleProg bo V ε do_ o so), 0 < distanceSq p res.1 ∧ res.2 = 0)
 
-/-- Archive Theorem 11's parameter conditions, stronger than printed (69). -/
+/-- The parameter conditions of archive Theorem 11. -/
 @[reducible]
 def WaypointBounds (A b ε Δg Vg : ℝ) : Prop :=
   0 < A ∧ 0 < b ∧ 0 < ε ∧ 2 * A * ε ≤ Vg ∧ Vg * ε + stopDist b Vg < Δg
@@ -78,16 +82,16 @@ def WaypointBounds (A b ε Δg Vg : ℝ) : Prop :=
 
 @[reducible]
 def StaticInv (b : ℝ) (p d o : Vec2) (s : ℝ) : Prop :=
-  0 ≤ s ∧ UnitDirection d ∧ stopDist b s < infNorm (p - o)
+  0 ≤ s ∧ UnitDirectionSq d ∧ stopDist b s < infNorm (p - o)
 
 @[reducible]
 def StaticReady (A b ε : ℝ) (p d o : Vec2) (s a : ℝ) : Prop :=
   (a = -b ∧ StaticInv b p d o s) ∨
   (s = 0 ∧ a = 0 ∧ StaticInv b p d o s) ∨
-  (a = A ∧ 0 ≤ s ∧ UnitDirection d ∧ ClearanceGuard A b 0 ε p o s)
+  (a = A ∧ 0 ≤ s ∧ UnitDirectionSq d ∧ ClearanceGuard A b 0 ε p o s)
 
 theorem static_initial (b : ℝ) (p d o : Vec2) (s : ℝ) :
-    Initial p d o s → StaticInv b p d o s := by
+    InitialSq p d o s → StaticInv b p d o s := by
   rintro ⟨rfl, hsep, hd⟩
   apply And.intro le_rfl (And.intro hd ?_)
   simp only [stopDist, ne_eq, OfNat.ofNat_ne_zero, not_false_eq_true, zero_pow, zero_div]
@@ -157,28 +161,28 @@ theorem signedResponse_hasPrime (A b ε r σ : ℝ) (i : Fin 2) (D) :
   ode_deriv [signedResponse, signedBrake, stopDist, motionODE, robotMotionODE, timeODE]
 
 theorem unit_preserved (a r ε : ℝ) :
-    (fun ((_p, d, _s, _ω, _o), _t) => UnitDirection d)
+    (fun ((_p, d, _s, _ω, _o), _t) => UnitDirectionSq d)
     [[evolve (motionODE a r 0, timeODE) (domain ε)]]
-    (fun ((_p, d, _s, _ω, _o), _t) => UnitDirection d) := by
-  simpa only [directionEnergy, sub_eq_zero, UnitDirection] using
+    (fun ((_p, d, _s, _ω, _o), _t) => UnitDirectionSq d) := by
+  simpa only [directionEnergy, sub_eq_zero, UnitDirectionSq] using
     (dIeq (ode := (motionODE a r 0, timeODE)) (domain := domain ε)
-      (pre := fun ((_p, d, _s, _ω, _o), _t) => UnitDirection d)
+      (pre := fun ((_p, d, _s, _ω, _o), _t) => UnitDirectionSq d)
       directionEnergy (fun _ => 0) (directionEnergy_hasPrime a r _)
       (fun _ h => sub_eq_zero.mpr h) (fun _ _ => rfl))
 
 theorem signed_direction_nonneg (σ : ℝ) (i : Fin 2) (d : Vec2)
-    (hσ : σ = 1 ∨ σ = -1) (hd : UnitDirection d) : 0 ≤ σ * d i + 1 := by
+    (hσ : σ = 1 ∨ σ = -1) (hd : UnitDirectionSq d) : 0 ≤ σ * d i + 1 := by
   fin_cases i <;> rcases hσ with rfl | rfl <;>
-    dsimp [UnitDirection] at hd ⊢ <;> nlinarith [sq_nonneg (d 0), sq_nonneg (d 1)]
+    dsimp [UnitDirectionSq] at hd ⊢ <;> nlinarith [sq_nonneg (d 0), sq_nonneg (d 1)]
 
 theorem response_signed (b ε a r σ : ℝ) (i : Fin 2) (hb : 0 < b)
     (ha : a = -b ∨ 0 ≤ a) (hσ : σ = 1 ∨ σ = -1) :
     (fun ((p, d, s, _ω, o), t) =>
-      t = 0 ∧ UnitDirection d ∧ stoppingMargin a b 0 ε s < σ * (p i - o i))
+      t = 0 ∧ UnitDirectionSq d ∧ stoppingMargin a b 0 ε s < σ * (p i - o i))
     [[evolve (motionODE a r 0, timeODE) (domain ε)]]
     (fun ((p, d, s, _ω, o), _t) =>
-      0 ≤ s ∧ UnitDirection d ∧ stopDist b s < σ * (p i - o i)) := by
-  apply dC (cut := fun ((_p, d, _s, _ω, _o), _t) => UnitDirection d)
+      0 ≤ s ∧ UnitDirectionSq d ∧ stopDist b s < σ * (p i - o i)) := by
+  apply dC (cut := fun ((_p, d, _s, _ω, _o), _t) => UnitDirectionSq d)
   · exact fun st h => unit_preserved a r ε st h.2.1
   · rintro ⟨⟨p₀, d₀, s₀, ω₀, o₀⟩, t₀⟩ ⟨rfl, hunit, hmargin⟩
       ⟨⟨p, d, s, ω, o⟩, t⟩ hrun
@@ -187,16 +191,16 @@ theorem response_signed (b ε a r σ : ℝ) (i : Fin 2) (hb : 0 < b)
       simp only [zero_mul, zero_div, add_zero, sub_zero] at hmargin ⊢
       linarith
     have hend := dIgt (ode := (motionODE a r 0, timeODE))
-      (domain := fun st => domain ε st ∧ UnitDirection st.1.2.1)
+      (domain := fun st => domain ε st ∧ UnitDirectionSq st.1.2.1)
       (pre := fun st => 0 < signedResponse a b ε σ i st)
       (signedResponse a b ε σ i) (fun ((_p, d, s, _ω, _o), _t) => s * (σ * d i + 1))
       (signedResponse_hasPrime a b ε r σ i _)
       (fun _ h => h)
       (fun st h => mul_nonneg h.1.2 (signed_direction_nonneg σ i st.1.2.1 hσ h.2))
       ((p₀, d₀, s₀, ω₀, o₀), 0) hstart ((p, d, s, ω, o), t) hrun
-    have hdom : domain ε ((p, d, s, ω, o), t) ∧ UnitDirection d :=
+    have hdom : domain ε ((p, d, s, ω, o), t) ∧ UnitDirectionSq d :=
       dW (ode := (motionODE a r 0, timeODE))
-        (domain := fun st => domain ε st ∧ UnitDirection st.1.2.1)
+        (domain := fun st => domain ε st ∧ UnitDirectionSq st.1.2.1)
         (pre := fun _ => True) (fun _ h => h)
         ((p₀, d₀, s₀, ω₀, o₀), 0) trivial ((p, d, s, ω, o), t) hrun
     have hreserve : 0 ≤ (a / b + 1) * (a / 2 * (ε - t) ^ 2 + (ε - t) * s) :=
@@ -219,7 +223,7 @@ theorem signed_le_infNorm (q : Vec2) (i : Fin 2) (σ : ℝ) (hσ : σ = 1 ∨ σ
   · simpa using (neg_le_abs (q i)).trans hi
 
 theorem response_clearance (b ε a r : ℝ) (hb : 0 < b) (ha : a = -b ∨ 0 ≤ a)
-    (p d o : Vec2) (s ω : ℝ) (hd : UnitDirection d)
+    (p d o : Vec2) (s ω : ℝ) (hd : UnitDirectionSq d)
     (hsafe : ClearanceGuard a b 0 ε p o s) :
     ∀ res ∈ SetM.run (evolve (motionODE a r 0, timeODE) (domain ε) ((p, d, s, ω, o), 0)),
       let ((pr, dr, sr, _ω, or_), _t) := res
@@ -267,9 +271,9 @@ theorem dwss_eq (A b Ω ε : ℝ) (hA : 0 ≤ A) (hb : 0 < b)
   rfl
 
 /-- Journal Theorem 1 / archive "Theorem 1: Static safety". -/
-theorem dynamicWindowSS_safe :
+theorem dynamicWindowSS_safe_sq :
     ∀ A b Ω ε p d o s ω r,
-      Bounds A b 0 ε → Initial p d o s →
+      Bounds A b 0 ε → InitialSq p d o s →
         ∀ res ∈ SetM.run (dynamicWindowSS A b Ω ε p d o s ω r),
           0 < distanceSq res.pos res.posObs := by
   intro A b Ω ε p d o s ω r hbounds hinit res hrun
@@ -300,7 +304,7 @@ theorem infNorm_pos_iff_distanceSq (p o : Vec2) :
 
 @[reducible]
 def PassiveInv (b V : ℝ) (p d o : Vec2) (s : ℝ) : Prop :=
-  0 ≤ s ∧ UnitDirection d ∧
+  0 ≤ s ∧ UnitDirectionSq d ∧
     (0 < s → stopDist b s + V * s / b < infNorm (p - o))
 
 noncomputable def passiveResponse (A b V ε σ : ℝ) (i : Fin 2) :
@@ -319,15 +323,15 @@ theorem passiveResponse_hasPrime (A b V ε a r σ : ℝ) (hb : b ≠ 0)
   ring
 
 theorem motion_unit_preserved (a r ε : ℝ) (v : Vec2) :
-    (fun ((_p, d, _s, _ω, _o), _t) => UnitDirection d)
+    (fun ((_p, d, _s, _ω, _o), _t) => UnitDirectionSq d)
     [[evolve (motionODE a r v, timeODE) (domain ε)]]
-    (fun ((_p, d, _s, _ω, _o), _t) => UnitDirection d) := by
+    (fun ((_p, d, _s, _ω, _o), _t) => UnitDirectionSq d) := by
   have hderiv : HasPrime (Evolvable.denotation (motionODE a r v, timeODE)) (domain ε)
       directionEnergy (fun _ => 0) := by
     ode_deriv [directionEnergy, motionODE, robotMotionODE, timeODE, perp]
-  simpa only [directionEnergy, sub_eq_zero, UnitDirection] using
+  simpa only [directionEnergy, sub_eq_zero, UnitDirectionSq] using
     (dIeq (ode := (motionODE a r v, timeODE)) (domain := domain ε)
-      (pre := fun ((_p, d, _s, _ω, _o), _t) => UnitDirection d)
+      (pre := fun ((_p, d, _s, _ω, _o), _t) => UnitDirectionSq d)
       directionEnergy (fun _ => 0) hderiv
       (fun _ h => sub_eq_zero.mpr h) (fun _ _ => rfl))
 
@@ -341,11 +345,11 @@ theorem passive_response_signed (M b V ε a r σ : ℝ) (v : Vec2) (i : Fin 2)
     (hb : 0 < b) (hV : 0 ≤ V) (hM : M = -b ∨ 0 ≤ M) (ha : a ≤ M)
     (hv : v 0 ^ 2 + v 1 ^ 2 ≤ V ^ 2) (hσ : σ = 1 ∨ σ = -1) :
     (fun ((p, d, s, _ω, o), t) =>
-      t = 0 ∧ UnitDirection d ∧ stoppingMargin M b V ε s < σ * (p i - o i))
+      t = 0 ∧ UnitDirectionSq d ∧ stoppingMargin M b V ε s < σ * (p i - o i))
     [[evolve (motionODE a r v, timeODE) (domain ε)]]
     (fun ((p, d, s, _ω, o), _t) =>
-      0 ≤ s ∧ UnitDirection d ∧ stopDist b s + V * s / b < σ * (p i - o i)) := by
-  apply dC (cut := fun ((_p, d, _s, _ω, _o), _t) => UnitDirection d)
+      0 ≤ s ∧ UnitDirectionSq d ∧ stopDist b s + V * s / b < σ * (p i - o i)) := by
+  apply dC (cut := fun ((_p, d, _s, _ω, _o), _t) => UnitDirectionSq d)
   · exact fun st h => motion_unit_preserved a r ε v st h.2.1
   · rintro ⟨⟨p₀, d₀, s₀, ω₀, o₀⟩, t₀⟩ ⟨rfl, hunit, hmargin⟩
       ⟨⟨p, d, s, ω, o⟩, t⟩ hrun
@@ -355,7 +359,7 @@ theorem passive_response_signed (M b V ε a r σ : ℝ) (v : Vec2) (i : Fin 2)
       linarith
     have hMb : 0 ≤ M + b := hM.elim (fun h => by simp [h]) (fun h => by linarith)
     have hend := dIgt (ode := (motionODE a r v, timeODE))
-      (domain := fun st => domain ε st ∧ UnitDirection st.1.2.1)
+      (domain := fun st => domain ε st ∧ UnitDirectionSq st.1.2.1)
       (pre := fun st => 0 < passiveResponse M b V ε σ i st)
       (passiveResponse M b V ε σ i)
       (fun ((_p, d, s, _ω, _o), t) => s * (σ * d i + 1) + (V - σ * v i) +
@@ -369,9 +373,9 @@ theorem passive_response_signed (M b V ε a r σ : ℝ) (v : Vec2) (i : Fin 2)
           (add_nonneg (add_nonneg h.1.2 hV)
             (mul_nonneg hMb (sub_nonneg.mpr h.1.1)))))
       ((p₀, d₀, s₀, ω₀, o₀), 0) hstart ((p, d, s, ω, o), t) hrun
-    have hdom : domain ε ((p, d, s, ω, o), t) ∧ UnitDirection d :=
+    have hdom : domain ε ((p, d, s, ω, o), t) ∧ UnitDirectionSq d :=
       dW (ode := (motionODE a r v, timeODE))
-        (domain := fun st => domain ε st ∧ UnitDirection st.1.2.1)
+        (domain := fun st => domain ε st ∧ UnitDirectionSq st.1.2.1)
         (pre := fun _ => True) (fun _ h => h)
         ((p₀, d₀, s₀, ω₀, o₀), 0) trivial ((p, d, s, ω, o), t) hrun
     have hreserve : 0 ≤ (M / b + 1) * (M / 2 * (ε - t) ^ 2 + (ε - t) * (s + V)) :=
@@ -383,7 +387,7 @@ theorem passive_response_signed (M b V ε a r σ : ℝ) (v : Vec2) (i : Fin 2)
 
 theorem passive_response_clearance (M b V ε a r : ℝ) (hb : 0 < b) (hV : 0 ≤ V)
     (hM : M = -b ∨ 0 ≤ M) (ha : a ≤ M) (v p d o : Vec2) (s ω : ℝ)
-    (hv : v 0 ^ 2 + v 1 ^ 2 ≤ V ^ 2) (hd : UnitDirection d)
+    (hv : v 0 ^ 2 + v 1 ^ 2 ≤ V ^ 2) (hd : UnitDirectionSq d)
     (hsafe : ClearanceGuard M b V ε p o s) :
     ∀ res ∈ SetM.run (evolve (motionODE a r v, timeODE) (domain ε) ((p, d, s, ω, o), 0)),
       let ((pr, dr, sr, _ω, or_), _t) := res
@@ -397,7 +401,7 @@ theorem passive_response_clearance (M b V ε a r : ℝ) (hb : 0 < b) (hV : 0 ≤
     (by simpa using signed_le_infNorm (pr - or_) i σ hσ)⟩
 
 theorem stopped_passive (b V ε a r : ℝ) (v : Vec2) (ha : a ≤ 0) :
-    (fun ((_p, d, s, _ω, _o), _t) => s = 0 ∧ UnitDirection d)
+    (fun ((_p, d, s, _ω, _o), _t) => s = 0 ∧ UnitDirectionSq d)
     [[evolve (motionODE a r v, timeODE) (domain ε)]]
     (fun ((p, d, s, _ω, o), _t) => PassiveInv b V p d o s) := by
   have hderiv : HasPrime (Evolvable.denotation (motionODE a r v, timeODE)) (domain ε)
@@ -419,8 +423,8 @@ theorem stopped_passive (b V ε a r : ℝ) (v : Vec2) (ha : a ≤ 0) :
 @[reducible]
 def PassiveReady (A b V ε : ℝ) (p d o : Vec2) (s a : ℝ) : Prop :=
   (a ≤ -b ∧ PassiveInv b V p d o s) ∨
-  (s = 0 ∧ a = 0 ∧ UnitDirection d) ∨
-  (0 ≤ a ∧ a ≤ A ∧ UnitDirection d ∧ ClearanceGuard A b V ε p o s)
+  (s = 0 ∧ a = 0 ∧ UnitDirectionSq d) ∨
+  (0 ≤ a ∧ a ≤ A ∧ UnitDirectionSq d ∧ ClearanceGuard A b V ε p o s)
 
 noncomputable def passiveControl (A b V Ω ε : ℝ) (p _d o : Vec2)
     (s sMeasured ω r : ℝ) :=
@@ -465,12 +469,12 @@ noncomputable def passiveDyn (_A _b _V ε a r : ℝ) (v p d o : Vec2) (s ω : �
   · exact passive_response_clearance A b V ε a r hb hV (.inr hA) haA v p d o s ω hv hd hsafe
 
 theorem passive_initial (b V : ℝ) (p d o : Vec2) (s : ℝ) :
-    Initial p d o s → PassiveInv b V p d o s := by
+    InitialSq p d o s → PassiveInv b V p d o s := by
   rintro ⟨rfl, _hsep, hd⟩
   exact ⟨le_rfl, hd, fun h => False.elim (lt_irrefl 0 h)⟩
 
 theorem passive_separated (b V : ℝ) (hb : 0 < b) (hV : 0 ≤ V)
-    (p d o : Vec2) (s : ℝ) : PassiveInv b V p d o s → PassiveSafe p o s := by
+    (p d o : Vec2) (s : ℝ) : PassiveInv b V p d o s → PassiveSafeSq p o s := by
   rintro ⟨hs, hd, hclear⟩ hpos
   apply static_separated b hb p d o s
   exact ⟨hs, hd, lt_of_le_of_lt
@@ -498,11 +502,11 @@ theorem dwps_eq (A b V Ω ε : ℝ) (hA : 0 ≤ A) (hb : 0 < b) (hV : 0 ≤ V)
   rfl
 
 /-- Journal Theorem 2 / archive "Theorem 2: Passive safety". -/
-theorem dynamicWindowPS_safe :
+theorem dynamicWindowPS_safe_sq :
     ∀ A b V Ω ε p d o v s ω r,
-      Bounds A b V ε → Initial p d o s →
+      Bounds A b V ε → InitialSq p d o s →
         ∀ res ∈ SetM.run (dynamicWindowPS A b V Ω ε p d o v s ω r),
-          PassiveSafe res.pos res.posObs res.speed := by
+          PassiveSafeSq res.pos res.posObs res.speed := by
   intro A b V Ω ε p d o v s ω r hbounds hinit res hrun
   rw [dwps_eq A b V Ω ε hbounds.1 hbounds.2.1 hbounds.2.2.1] at hrun
   exact passive_separated b V hbounds.2.1 hbounds.2.2.1 _ _ _ _
@@ -577,11 +581,11 @@ theorem dwpslu_eq (A b V Ω ε Δp : ℝ) (hΔ : 0 ≤ Δp) (hA : 0 ≤ A) (hb :
     dynamicWindowPSLU A b V Ω ε Δp p d o v s ω r = dynamicWindowPSLU' A b V Ω ε Δp hΔ hA hb hV p d o v s ω r := by
   rfl
 
-theorem dynamicWindowPSLU_safe :
+theorem dynamicWindowPSLU_safe_sq :
     ∀ A b V Ω ε Δp p d o v s ω r,
-      Bounds A b V ε → 0 ≤ Δp → Initial p d o s →
+      Bounds A b V ε → 0 ≤ Δp → InitialSq p d o s →
         ∀ res ∈ SetM.run (dynamicWindowPSLU A b V Ω ε Δp p d o v s ω r),
-          PassiveSafe res.pos res.posObs res.speed := by
+          PassiveSafeSq res.pos res.posObs res.speed := by
   intro A b V Ω ε Δp p d o v s ω r hbounds hΔ hinit res hrun
   rw [dwpslu_eq A b V Ω ε Δp hΔ hbounds.1 hbounds.2.1 hbounds.2.2.1] at hrun
   exact passive_separated b V hbounds.2.1 hbounds.2.2.1 _ _ _ _
@@ -635,11 +639,11 @@ theorem dwpsvu_eq (A b V Ω ε Δs : ℝ) (hε : 0 ≤ ε) (hA : 0 ≤ A) (hb : 
     dynamicWindowPSVU A b V Ω ε Δs p d o v s ω r = dynamicWindowPSVU' A b V Ω ε Δs hε hA hb hV p d o v s ω r := by
   rfl
 
-theorem dynamicWindowPSVU_safe :
+theorem dynamicWindowPSVU_safe_sq :
     ∀ A b V Ω ε Δs p d o v s ω r,
-      Bounds A b V ε → 0 ≤ Δs → Initial p d o s →
+      Bounds A b V ε → 0 ≤ Δs → InitialSq p d o s →
         ∀ res ∈ SetM.run (dynamicWindowPSVU A b V Ω ε Δs p d o v s ω r),
-          PassiveSafe res.pos res.posObs res.speed := by
+          PassiveSafeSq res.pos res.posObs res.speed := by
   intro A b V Ω ε Δs p d o v s ω r hbounds _hΔ hinit res hrun
   rw [dwpsvu_eq A b V Ω ε Δs hbounds.2.2.2.le hbounds.1 hbounds.2.1 hbounds.2.2.1] at hrun
   exact passive_separated b V hbounds.2.1 hbounds.2.2.1 _ _ _ _
@@ -649,8 +653,8 @@ theorem dynamicWindowPSVU_safe :
 @[reducible]
 def PerturbReady (A b V ε Δa : ℝ) (p d o : Vec2) (s a : ℝ) : Prop :=
   (a = -b ∧ PassiveInv (b * Δa) V p d o s) ∨
-  (s = 0 ∧ a = 0 ∧ UnitDirection d) ∨
-  (a = A ∧ UnitDirection d ∧ ClearanceGuard A (b * Δa) V ε p o s)
+  (s = 0 ∧ a = 0 ∧ UnitDirectionSq d) ∨
+  (a = A ∧ UnitDirectionSq d ∧ ClearanceGuard A (b * Δa) V ε p o s)
 
 noncomputable def perturbControl (A b V Ω ε Δa : ℝ) (p _d o : Vec2)
     (s sm ω r : ℝ) :=
@@ -704,11 +708,11 @@ theorem dwpsap_eq (A b V Ω ε Δa : ℝ) (hΔ : 0 < Δa) (hA : 0 ≤ A) (hb : 0
     dynamicWindowPSAP A b V Ω ε Δa p d o v s ω r = dynamicWindowPSAP' A b V Ω ε Δa hΔ hA hb hV p d o v s ω r := by
   rfl
 
-theorem dynamicWindowPSAP_safe :
+theorem dynamicWindowPSAP_safe_sq :
     ∀ A b V Ω ε Δa p d o v s ω r,
-      Bounds A b V ε → 0 < Δa → Δa ≤ 1 → Initial p d o s →
+      Bounds A b V ε → 0 < Δa → Δa ≤ 1 → InitialSq p d o s →
         ∀ res ∈ SetM.run (dynamicWindowPSAP A b V Ω ε Δa p d o v s ω r),
-          PassiveSafe res.pos res.posObs res.speed := by
+          PassiveSafeSq res.pos res.posObs res.speed := by
   intro A b V Ω ε Δa p d o v s ω r hbounds hΔ _hΔle hinit res hrun
   rw [dwpsap_eq A b V Ω ε Δa hΔ hbounds.1 hbounds.2.1 hbounds.2.2.1] at hrun
   exact passive_separated (b * Δa) V (mul_pos hbounds.2.1 hΔ) hbounds.2.2.1 _ _ _ _
@@ -731,12 +735,12 @@ theorem terminalSpeed_preserved (a r ε : ℝ) (v : Vec2) :
 theorem actual_response_signed (b V ε a r σ : ℝ) (v : Vec2) (i : Fin 2)
     (hb : 0 < b) (hV : 0 ≤ V) (ha : -b ≤ a)
     (hv : v 0 ^ 2 + v 1 ^ 2 ≤ V ^ 2) (hσ : σ = 1 ∨ σ = -1) :
-    (fun ((p, d, s, _ω, o), t) => t = 0 ∧ UnitDirection d ∧
+    (fun ((p, d, s, _ω, o), t) => t = 0 ∧ UnitDirectionSq d ∧
       0 ≤ s + a * ε ∧ stoppingMargin a b V ε s < σ * (p i - o i))
     [[evolve (motionODE a r v, timeODE) (domain ε)]]
     (fun ((p, d, s, _ω, o), _t) =>
-      0 ≤ s ∧ UnitDirection d ∧ stopDist b s + V * s / b < σ * (p i - o i)) := by
-  apply dC (cut := fun st => UnitDirection st.1.2.1 ∧ 0 ≤ terminalSpeed a ε st)
+      0 ≤ s ∧ UnitDirectionSq d ∧ stopDist b s + V * s / b < σ * (p i - o i)) := by
+  apply dC (cut := fun st => UnitDirectionSq st.1.2.1 ∧ 0 ≤ terminalSpeed a ε st)
   · intro st h res hrun
     exact ⟨motion_unit_preserved a r ε v st h.2.1 res hrun,
       terminalSpeed_preserved a r ε v st
@@ -749,12 +753,12 @@ theorem actual_response_signed (b V ε a r σ : ℝ) (v : Vec2) (i : Fin 2)
       simp only [sub_zero] at hmargin ⊢
       linarith
     have hprime : HasPrime (Evolvable.denotation (motionODE a r v, timeODE))
-        (fun st => domain ε st ∧ UnitDirection st.1.2.1 ∧ 0 ≤ terminalSpeed a ε st)
+        (fun st => domain ε st ∧ UnitDirectionSq st.1.2.1 ∧ 0 ≤ terminalSpeed a ε st)
         (passiveResponse a b V ε σ i)
         (fun ((_p, d, s, _ω, _o), _t) => s * (σ * d i + 1) + (V - σ * v i)) := by
       simpa using passiveResponse_hasPrime a b V ε a r σ hb.ne' v i _
     have hend := dIgt (ode := (motionODE a r v, timeODE))
-      (domain := fun st => domain ε st ∧ UnitDirection st.1.2.1 ∧ 0 ≤ terminalSpeed a ε st)
+      (domain := fun st => domain ε st ∧ UnitDirectionSq st.1.2.1 ∧ 0 ≤ terminalSpeed a ε st)
       (pre := fun st => 0 < passiveResponse a b V ε σ i st)
       (passiveResponse a b V ε σ i)
       (fun ((_p, d, s, _ω, _o), _t) => s * (σ * d i + 1) + (V - σ * v i)) hprime
@@ -764,7 +768,7 @@ theorem actual_response_signed (b V ε a r σ : ℝ) (v : Vec2) (i : Fin 2)
         (velocity_component_bound V σ v i hV hv hσ))
       ((p₀, d₀, s₀, ω₀, o₀), 0) hstart ((p, d, s, ω, o), t) hrun
     have hdom := dW (ode := (motionODE a r v, timeODE))
-      (domain := fun st => domain ε st ∧ UnitDirection st.1.2.1 ∧ 0 ≤ terminalSpeed a ε st)
+      (domain := fun st => domain ε st ∧ UnitDirectionSq st.1.2.1 ∧ 0 ≤ terminalSpeed a ε st)
       (pre := fun _ => True) (fun _ h => h)
       ((p₀, d₀, s₀, ω₀, o₀), 0) trivial ((p, d, s, ω, o), t) hrun
     have hcoeff : 0 ≤ a / b + 1 := by
@@ -786,7 +790,7 @@ theorem braking_margin_mono (b₁ b₂ V s : ℝ) (hb₁ : 0 < b₁) (hbb : b₁
 
 theorem actual_clearance (b V ε a r : ℝ) (hb : 0 < b) (hV : 0 ≤ V) (hε : 0 < ε)
     (ha : -b ≤ a) (v p d o : Vec2) (s ω : ℝ) (hs : 0 ≤ s)
-    (hv : v 0 ^ 2 + v 1 ^ 2 ≤ V ^ 2) (hd : UnitDirection d)
+    (hv : v 0 ^ 2 + v 1 ^ 2 ≤ V ^ 2) (hd : UnitDirectionSq d)
     (hsafe : actualMargin b V ε s a < infNorm (p - o)) :
     ∀ res ∈ SetM.run (evolve (motionODE a r v, timeODE) (domain ε) ((p, d, s, ω, o), 0)),
       let ((pr, dr, sr, _ω, or_), _t) := res
@@ -815,8 +819,8 @@ theorem actual_clearance (b V ε a r : ℝ) (hb : 0 < b) (hV : 0 ≤ V) (hε : 0
 @[reducible]
 def ActualReady (b V ε : ℝ) (p d o : Vec2) (s a : ℝ) : Prop :=
   (a = -b ∧ PassiveInv b V p d o s) ∨
-  (s = 0 ∧ a = 0 ∧ UnitDirection d) ∨
-  (-b ≤ a ∧ 0 ≤ s ∧ UnitDirection d ∧ actualMargin b V ε s a < infNorm (p - o))
+  (s = 0 ∧ a = 0 ∧ UnitDirectionSq d) ∨
+  (-b ≤ a ∧ 0 ≤ s ∧ UnitDirectionSq d ∧ actualMargin b V ε s a < infNorm (p - o))
 
 @[spec] theorem driveActual_spec (A b : ℝ) :
     ⦃True⦄ driveActual A b ⦃fun a => -b ≤ a ∧ a ≤ A⦄ := by
@@ -879,11 +883,11 @@ theorem dwpsa_eq (A b V Ω ε : ℝ) (hε : 0 < ε) (hb : 0 < b) (hV : 0 ≤ V)
     dynamicWindowPSA A b V Ω ε p d o v s ω r = dynamicWindowPSA' A b V Ω ε hε hb hV p d o v s ω r := by
   rfl
 
-theorem dynamicWindowPSA_safe :
+theorem dynamicWindowPSA_safe_sq :
     ∀ A b V Ω ε p d o v s ω r,
-      Bounds A b V ε → Initial p d o s →
+      Bounds A b V ε → InitialSq p d o s →
         ∀ res ∈ SetM.run (dynamicWindowPSA A b V Ω ε p d o v s ω r),
-          PassiveSafe res.pos res.posObs res.speed := by
+          PassiveSafeSq res.pos res.posObs res.speed := by
   intro A b V Ω ε p d o v s ω r hbounds hinit res hrun
   rw [dwpsa_eq A b V Ω ε hbounds.2.2.2 hbounds.2.1 hbounds.2.2.1] at hrun
   exact passive_separated b V hbounds.2.1 hbounds.2.2.1 _ _ _ _
@@ -893,18 +897,18 @@ theorem dynamicWindowPSA_safe :
 theorem passiveResponse_preserved (M b V ε a r σ : ℝ) (v : Vec2) (i : Fin 2)
     (hb : 0 < b) (hV : 0 ≤ V) (hM : M = -b ∨ 0 ≤ M) (ha : a ≤ M)
     (hv : v 0 ^ 2 + v 1 ^ 2 ≤ V ^ 2) (hσ : σ = 1 ∨ σ = -1) :
-    (fun st => UnitDirection st.1.2.1 ∧ 0 < passiveResponse M b V ε σ i st)
+    (fun st => UnitDirectionSq st.1.2.1 ∧ 0 < passiveResponse M b V ε σ i st)
     [[evolve (motionODE a r v, timeODE) (domain ε)]]
-    (fun st => UnitDirection st.1.2.1 ∧ 0 < passiveResponse M b V ε σ i st) := by
-  apply dC (cut := fun st => UnitDirection st.1.2.1)
+    (fun st => UnitDirectionSq st.1.2.1 ∧ 0 < passiveResponse M b V ε σ i st) := by
+  apply dC (cut := fun st => UnitDirectionSq st.1.2.1)
   · exact fun st h => motion_unit_preserved a r ε v st h.1
   · intro st h res hrun
     have hdom := dW (ode := (motionODE a r v, timeODE))
-      (domain := fun st => domain ε st ∧ UnitDirection st.1.2.1)
+      (domain := fun st => domain ε st ∧ UnitDirectionSq st.1.2.1)
       (pre := fun _ => True) (fun _ h => h) st trivial res hrun
     apply And.intro hdom.2
     apply dIgt (ode := (motionODE a r v, timeODE))
-      (domain := fun st => domain ε st ∧ UnitDirection st.1.2.1)
+      (domain := fun st => domain ε st ∧ UnitDirectionSq st.1.2.1)
       (pre := fun st => 0 < passiveResponse M b V ε σ i st)
       (passiveResponse M b V ε σ i)
       (fun ((_p, d, s, _ω, _o), t) => s * (σ * d i + 1) + (V - σ * v i) +
@@ -921,7 +925,7 @@ theorem passiveResponse_preserved (M b V ε a r σ : ℝ) (v : Vec2) (i : Fin 2)
 
 @[reducible]
 def ReactionInv (A b V ε a : ℝ) (p d o : Vec2) (s ω t : ℝ) : Prop :=
-  0 ≤ s ∧ UnitDirection d ∧ t ≤ ε ∧
+  0 ≤ s ∧ UnitDirectionSq d ∧ t ≤ ε ∧
     ((a = -b ∧ (0 < s → stopDist b s + V * s / b < infNorm (p - o))) ∨
      (a = 0 ∧ s = 0) ∨
      (a = A ∧ ∃ i : Fin 2, ∃ σ : ℝ, (σ = 1 ∨ σ = -1) ∧
@@ -1060,11 +1064,11 @@ theorem dwpsns_eq (A b V Ω ε : ℝ) (hA : 0 ≤ A) (hb : 0 < b) (hV : 0 ≤ V)
   rfl
 
 /-- Journal Theorem 9 / archive "Passive safety for asynchronous controllers". -/
-theorem dynamicWindowPSNS_safe :
+theorem dynamicWindowPSNS_safe_sq :
     ∀ A b V Ω ε p d o v s ω r,
-      Bounds A b V ε → Initial p d o s →
+      Bounds A b V ε → InitialSq p d o s →
         ∀ res ∈ SetM.run (dynamicWindowPSNS A b V Ω ε p d o v s ω r),
-          PassiveSafe res.pos res.posObs res.speed := by
+          PassiveSafeSq res.pos res.posObs res.speed := by
   intro A b V Ω ε p d o v s ω r hbounds hinit res hrun
   rw [dwpsns_eq A b V Ω ε hbounds.1 hbounds.2.1 hbounds.2.2.1 hbounds.2.2.2.le] at hrun
   exact passive_separated b V hbounds.2.1 hbounds.2.2.1 _ _ _ _
@@ -1156,15 +1160,15 @@ def TurnSafe (b γ r s β : ℝ) : Prop :=
 
 @[reducible]
 def OrientationInv (b V γ : ℝ) (p d o : Vec2) (s r β : ℝ) (visible : Bool) : Prop :=
-  0 ≤ s ∧ UnitDirection d ∧ r ≠ 0 ∧
+  0 ≤ s ∧ UnitDirectionSq d ∧ r ≠ 0 ∧
     (0 < s → stopDist b s + V * s / b < infNorm (p - o) ∨
       (visible = false ∧ TurnSafe b γ r s β))
 
 @[reducible]
 def OrientationReady (A b V ε γ : ℝ) (p d o : Vec2) (s a r β : ℝ) (visible : Bool) : Prop :=
   (a = -b ∧ OrientationInv b V γ p d o s r β visible) ∨
-  (s = 0 ∧ a = 0 ∧ UnitDirection d ∧ r ≠ 0) ∨
-  (a = A ∧ 0 ≤ s ∧ UnitDirection d ∧ r ≠ 0 ∧ β = 0 ∧
+  (s = 0 ∧ a = 0 ∧ UnitDirectionSq d ∧ r ≠ 0) ∨
+  (a = A ∧ 0 ≤ s ∧ UnitDirectionSq d ∧ r ≠ 0 ∧ β = 0 ∧
     (visible = true → ClearanceGuard A b V ε p o s) ∧ stoppingMargin A b 0 ε s < γ * |r|)
 
 noncomputable def orientControl (A b V Ω ε γ : ℝ) (p _d o : Vec2) (s ω r β : ℝ) (visible : Bool) :=
@@ -1259,7 +1263,7 @@ theorem orientation_step (A b V ε γ a r : ℝ) (visible : Bool)
   · push Not at hmove
     have hzero := speed_upper a r ε 0 v hmove.1
       ((p, d, s, ω, o), 0) hmove.2 ((pr, dr, sr, ωr, or_), t) hproj
-    have hd : UnitDirection d := by
+    have hd : UnitDirectionSq d := by
       rcases hready with h | h | h
       · exact h.2.2.1
       · exact h.2.2.1
@@ -1324,10 +1328,10 @@ theorem orientation_safe (b V γ : ℝ) (hb : 0 < b) (hV : 0 ≤ V)
     exact Or.inr ⟨hvis, hβ⟩
 
 /-- Journal Theorem 4 / archive "Theorem 4: Passive orientation safety". -/
-theorem dynamicWindowPOS_safe :
+theorem dynamicWindowPOS_safe_sq :
     ∀ A b V Ω ε γ p d o v s ω r β visible,
       Bounds A b V ε → 0 < γ →
-      (Initial p d o s ∧ β = 0 ∧ r ≠ 0) →
+      (InitialSq p d o s ∧ β = 0 ∧ r ≠ 0) →
         ∀ res ∈ SetM.run (dynamicWindowPOS A b V Ω ε γ p d o v s ω r β visible),
           0 < res.speed → 0 < distanceSq res.pos res.posObs ∨
             (res.visible = false ∧ |res.β| < γ) := by
@@ -1343,26 +1347,26 @@ theorem dynamicWindowPOS_safe :
 theorem passiveResponse_offset_preserved (M b V ε a r σ C : ℝ) (v : Vec2) (i : Fin 2)
     (hb : 0 < b) (hV : 0 ≤ V) (hM : M = -b ∨ 0 ≤ M) (ha : a ≤ M)
     (hv : v 0 ^ 2 + v 1 ^ 2 ≤ V ^ 2) (hσ : σ = 1 ∨ σ = -1) :
-    (fun st => UnitDirection st.1.2.1 ∧ C < passiveResponse M b V ε σ i st)
+    (fun st => UnitDirectionSq st.1.2.1 ∧ C < passiveResponse M b V ε σ i st)
     [[evolve (motionODE a r v, timeODE) (domain ε)]]
-    (fun st => UnitDirection st.1.2.1 ∧ C < passiveResponse M b V ε σ i st) := by
-  apply dC (cut := fun st => UnitDirection st.1.2.1)
+    (fun st => UnitDirectionSq st.1.2.1 ∧ C < passiveResponse M b V ε σ i st) := by
+  apply dC (cut := fun st => UnitDirectionSq st.1.2.1)
   · exact fun st h => motion_unit_preserved a r ε v st h.1
   · intro st h res hrun
     have hdom := dW (ode := (motionODE a r v, timeODE))
-      (domain := fun st => domain ε st ∧ UnitDirection st.1.2.1)
+      (domain := fun st => domain ε st ∧ UnitDirectionSq st.1.2.1)
       (pre := fun _ => True) (fun _ h => h) st trivial res hrun
     apply And.intro hdom.2
     apply sub_pos.mp
     apply dIgt (ode := (motionODE a r v, timeODE))
-      (domain := fun st => domain ε st ∧ UnitDirection st.1.2.1)
+      (domain := fun st => domain ε st ∧ UnitDirectionSq st.1.2.1)
       (pre := fun st => C < passiveResponse M b V ε σ i st)
       (fun st => passiveResponse M b V ε σ i st - C)
       (fun ((_p, d, s, _ω, _o), t) => s * (σ * d i + 1) + (V - σ * v i) +
         (M - a) / b * (s + V + (M + b) * (ε - t)))
       (fun path I ho hD t ht =>
         (passiveResponse_hasPrime M b V ε a r σ hb.ne' v i
-          (fun st => domain ε st ∧ UnitDirection st.1.2.1) path I ho hD t ht).sub_const C)
+          (fun st => domain ε st ∧ UnitDirectionSq st.1.2.1) path I ho hD t ht).sub_const C)
       (fun _ h => sub_pos.mpr h) ?_ st h.2 res hrun
     intro st h
     have hMb : 0 ≤ M + b := hM.elim (fun h => by simp [h]) (fun h => by linarith)
@@ -1374,12 +1378,12 @@ theorem passiveResponse_offset_preserved (M b V ε a r σ C : ℝ) (v : Vec2) (i
 
 @[reducible]
 def FriendlyInv (b V C : ℝ) (p d o : Vec2) (s : ℝ) : Prop :=
-  0 ≤ s ∧ UnitDirection d ∧
+  0 ≤ s ∧ UnitDirectionSq d ∧
     (0 < s → stopDist b s + V * s / b + C < infNorm (p - o))
 
 theorem friendly_clearance (M b V ε a r C : ℝ) (hb : 0 < b) (hV : 0 ≤ V)
     (hM : M = -b ∨ 0 ≤ M) (ha : a ≤ M) (v p d o : Vec2) (s ω : ℝ)
-    (hv : v 0 ^ 2 + v 1 ^ 2 ≤ V ^ 2) (hd : UnitDirection d)
+    (hv : v 0 ^ 2 + v 1 ^ 2 ≤ V ^ 2) (hd : UnitDirectionSq d)
     (hsafe : stoppingMargin M b V ε s + C < infNorm (p - o)) :
     ∀ res ∈ SetM.run (evolve (motionODE a r v, timeODE) (domain ε) ((p, d, s, ω, o), 0)),
       let ((pr, dr, sr, _ω, or_), _t) := res
@@ -1404,7 +1408,7 @@ theorem friendly_clearance (M b V ε a r C : ℝ) (hb : 0 < b) (hV : 0 ≤ V)
   exact ⟨hdom.2, h.1, fun _ => by dsimp [passiveResponse] at h; dsimp at hle; linarith [h.2]⟩
 
 theorem stopped_friendly (b V C ε a r : ℝ) (v : Vec2) (ha : a ≤ 0) :
-    (fun ((_p, d, s, _ω, _o), _t) => s = 0 ∧ UnitDirection d)
+    (fun ((_p, d, s, _ω, _o), _t) => s = 0 ∧ UnitDirectionSq d)
     [[evolve (motionODE a r v, timeODE) (domain ε)]]
     (fun ((p, d, s, _ω, o), _t) => FriendlyInv b V C p d o s) := by
   intro st h res hrun
@@ -1417,8 +1421,8 @@ theorem stopped_friendly (b V C ε a r : ℝ) (v : Vec2) (ha : a ≤ 0) :
 @[reducible]
 def FriendlyReady (A b V ε C : ℝ) (p d o : Vec2) (s a : ℝ) : Prop :=
   (a = -b ∧ FriendlyInv b V C p d o s) ∨
-  (s = 0 ∧ a = 0 ∧ UnitDirection d) ∨
-  (a = A ∧ UnitDirection d ∧ stoppingMargin A b V ε s + C < infNorm (p - o))
+  (s = 0 ∧ a = 0 ∧ UnitDirectionSq d) ∨
+  (a = A ∧ UnitDirectionSq d ∧ stoppingMargin A b V ε s + C < infNorm (p - o))
 
 noncomputable def friendlyControl (A b V Ω ε C : ℝ) (p _d o : Vec2) (s sm ω r : ℝ) :=
   ctrl_robot b Ω (pure A) (fun p o s _ => stoppingMargin A b V ε s + C < infNorm (p - o)) p o s sm ω r
@@ -1578,7 +1582,7 @@ theorem clearance_sq (C : ℝ) (p o : Vec2) (hC : 0 ≤ C)
     dsimp [distanceSq] at * <;>
     nlinarith [sq_nonneg (p 0 - o 0), sq_nonneg (p 1 - o 1)]
 
-theorem stopped_obstacle_separated (K : ℝ) (p o do_ : Vec2) (hd : UnitDirection do_)
+theorem stopped_obstacle_separated (K : ℝ) (p o do_ : Vec2) (hd : UnitDirectionSq do_)
     (hgap : K ^ 2 < distanceSq p o) : 0 < distanceSq p (o + K • do_) := by
   by_contra h
   have hx : p 0 - (o + K • do_) 0 = 0 := by
@@ -1615,7 +1619,7 @@ theorem obstacle_friendly_stop (bo τ V ε : ℝ) (p o v do_ : Vec2) (so : ℝ)
     have hmul : so ^ 2 * (do_ 0 ^ 2 + do_ 1 ^ 2 - 1) = 0 := by
       dsimp at hc₀ hc₁
       nlinarith [congrArg (fun x : ℝ => x ^ 2) hc₀, congrArg (fun x : ℝ => x ^ 2) hc₁]
-    have hd : UnitDirection do_ := sub_eq_zero.mp
+    have hd : UnitDirectionSq do_ := sub_eq_zero.mp
       ((mul_eq_zero.mp hmul).resolve_left (pow_ne_zero 2 hzero))
     have hK : 0 ≤ stopDist bo so := div_nonneg (sq_nonneg so) (by positivity)
     have hmono : stopDist bo so ≤ stopDist bo V := by unfold stopDist; gcongr
@@ -1625,11 +1629,11 @@ theorem obstacle_friendly_stop (bo τ V ε : ℝ) (p o v do_ : Vec2) (so : ℝ)
     exact stopped_obstacle_separated (stopDist bo so) p o do_ hd (by nlinarith)
 
 /-- Journal Theorem 3: the coarse safety invariant and the refined obstacleProg diamond. -/
-theorem dynamicWindowPFS_safe :
+theorem dynamicWindowPFS_safe_sq :
     ∀ A b bo τ V Ω ε p d o v s ω r,
-      Bounds A b V ε → 0 ≤ τ → 0 < bo → FriendlyInitial bo τ V p d o v s →
+      Bounds A b V ε → 0 ≤ τ → 0 < bo → FriendlyInitialSq bo τ V p d o v s →
         ∀ res ∈ SetM.run (dynamicWindowPFS A b bo τ V Ω ε p d o v s ω r),
-          PassiveFriendlySafe bo τ V ε res.pos res.posObs res.vObs res.speed := by
+          PassiveFriendlySafeSq bo τ V ε res.pos res.posObs res.vObs res.speed := by
   intro A b bo τ V Ω ε p d o v s ω r hbounds hτ hbo hinit res hrun
   rw [dwpfs_eq A b bo τ V Ω ε hbounds.1 hbounds.2.1 hbounds.2.2.1] at hrun
   have hinv := (dynamicWindowPFS'.spec A b bo τ V Ω ε hbounds.1 hbounds.2.1 hbounds.2.2.1
@@ -2390,31 +2394,31 @@ noncomputable def unitEnergy :
   fun ((_p, dir, _s, _ω), _o, _t) => dir 0 ^ 2 + dir 1 ^ 2 - 1
 
 theorem unit_preserved (ε a r : ℝ) (obsIds : Set Obstacle) (vObs : Obstacle → Vec2) :
-    (fun ((_p, dir, _s, _ω), _o, _t) => UnitDirection dir)
+    (fun ((_p, dir, _s, _ω), _o, _t) => UnitDirectionSq dir)
     [[evolve (robotMotionODE a r, obstaclesQODE obsIds vObs, timeODE) (nobsDomain ε)]]
-    (fun ((_p, dir, _s, _ω), _o, _t) => UnitDirection dir) := by
+    (fun ((_p, dir, _s, _ω), _o, _t) => UnitDirectionSq dir) := by
   have hprime : HasPrime
       (Evolvable.denotation (robotMotionODE a r, obstaclesQODE obsIds vObs, timeODE))
       (nobsDomain ε) unitEnergy (fun _ => 0) := by
     ode_deriv [unitEnergy, robotMotionODE, obstaclesQODE, timeODE, perp]
-  simpa only [unitEnergy, sub_eq_zero, UnitDirection] using
+  simpa only [unitEnergy, sub_eq_zero, UnitDirectionSq] using
     (dIeq (ode := (robotMotionODE a r, obstaclesQODE obsIds vObs, timeODE))
       (domain := nobsDomain ε)
-      (pre := fun ((_p, dir, _s, _ω), _o, _t) => UnitDirection dir)
+      (pre := fun ((_p, dir, _s, _ω), _o, _t) => UnitDirectionSq dir)
       unitEnergy (fun _ => 0) hprime (fun _ h => sub_eq_zero.mpr h) (fun _ _ => rfl))
 
 @[reducible]
 def PhysicalInv (b : ℝ) (obsIds : Set Obstacle) (Vobs : Obstacle → ℝ)
     (pos dir : Vec2) (posObs : Obstacle → Vec2) (speed : ℝ) : Prop :=
-  0 ≤ speed ∧ UnitDirection dir ∧
+  0 ≤ speed ∧ UnitDirectionSq dir ∧
     ∀ i ∈ obsIds, 0 < speed → stopDist b speed + Vobs i * speed / b < infNorm (pos - posObs i)
 
 @[reducible]
 def Ready (b ε : ℝ) (obsIds : Set Obstacle) (Vobs : Obstacle → ℝ)
     (pos dir : Vec2) (posObs : Obstacle → Vec2) (speed a : ℝ) : Prop :=
   (a = -b ∧ PhysicalInv b obsIds Vobs pos dir posObs speed) ∨
-  (speed = 0 ∧ a = 0 ∧ UnitDirection dir) ∨
-  (-b ≤ a ∧ 0 ≤ speed ∧ UnitDirection dir ∧ (∀ i ∈ obsIds, actualMargin b (Vobs i) ε speed a < infNorm (pos - posObs i)))
+  (speed = 0 ∧ a = 0 ∧ UnitDirectionSq dir) ∨
+  (-b ≤ a ∧ 0 ≤ speed ∧ UnitDirectionSq dir ∧ (∀ i ∈ obsIds, actualMargin b (Vobs i) ε speed a < infNorm (pos - posObs i)))
 
 noncomputable def robotControl (A b Ω ε : ℝ) (obsIds : Set Obstacle) (Vobs : Obstacle → ℝ)
     (pos _d : Vec2) (posObs : Obstacle → Vec2) (speed ω r : ℝ) :=
@@ -2430,7 +2434,7 @@ noncomputable def robotControl (A b Ω ε : ℝ) (obsIds : Set Obstacle) (Vobs :
 
 theorem ready_direction (b ε : ℝ) (obsIds : Set Obstacle) (Vobs : Obstacle → ℝ)
     (pos dir : Vec2) (posObs : Obstacle → Vec2) (speed a : ℝ)
-    (hready : Ready b ε obsIds Vobs pos dir posObs speed a) : UnitDirection dir := by
+    (hready : Ready b ε obsIds Vobs pos dir posObs speed a) : UnitDirectionSq dir := by
   rcases hready with ⟨_, _, hd, _⟩ | ⟨_, _, hd⟩ | ⟨_, _, hd, _⟩ <;> exact hd
 
 theorem dynamics_preserved (b ε a r : ℝ) (obsIds : Set Obstacle) (Vobs : Obstacle → ℝ)
@@ -2497,12 +2501,12 @@ theorem dynamicWindowNobs_eq (A b Ω ε : ℝ) (obsIds : Set Obstacle) (Vobs : O
     (hb : 0 < b) (hε : 0 < ε) (hV : ∀ i ∈ obsIds, 0 ≤ Vobs i) :
     dynamicWindowNobs A b Ω ε obsIds Vobs pos dir posObs vObs speed ω r = dynamicWindowNobs' A b Ω ε obsIds Vobs pos dir posObs vObs speed ω r hb hε hV := by rfl
 
-/-- Corrected Theorem 10 with explicit initial bounds for active obstacle velocities. -/
-theorem dynamicWindowNobs_safe :
+/-- Journal Theorem 10, with initial bounds on the tracked obstacles' velocities. -/
+theorem dynamicWindowNobs_safe_sq :
     ∀ A b Ω ε (obsIds : Set Obstacle) (Vobs : Obstacle → ℝ)
       (pos dir : Vec2) (posObs vObs : Obstacle → Vec2) speed ω r,
       (0 ≤ A ∧ 0 < b ∧ 0 ≤ Ω ∧ 0 < ε) → (∀ i ∈ obsIds, 0 ≤ Vobs i) →
-      (speed = 0 ∧ r ≠ 0 ∧ UnitDirection dir) → (∀ i ∈ obsIds, ‖vObs i‖ ≤ Vobs i) →
+      (speed = 0 ∧ r ≠ 0 ∧ UnitDirectionSq dir) → (∀ i ∈ obsIds, ‖vObs i‖ ≤ Vobs i) →
         ∀ res ∈ SetM.run (dynamicWindowNobs A b Ω ε obsIds Vobs pos dir posObs vObs speed ω r),
           res.speed ≠ 0 → ∀ i ∈ obsIds, 0 < infNorm (res.pos - res.posObs i) := by
   intro A b Ω ε obsIds Vobs pos dir posObs vObs speed ω r hbounds hV hinit hv res hrun hspeed i hi
@@ -2520,4 +2524,189 @@ theorem dynamicWindowNobs_safe :
   linarith
 
 end Theorem10
+
+/-! ## The challenge statements
+
+The challenge states the theorems with the journal's norms. The theorems above use the archive's
+polynomial forms; the lemmas here translate between the two. -/
+
+/-- The robot's heading is a unit vector. -/
+@[reducible]
+def UnitDirection (dir : Vec2) : Prop := ‖dir‖ = 1
+
+/-- The robot is stopped, apart from the obstacle, with a unit heading: the initial state of
+archive Theorems 1, 2 and 5--9. -/
+@[reducible]
+def Initial (pos dir posObs : Vec2) (speed : ℝ) : Prop :=
+  speed = 0 ∧ 0 < ‖pos - posObs‖ ∧ UnitDirection dir
+
+/-- Passive safety, journal (26): no collision while the robot drives. -/
+@[reducible]
+def PassiveSafe (pos posObs : Vec2) (speed : ℝ) : Prop := 0 < speed → 0 < ‖pos - posObs‖
+
+/-- The initial state of archive Theorem 3: the robot is stopped with a unit heading, the
+obstacle is beyond its stopping distance `η_obs`, and its velocity is bounded. -/
+@[reducible]
+def FriendlyInitial (bObs τ Vobs : ℝ) (pos dir posObs vObs : Vec2) (speed : ℝ) : Prop :=
+  speed = 0 ∧ friendlyMargin bObs τ Vobs < infNorm (pos - posObs) ∧
+    ‖vObs‖ ≤ Vobs ∧ UnitDirection dir
+
+/-- Passive-friendly safety, journal `ψ_pfs`. While driving, the robot keeps the obstacle's
+stopping distance `η_obs`. From such a clearance, the refined obstacle of Model 5, moving with
+the speed and direction of its current velocity, can come to a stop without a collision
+(journal (35)); the robot does not move in that program. -/
+@[reducible]
+def PassiveFriendlySafe (bObs τ Vobs ε : ℝ) (pos posObs vObs : Vec2) (speed : ℝ) : Prop :=
+  (0 < speed → friendlyMargin bObs τ Vobs < ‖pos - posObs‖) ∧
+  (∀ (speedObs : ℝ) (dirObs : Vec2),
+    speedObs = ‖vObs‖ → speedObs • dirObs = vObs →
+      friendlyMargin bObs τ Vobs < ‖pos - posObs‖ →
+      ∃ res ∈ SetM.run (obstacleProg bObs Vobs ε dirObs posObs speedObs),
+        0 < ‖pos - res.1‖ ∧ res.2 = 0)
+
+theorem norm_sq_vec2 (v : Vec2) : ‖v‖ ^ 2 = v 0 ^ 2 + v 1 ^ 2 := by
+  simp [EuclideanSpace.real_norm_sq_eq, Fin.sum_univ_two]
+
+theorem norm_sub_sq (p o : Vec2) : ‖p - o‖ ^ 2 = distanceSq p o := by
+  simp [norm_sq_vec2, distanceSq]
+
+theorem norm_sub_pos_iff (p o : Vec2) : 0 < ‖p - o‖ ↔ 0 < distanceSq p o := by
+  rw [← norm_sub_sq]
+  exact ⟨fun h => by positivity, fun h => lt_of_le_of_ne (norm_nonneg _) fun h0 => by
+    rw [← h0] at h; norm_num at h⟩
+
+theorem lt_norm_sub_iff {c : ℝ} (hc : 0 ≤ c) (p o : Vec2) :
+    c < ‖p - o‖ ↔ c ^ 2 < distanceSq p o := by
+  rw [← norm_sub_sq]
+  exact (sq_lt_sq₀ hc (norm_nonneg _)).symm
+
+theorem unitDirection_iff (d : Vec2) : UnitDirection d ↔ UnitDirectionSq d := by
+  rw [UnitDirection, UnitDirectionSq, ← norm_sq_vec2]
+  exact ⟨fun h => by rw [h]; norm_num,
+    fun h => (pow_eq_one_iff_of_nonneg (norm_nonneg d) two_ne_zero).mp h⟩
+
+theorem initial_sq {p d o : Vec2} {s : ℝ} (h : Initial p d o s) : InitialSq p d o s :=
+  ⟨h.1, (norm_sub_pos_iff p o).mp h.2.1, (unitDirection_iff d).mp h.2.2⟩
+
+theorem passiveSafe_of_sq {p o : Vec2} {s : ℝ} (h : PassiveSafeSq p o s) : PassiveSafe p o s :=
+  fun hs => (norm_sub_pos_iff p o).mpr (h hs)
+
+theorem friendlyMargin_nonneg {bo τ V : ℝ} (hbo : 0 < bo) (hτ : 0 ≤ τ) (hV : 0 ≤ V) :
+    0 ≤ friendlyMargin bo τ V :=
+  add_nonneg (div_nonneg (sq_nonneg _) (by linarith)) (mul_nonneg hτ hV)
+
+theorem friendlyInitial_sq {bo τ V : ℝ} {p d o v : Vec2} {s : ℝ}
+    (h : FriendlyInitial bo τ V p d o v s) : FriendlyInitialSq bo τ V p d o v s :=
+  ⟨h.1, h.2.1, by rw [← norm_sq_vec2]; exact pow_le_pow_left₀ (norm_nonneg _) h.2.2.1 2,
+    (unitDirection_iff d).mp h.2.2.2⟩
+
+theorem passiveFriendlySafe_of_sq {bo τ V ε : ℝ} (hfm : 0 ≤ friendlyMargin bo τ V)
+    {p o v : Vec2} {s : ℝ} (h : PassiveFriendlySafeSq bo τ V ε p o v s) :
+    PassiveFriendlySafe bo τ V ε p o v s := by
+  refine ⟨fun hs => (lt_norm_sub_iff hfm p o).mpr (h.1 hs), ?_⟩
+  intro so do_ hso hdir hclear
+  obtain ⟨res, hres, hsep, hstop⟩ := h.2 so do_
+    ⟨hso ▸ norm_nonneg _, by rw [hso, norm_sq_vec2], hdir, (lt_norm_sub_iff hfm p o).mp hclear⟩
+  exact ⟨res, hres, (norm_sub_pos_iff p res.1).mpr hsep, hstop⟩
+
+theorem dynamicWindowSS_safe :
+    ∀ A b Ω ε pos dir posObs speed ω r,
+      Bounds A b 0 ε → Initial pos dir posObs speed →
+        ∀ res ∈ SetM.run (dynamicWindowSS A b Ω ε pos dir posObs speed ω r),
+          0 < ‖res.pos - res.posObs‖ := by
+  intro A b Ω ε p d o s ω r hB hI res hres
+  exact (norm_sub_pos_iff _ _).mpr
+    (dynamicWindowSS_safe_sq A b Ω ε p d o s ω r hB (initial_sq hI) res hres)
+
+theorem dynamicWindowPS_safe :
+    ∀ A b Vobs Ω ε pos dir posObs vObs speed ω r,
+      Bounds A b Vobs ε → Initial pos dir posObs speed →
+        ∀ res ∈ SetM.run (dynamicWindowPS A b Vobs Ω ε pos dir posObs vObs speed ω r),
+          PassiveSafe res.pos res.posObs res.speed := by
+  intro A b V Ω ε p d o v s ω r hB hI res hres
+  exact passiveSafe_of_sq
+    (dynamicWindowPS_safe_sq A b V Ω ε p d o v s ω r hB (initial_sq hI) res hres)
+
+theorem dynamicWindowPFS_safe :
+    ∀ A b bObs τ Vobs Ω ε pos dir posObs vObs speed ω r,
+      Bounds A b Vobs ε → 0 ≤ τ → 0 < bObs → FriendlyInitial bObs τ Vobs pos dir posObs vObs speed →
+        ∀ res ∈ SetM.run (dynamicWindowPFS A b bObs τ Vobs Ω ε pos dir posObs vObs speed ω r),
+          PassiveFriendlySafe bObs τ Vobs ε res.pos res.posObs res.vObs res.speed := by
+  intro A b bo τ V Ω ε p d o v s ω r hB hτ hbo hI res hres
+  exact passiveFriendlySafe_of_sq (friendlyMargin_nonneg hbo hτ hB.2.2.1)
+    (dynamicWindowPFS_safe_sq A b bo τ V Ω ε p d o v s ω r hB hτ hbo (friendlyInitial_sq hI)
+      res hres)
+
+theorem dynamicWindowPOS_safe :
+    ∀ A b Vobs Ω ε γ pos dir posObs vObs speed ω r β visible,
+      Bounds A b Vobs ε → 0 < γ →
+      (Initial pos dir posObs speed ∧ β = 0 ∧ r ≠ 0) →
+        ∀ res ∈ SetM.run (dynamicWindowPOS A b Vobs Ω ε γ pos dir posObs vObs speed ω r β visible),
+          0 < res.speed → 0 < ‖res.pos - res.posObs‖ ∨
+            (res.visible = false ∧ |res.β| < γ) := by
+  intro A b V Ω ε γ p d o v s ω r β vis hB hγ hI res hres hs
+  exact (dynamicWindowPOS_safe_sq A b V Ω ε γ p d o v s ω r β vis hB hγ
+    ⟨initial_sq hI.1, hI.2⟩ res hres hs).imp_left (norm_sub_pos_iff _ _).mpr
+
+theorem dynamicWindowPSA_safe :
+    ∀ A b Vobs Ω ε pos dir posObs vObs speed ω r,
+      Bounds A b Vobs ε → Initial pos dir posObs speed →
+        ∀ res ∈ SetM.run (dynamicWindowPSA A b Vobs Ω ε pos dir posObs vObs speed ω r),
+          PassiveSafe res.pos res.posObs res.speed := by
+  intro A b V Ω ε p d o v s ω r hB hI res hres
+  exact passiveSafe_of_sq
+    (dynamicWindowPSA_safe_sq A b V Ω ε p d o v s ω r hB (initial_sq hI) res hres)
+
+theorem dynamicWindowPSLU_safe :
+    ∀ A b Vobs Ω ε Δp pos dir posObs vObs speed ω r,
+      Bounds A b Vobs ε → 0 ≤ Δp → Initial pos dir posObs speed →
+        ∀ res ∈ SetM.run (dynamicWindowPSLU A b Vobs Ω ε Δp pos dir posObs vObs speed ω r),
+          PassiveSafe res.pos res.posObs res.speed := by
+  intro A b V Ω ε Δp p d o v s ω r hB hΔ hI res hres
+  exact passiveSafe_of_sq
+    (dynamicWindowPSLU_safe_sq A b V Ω ε Δp p d o v s ω r hB hΔ (initial_sq hI) res hres)
+
+theorem dynamicWindowPSAP_safe :
+    ∀ A b Vobs Ω ε Δa pos dir posObs vObs speed ω r,
+      Bounds A b Vobs ε → 0 < Δa → Δa ≤ 1 → Initial pos dir posObs speed →
+        ∀ res ∈ SetM.run (dynamicWindowPSAP A b Vobs Ω ε Δa pos dir posObs vObs speed ω r),
+          PassiveSafe res.pos res.posObs res.speed := by
+  intro A b V Ω ε Δa p d o v s ω r hB hΔ hΔ1 hI res hres
+  exact passiveSafe_of_sq
+    (dynamicWindowPSAP_safe_sq A b V Ω ε Δa p d o v s ω r hB hΔ hΔ1 (initial_sq hI) res hres)
+
+theorem dynamicWindowPSVU_safe :
+    ∀ A b Vobs Ω ε Δs pos dir posObs vObs speed ω r,
+      Bounds A b Vobs ε → 0 ≤ Δs → Initial pos dir posObs speed →
+        ∀ res ∈ SetM.run (dynamicWindowPSVU A b Vobs Ω ε Δs pos dir posObs vObs speed ω r),
+          PassiveSafe res.pos res.posObs res.speed := by
+  intro A b V Ω ε Δs p d o v s ω r hB hΔ hI res hres
+  exact passiveSafe_of_sq
+    (dynamicWindowPSVU_safe_sq A b V Ω ε Δs p d o v s ω r hB hΔ (initial_sq hI) res hres)
+
+theorem dynamicWindowPSNS_safe :
+    ∀ A b Vobs Ω ε pos dir posObs vObs speed ω r,
+      Bounds A b Vobs ε → Initial pos dir posObs speed →
+        ∀ res ∈ SetM.run (dynamicWindowPSNS A b Vobs Ω ε pos dir posObs vObs speed ω r),
+          PassiveSafe res.pos res.posObs res.speed := by
+  intro A b V Ω ε p d o v s ω r hB hI res hres
+  exact passiveSafe_of_sq
+    (dynamicWindowPSNS_safe_sq A b V Ω ε p d o v s ω r hB (initial_sq hI) res hres)
+
+namespace Theorem10
+
+/-- Journal Theorem 10, with initial bounds on the tracked obstacles' velocities. -/
+theorem dynamicWindowNobs_safe :
+    ∀ A b Ω ε (obsIds : Set Obstacle) (Vobs : Obstacle → ℝ)
+      (pos dir : Vec2) (posObs vObs : Obstacle → Vec2) speed ω r,
+      (0 ≤ A ∧ 0 < b ∧ 0 ≤ Ω ∧ 0 < ε) → (∀ i ∈ obsIds, 0 ≤ Vobs i) →
+      (speed = 0 ∧ r ≠ 0 ∧ UnitDirection dir) → (∀ i ∈ obsIds, ‖vObs i‖ ≤ Vobs i) →
+        ∀ res ∈ SetM.run (dynamicWindowNobs A b Ω ε obsIds Vobs pos dir posObs vObs speed ω r),
+          res.speed ≠ 0 → ∀ i ∈ obsIds, 0 < infNorm (res.pos - res.posObs i) := by
+  intro A b Ω ε obsIds Vobs pos dir posObs vObs speed ω r hB hV hI
+  exact dynamicWindowNobs_safe_sq A b Ω ε obsIds Vobs pos dir posObs vObs speed ω r hB hV
+    ⟨hI.1, hI.2.1, (unitDirection_iff dir).mp hI.2.2⟩
+
+end Theorem10
+
 end IJRR17

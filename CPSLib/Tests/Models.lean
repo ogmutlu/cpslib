@@ -185,6 +185,41 @@ info: fun (f : ℕ → ℝ → ℝ) (next : ℕ → ℕ) (ζ : ℕ → PosReal) 
 #show_hp fun (f : ℕ → ℝ → ℝ) (next : ℕ → ℕ) (ζ : ℕ → PosReal) =>
   Switched.periodic (S := ℝ) f next ζ
 
+/-! ### A jump the controller chooses -/
+
+/-- A cart whose command is an acceleration and, optionally, a new position. -/
+def jumpCart : Plant Unit (ℝ × ℝ) (ℝ × Option ℝ) ((ℝ × ℝ) → (ℝ × ℝ)) where
+  dynamics _ c := fun (_, v) => (v, c.1)
+  domain _ := fun (_, v) => 0 ≤ v
+
+/-- The controller keeps the position or chooses a new one, and the reset applies the choice: it
+reads the command of this cycle. -/
+def relocating : SimpleTimeTriggeredModel jumpCart where
+  period := ⟨1, one_pos⟩
+  controller _ _ _ _ :=
+    (pure (0, none)) <|> (do
+      let x ← choose ℝ
+      return (0, some x))
+  reset _ c := fun (x, v) => (c.2.getD x, v)
+
+/--
+info: fun (x : Config Unit (ℝ × Option ℝ) (ℝ × ℝ)) => do
+  let (model, plant) := (relocating, jumpCart)
+  let mut (k, c, s, t) := (x.context, x.command, x.state, x.time)
+  let n ← choose ℕ
+  for _ in [:n] do
+    c ← model.controller k c s t
+    s := model.reset k c s
+    let (s', d) ←
+      evolve (ode := (plant.dynamics k c, timeODE)) (domain := fun (s, d) => d ≤ (model.period : ℝ) ∧ plant.domain k s)
+          (s, 0)
+    s := s'
+    t := t + d
+  return ⟨k, c, s, t⟩
+-/
+#guard_msgs in
+#show_hp relocating
+
 end
 
 end CPSLib.Tests.Models

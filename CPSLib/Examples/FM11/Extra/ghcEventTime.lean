@@ -357,7 +357,7 @@ theorem ghcTimed_refines_ghcEvent (A b B : ℝ) (hA : 0 ≤ A) (hb : 0 < b) (hbB
       SetM.run ((ghcEvent A b B hbB lanes).program x) := by
   refine (ghcTimed A b B hbB ε lanes).refines_event (ghcEvent A b B hbB lanes)
     (ghcTimed_safety A b B hA hb hbB ε lanes) ?_ (fun _ _ _ _ => subset_rfl) ?_
-    (fun _ _ => rfl) x hSafe
+    (fun _ _ _ => rfl) x hSafe
   · rintro cars' _ ⟨x, v⟩ hInv l hl i hi j hj
     by_cases hij : x i ≤ x j
     · by_cases heq : i = j

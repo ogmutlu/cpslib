@@ -100,9 +100,10 @@ structure ControlLoop (K S C : Type) where
   /-- Discrete environment moves before the decision (population changes, disturbances). -/
   environment : K → S → SetM K := fun k _ => pure k
   controller : Controller K S C
-  /-- Deterministic jump of the continuous state after the decision (clock resets, bounces). It
-  reads the context and the state, not the command. -/
-  reset : K → S → S := fun _ s => s
+  /-- Deterministic jump of the continuous state after the decision (clock resets, bounces, a
+  value the controller chose). It reads the context, the new command and the state, so a jump can
+  depend on the decision: the controller records its choice in the command. -/
+  reset : K → C → S → S := fun _ _ s => s
   /-- The environment can always leave the context as it is. A test in `environment` that reads the
   plant state can therefore never force the environment to help the controller (the exploiting
   controller of Selvaraj et al.). -/
@@ -143,7 +144,7 @@ def program (h : HybridModel plant) (x : Config K C S) : SetM (Config K C S) := 
   for _ in [:n] do
     k ← h.environment k s
     c ← h.controller k c s t
-    s := h.reset k s
+    s := h.reset k c s
     let (s', d) ← h.flow k c s
     s := s'
     t := t + d
@@ -154,7 +155,7 @@ def program (h : HybridModel plant) (x : Config K C S) : SetM (Config K C S) := 
 def step (h : HybridModel plant) (x : Config K C S) : SetM (Config K C S) := do
   let k ← h.environment x.context x.state
   let c ← h.controller k x.command x.state x.time
-  let (s, d) ← h.flow k c (h.reset k x.state)
+  let (s, d) ← h.flow k c (h.reset k c x.state)
   return ⟨k, c, s, x.time + d⟩
 
 /-- Any finite number of cycles: the program, one `step` at a time. -/
@@ -168,7 +169,7 @@ def iterate (h : HybridModel plant) (x : Config K C S) : SetM (Config K C S) := 
 def Ready (h : HybridModel plant) (x : Config K C S) : Prop :=
   ∀ k ∈ SetM.run (h.environment x.context x.state),
     ∀ c ∈ SetM.run (h.controller k x.command x.state x.time),
-      (SetM.run (h.flow k c (h.reset k x.state))).Nonempty
+      (SetM.run (h.flow k c (h.reset k c x.state))).Nonempty
 
 /-- Progress at `x`: some cycle from `x` lets positive time pass. A time-lock is a configuration
 where this fails. Outside the plant's domain no flow can start, so a model has no time-lock if
@@ -283,7 +284,7 @@ structure Safety (m : TriggeredModel plant ι) (inv : K → C → S → Prop) : 
   environment : ∀ k c s, inv k c s → ∀ k' ∈ SetM.run (m.environment k s), inv k' c s := by
     intro _ _ _ h _ h'; obtain rfl := Set.mem_singleton_iff.mp h'; exact h
   controller : ∀ k c s t, inv k c s → ∀ c' ∈ SetM.run (m.controller k c s t),
-    m.StaysIn (inv k c') k c' (m.reset k s)
+    m.StaysIn (inv k c') k c' (m.reset k c' s)
 
 end TriggeredModel
 
@@ -343,7 +344,7 @@ structure Safety (e : SimpleEventTriggeredModel plant) : Prop where
     ∀ k' ∈ SetM.run (e.environment k s), e.event k' s := by
     intro _ _ h _ h'; obtain rfl := Set.mem_singleton_iff.mp h'; exact h
   controller : ∀ k c s t, e.event k s →
-    ∀ c' ∈ SetM.run (e.controller k c s t), e.KeepsRegion k c' (e.reset k s)
+    ∀ c' ∈ SetM.run (e.controller k c s t), e.KeepsRegion k c' (e.reset k c' s)
 
 end SimpleEventTriggeredModel
 
@@ -385,7 +386,7 @@ structure Safety (m : SimpleTimeTriggeredModel plant) (inv : K → C → S → P
   environment : ∀ k c s, inv k c s → ∀ k' ∈ SetM.run (m.environment k s), inv k' c s := by
     intro _ _ _ h _ h'; obtain rfl := Set.mem_singleton_iff.mp h'; exact h
   controller : ∀ k c s t, inv k c s → ∀ c' ∈ SetM.run (m.controller k c s t),
-    plant.StaysIn (inv k c') m.period k c' (m.reset k s)
+    plant.StaysIn (inv k c') m.period k c' (m.reset k c' s)
 
 end SimpleTimeTriggeredModel
 

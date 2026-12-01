@@ -19,8 +19,9 @@ the squared direction length is within `Δd` of one. -/
 def ApproxDirection (Δd : ℝ) (d : Vec2) : Prop :=
   1 - Δd ≤ d 0 ^ 2 + d 1 ^ 2 ∧ d 0 ^ 2 + d 1 ^ 2 ≤ 1 + Δd
 
+/-- `ImperfectInitial` in polynomial form. -/
 @[reducible]
-def ImperfectInitial (Δd : ℝ) (p d o : Vec2) (s : ℝ) : Prop :=
+def ImperfectInitialSq (Δd : ℝ) (p d o : Vec2) (s : ℝ) : Prop :=
   s = 0 ∧ 0 < distanceSq p o ∧ ApproxDirection Δd d
 
 /-! ## Archive Corollaries 1.2 and 1.3: static safety with imperfect trajectories -/
@@ -107,7 +108,7 @@ theorem imperfect_response_signed (b ε Δd a r σ : ℝ) (i : Fin 2) (hb : 0 < 
   (a = A ∧ 0 ≤ s ∧ ApproxDirection Δd d ∧ ImperfectSafe A b ε Δd p o s)
 
 theorem imperfect_initial (b Δd : ℝ) (p d o : Vec2) (s : ℝ) :
-    ImperfectInitial Δd p d o s → ImperfectInv b Δd p d o s := by
+    ImperfectInitialSq Δd p d o s → ImperfectInv b Δd p d o s := by
   rintro ⟨rfl, hsep, hd⟩
   exact ⟨le_rfl, hd, by simpa [stopDist] using
     (infNorm_pos_iff_distanceSq p o).mpr hsep⟩
@@ -186,9 +187,9 @@ theorem dwss_imperfect_eq (A b Ω ε Δd : ℝ) (hA : 0 ≤ A) (hb : 0 < b)
       dynamicWindowSS_imperfect' A b Ω ε Δd hA hb hΔ p d o s ω r := by rfl
 
 /-- Archive "Corollary 1.2: Static safety with margin for imperfect trajectories". -/
-theorem dynamicWindowSS_imperfect_safe :
+theorem dynamicWindowSS_imperfect_safe_sq :
     ∀ A b Ω ε Δd p d o s ω r,
-      Bounds A b 0 ε → (0 ≤ Δd ∧ Δd ≤ 1) → ImperfectInitial Δd p d o s →
+      Bounds A b 0 ε → (0 ≤ Δd ∧ Δd ≤ 1) → ImperfectInitialSq Δd p d o s →
         ∀ res ∈ SetM.run (dynamicWindowSS_imperfect A b Ω ε Δd p d o s ω r),
           0 < distanceSq res.pos res.posObs := by
   intro A b Ω ε Δd p d o s ω r hb hΔ hi res hrun
@@ -219,15 +220,15 @@ theorem dwss_imperfect_no_div_eq (A b Ω ε Δd : ℝ) (p d o : Vec2) (s ω r : 
 
 /-- Archive "Corollary 1.3: Static safety with margin for imperfect trajectories
 (no division)", including its fixed initial angular velocity and radius. -/
-theorem dynamicWindowSS_imperfectNoDiv_safe :
+theorem dynamicWindowSS_imperfectNoDiv_safe_sq :
     ∀ A b Ω ε Δd p d o s ω r,
       Bounds A b 0 ε → (0 ≤ Δd ∧ Δd ≤ 1) →
-      (ImperfectInitial Δd p d o s ∧ ω = 0 ∧ r = 1) →
+      (ImperfectInitialSq Δd p d o s ∧ ω = 0 ∧ r = 1) →
         ∀ res ∈ SetM.run (dynamicWindowSS_imperfectNoDiv A b Ω ε Δd p d o s ω r),
           0 < distanceSq res.pos res.posObs := by
   intro A b Ω ε Δd p d o s ω r hb hΔ hi res hrun
   rw [dwss_imperfect_no_div_eq A b Ω ε Δd p d o s ω r hb.2.1] at hrun
-  exact dynamicWindowSS_imperfect_safe A b Ω ε Δd p d o s ω r hb hΔ hi.1 res hrun
+  exact dynamicWindowSS_imperfect_safe_sq A b Ω ε Δd p d o s ω r hb hΔ hi.1 res hrun
 
 /-! ## Archive Corollary 1.1: Velocity-controlled passive safety -/
 
@@ -243,18 +244,18 @@ theorem velocityResponse_hasPrime (V ε r σ : ℝ) (v : Vec2) (i : Fin 2) (D) :
 theorem velocity_response_signed (V ε r σ : ℝ) (v : Vec2) (i : Fin 2)
     (hV : 0 ≤ V) (hv : v 0 ^ 2 + v 1 ^ 2 ≤ V ^ 2) (hσ : σ = 1 ∨ σ = -1) :
     (fun ((p, d, s, _ω, o), t) =>
-      t = 0 ∧ UnitDirection d ∧ ε * (s + V) < σ * (p i - o i))
+      t = 0 ∧ UnitDirectionSq d ∧ ε * (s + V) < σ * (p i - o i))
     [[evolve (motionODE 0 r v, timeODE) (domain ε)]]
     (fun ((p, d, s, _ω, o), _t) =>
-      0 ≤ s ∧ UnitDirection d ∧ 0 < σ * (p i - o i)) := by
-  apply dC (cut := fun st => UnitDirection st.1.2.1)
+      0 ≤ s ∧ UnitDirectionSq d ∧ 0 < σ * (p i - o i)) := by
+  apply dC (cut := fun st => UnitDirectionSq st.1.2.1)
   · exact fun st h => motion_unit_preserved 0 r ε v st h.2.1
   · rintro ⟨⟨p₀, d₀, s₀, ω₀, o₀⟩, t₀⟩ ⟨rfl, hd, hm⟩
       ⟨⟨p, d, s, ω, o⟩, t⟩ hrun
     have hstart : 0 < velocityResponse V ε σ i ((p₀, d₀, s₀, ω₀, o₀), 0) := by
       simpa [velocityResponse] using sub_pos.mpr hm
     have hend := dIgt (ode := (motionODE 0 r v, timeODE))
-      (domain := fun st => domain ε st ∧ UnitDirection st.1.2.1)
+      (domain := fun st => domain ε st ∧ UnitDirectionSq st.1.2.1)
       (pre := fun st => 0 < velocityResponse V ε σ i st)
       (velocityResponse V ε σ i)
       (fun ((_p, d, s, _ω, _o), _t) => s * (σ * d i + 1) + (V - σ * v i))
@@ -265,20 +266,20 @@ theorem velocity_response_signed (V ε r σ : ℝ) (v : Vec2) (i : Fin 2)
         (velocity_component_bound V σ v i hV hv hσ))
       ((p₀, d₀, s₀, ω₀, o₀), 0) hstart ((p, d, s, ω, o), t) hrun
     have hdom := dW (ode := (motionODE 0 r v, timeODE))
-      (domain := fun st => domain ε st ∧ UnitDirection st.1.2.1)
+      (domain := fun st => domain ε st ∧ UnitDirectionSq st.1.2.1)
       (pre := fun _ => True) (fun _ h => h)
       ((p₀, d₀, s₀, ω₀, o₀), 0) trivial ((p, d, s, ω, o), t) hrun
     have hreserve := mul_nonneg (sub_nonneg.mpr hdom.1.1) (add_nonneg hdom.1.2 hV)
     exact ⟨hdom.1.2, hdom.2, by dsimp [velocityResponse] at hend; linarith⟩
 
 @[reducible] def VelocityInv (p d o : Vec2) (s : ℝ) : Prop :=
-  0 ≤ s ∧ UnitDirection d ∧ PassiveSafe p o s
+  0 ≤ s ∧ UnitDirectionSq d ∧ PassiveSafeSq p o s
 
 @[reducible] def VelocityReady (V ε : ℝ) (p d o : Vec2) (s : ℝ) : Prop :=
-  UnitDirection d ∧ (s = 0 ∨ VelocitySafe V ε p o s)
+  UnitDirectionSq d ∧ (s = 0 ∨ VelocitySafe V ε p o s)
 
 theorem velocity_phase (V ε r : ℝ) (hV : 0 ≤ V) (v p d o : Vec2) (s ω : ℝ)
-    (hv : v 0 ^ 2 + v 1 ^ 2 ≤ V ^ 2) (hd : UnitDirection d)
+    (hv : v 0 ^ 2 + v 1 ^ 2 ≤ V ^ 2) (hd : UnitDirectionSq d)
     (hready : s = 0 ∨ VelocitySafe V ε p o s) :
     ∀ res ∈ SetM.run (evolve (motionODE 0 r v, timeODE) (domain ε) ((p, d, s, ω, o), 0)),
       let ((pr, dr, sr, _ω, or_), _t) := res
@@ -306,7 +307,7 @@ noncomputable def instantVelocityControl (V Ω ε : ℝ) (p _d o : Vec2) (s ω r
   velocityRobotControl V Ω ε p o s ω r
 
 @[spec] theorem instantVelocityControl_spec (V Ω ε : ℝ) (p d o : Vec2) (s ω r : ℝ) :
-    ⦃UnitDirection d⦄ instantVelocityControl V Ω ε p d o s ω r
+    ⦃UnitDirectionSq d⦄ instantVelocityControl V Ω ε p d o s ω r
     ⦃fun (s, _ω, _r, o) => VelocityReady V ε p d o s⦄ := by
   unfold instantVelocityControl velocityRobotControl
   vcgen
@@ -346,15 +347,15 @@ theorem dwps_velocity_eq (V Ω ε : ℝ) (hV : 0 ≤ V)
     dynamicWindowPS_velocity V Ω ε p d o v s ω r = dynamicWindowPS_velocity' V Ω ε hV p d o v s ω r := by rfl
 
 /-- Archive "Corollary 1.1: Velocity-controlled passive safety". -/
-theorem dynamicWindowPS_velocity_safe :
+theorem dynamicWindowPS_velocity_safe_sq :
     ∀ V Ω ε p d o v s ω r,
-      (0 ≤ V ∧ 0 < ε) → Initial p d o s →
+      (0 ≤ V ∧ 0 < ε) → InitialSq p d o s →
         ∀ res ∈ SetM.run (dynamicWindowPS_velocity V Ω ε p d o v s ω r),
-          PassiveSafe res.pos res.posObs res.speed := by
+          PassiveSafeSq res.pos res.posObs res.speed := by
   intro V Ω ε p d o v s ω r hb hi res hrun
   have hinit : VelocityInv p d o s := by
     rcases hi with ⟨rfl, _, hd⟩
-    exact ⟨le_rfl, hd, by simp [PassiveSafe]⟩
+    exact ⟨le_rfl, hd, by simp [PassiveSafeSq]⟩
   exact ((dynamicWindowPS_velocity'.spec V Ω ε hb.1 p d o v s ω r).le_wp hinit res hrun).2.2
 
 /-! ## Archive Corollary 2: Velocity-controlled passive orientation safety -/
@@ -397,12 +398,12 @@ theorem velocity_angular_signed (ε γ r σ : ℝ) (v : Vec2)
 
 @[reducible] def VelocityOrientationInv (γ : ℝ) (p d o : Vec2)
     (s r β : ℝ) (visible : Bool) : Prop :=
-  0 ≤ s ∧ UnitDirection d ∧ r ≠ 0 ∧
+  0 ≤ s ∧ UnitDirectionSq d ∧ r ≠ 0 ∧
     (0 < s → 0 < distanceSq p o ∨ (visible = false ∧ |β| < γ))
 
 @[reducible] def VelocityOrientationReady (V ε γ : ℝ) (p d o : Vec2)
     (s r β : ℝ) (visible : Bool) : Prop :=
-  UnitDirection d ∧ r ≠ 0 ∧ (s = 0 ∨
+  UnitDirectionSq d ∧ r ≠ 0 ∧ (s = 0 ∨
     (β = 0 ∧ (visible = true → VelocitySafe V ε p o s) ∧ ε * s < γ * |r|))
 
 theorem velocity_orientation_phase (V ε γ r : ℝ) (visible : Bool) (hV : 0 ≤ V)
@@ -452,7 +453,7 @@ noncomputable def instantOrientationControl (V ε γ : ℝ) (p _d o : Vec2)
 
 @[spec] theorem instantOrientationControl_spec (V ε γ : ℝ) (p d o : Vec2)
     (s ω r β : ℝ) (visible : Bool) :
-    ⦃UnitDirection d ∧ r ≠ 0⦄ instantOrientationControl V ε γ p d o s ω r β visible
+    ⦃UnitDirectionSq d ∧ r ≠ 0⦄ instantOrientationControl V ε γ p d o s ω r β visible
     ⦃fun (s, _ω, r, o, β, visible) => VelocityOrientationReady V ε γ p d o s r β visible⦄ := by
   unfold instantOrientationControl velocityOrientationControl
   vcgen
@@ -503,9 +504,9 @@ theorem dwpos_velocity_eq (V ε γ : ℝ) (hV : 0 ≤ V)
       dynamicWindowPOS_velocity' V ε γ hV p d o v s ω r β visible := by rfl
 
 /-- Archive "Corollary 2: Velocity-controlled passive orientation safety". -/
-theorem dynamicWindowPOS_velocity_safe :
+theorem dynamicWindowPOS_velocity_safe_sq :
     ∀ V ε γ p d o v s ω r β visible,
-      (0 ≤ V ∧ 0 < ε ∧ 0 < γ) → (Initial p d o s ∧ β = 0 ∧ r ≠ 0) →
+      (0 ≤ V ∧ 0 < ε ∧ 0 < γ) → (InitialSq p d o s ∧ β = 0 ∧ r ≠ 0) →
         ∀ res ∈ SetM.run (dynamicWindowPOS_velocity V ε γ p d o v s ω r β visible),
           0 < res.speed → 0 < distanceSq res.pos res.posObs ∨
             (res.visible = false ∧ |res.β| < γ) := by
@@ -515,5 +516,57 @@ theorem dynamicWindowPOS_velocity_safe :
     exact ⟨le_rfl, hd, hr, by simp⟩
   exact ((dynamicWindowPOS_velocity'.spec V ε γ hb.1 p d o v s ω r β visible).le_wp
     hinit res hrun).2.2.2
+
+
+/-! ## The challenge statements
+
+The challenge states the corollaries with the journal's norms; `IJRR17.Proof` translates. -/
+
+@[reducible]
+def ImperfectInitial (Δd : ℝ) (pos dir posObs : Vec2) (speed : ℝ) : Prop :=
+  speed = 0 ∧ 0 < ‖pos - posObs‖ ∧ ApproxDirection Δd dir
+
+theorem imperfectInitial_sq {Δd : ℝ} {p d o : Vec2} {s : ℝ} (h : ImperfectInitial Δd p d o s) :
+    ImperfectInitialSq Δd p d o s :=
+  ⟨h.1, (norm_sub_pos_iff p o).mp h.2.1, h.2.2⟩
+
+theorem dynamicWindowSS_imperfect_safe :
+    ∀ A b Ω ε Δd pos dir posObs speed ω r,
+      Bounds A b 0 ε → (0 ≤ Δd ∧ Δd ≤ 1) → ImperfectInitial Δd pos dir posObs speed →
+        ∀ res ∈ SetM.run (dynamicWindowSS_imperfect A b Ω ε Δd pos dir posObs speed ω r),
+          0 < ‖res.pos - res.posObs‖ := by
+  intro A b Ω ε Δd p d o s ω r hB hΔ hI res hres
+  exact (norm_sub_pos_iff _ _).mpr
+    (dynamicWindowSS_imperfect_safe_sq A b Ω ε Δd p d o s ω r hB hΔ (imperfectInitial_sq hI)
+      res hres)
+
+theorem dynamicWindowSS_imperfectNoDiv_safe :
+    ∀ A b Ω ε Δd pos dir posObs speed ω r,
+      Bounds A b 0 ε → (0 ≤ Δd ∧ Δd ≤ 1) →
+      (ImperfectInitial Δd pos dir posObs speed ∧ ω = 0 ∧ r = 1) →
+        ∀ res ∈ SetM.run (dynamicWindowSS_imperfectNoDiv A b Ω ε Δd pos dir posObs speed ω r),
+          0 < ‖res.pos - res.posObs‖ := by
+  intro A b Ω ε Δd p d o s ω r hB hΔ hI res hres
+  exact (norm_sub_pos_iff _ _).mpr (dynamicWindowSS_imperfectNoDiv_safe_sq A b Ω ε Δd p d o s ω r
+    hB hΔ ⟨imperfectInitial_sq hI.1, hI.2⟩ res hres)
+
+theorem dynamicWindowPS_velocity_safe :
+    ∀ Vobs Ω ε pos dir posObs vObs speed ω r,
+      (0 ≤ Vobs ∧ 0 < ε) → Initial pos dir posObs speed →
+        ∀ res ∈ SetM.run (dynamicWindowPS_velocity Vobs Ω ε pos dir posObs vObs speed ω r),
+          PassiveSafe res.pos res.posObs res.speed := by
+  intro V Ω ε p d o v s ω r hB hI res hres
+  exact passiveSafe_of_sq
+    (dynamicWindowPS_velocity_safe_sq V Ω ε p d o v s ω r hB (initial_sq hI) res hres)
+
+theorem dynamicWindowPOS_velocity_safe :
+    ∀ Vobs ε γ pos dir posObs vObs speed ω r β visible,
+      (0 ≤ Vobs ∧ 0 < ε ∧ 0 < γ) → (Initial pos dir posObs speed ∧ β = 0 ∧ r ≠ 0) →
+        ∀ res ∈ SetM.run (dynamicWindowPOS_velocity Vobs ε γ pos dir posObs vObs speed ω r β visible),
+          0 < res.speed → 0 < ‖res.pos - res.posObs‖ ∨
+            (res.visible = false ∧ |res.β| < γ) := by
+  intro V ε γ p d o v s ω r β vis hB hI res hres hs
+  exact (dynamicWindowPOS_velocity_safe_sq V ε γ p d o v s ω r β vis hB ⟨initial_sq hI.1, hI.2⟩
+    res hres hs).imp_left (norm_sub_pos_iff _ _).mpr
 
 end IJRR17

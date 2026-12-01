@@ -50,7 +50,7 @@ private theorem iterate_eq_tuple (h : HybridModel plant) (x : Config K C S) :
       let r ← ForIn.forIn [:n] (x.context, x.command, x.state, x.time) (fun _ r => do
         let k ← h.environment r.1 r.2.2.1
         let c ← h.controller k r.2.1 r.2.2.1 r.2.2.2
-        let (s, d) ← h.flow k c (h.reset k r.2.2.1)
+        let (s, d) ← h.flow k c (h.reset k c r.2.2.1)
         return ForInStep.yield (k, c, s, r.2.2.2 + d))
       return ⟨r.1, r.2.1, r.2.2.1, r.2.2.2⟩) := by
   have hMap := map_forIn_range
@@ -58,7 +58,7 @@ private theorem iterate_eq_tuple (h : HybridModel plant) (x : Config K C S) :
     (fun r => do
       let k ← h.environment r.1 r.2.2.1
       let c ← h.controller k r.2.1 r.2.2.1 r.2.2.2
-      let (s, d) ← h.flow k c (h.reset k r.2.2.1)
+      let (s, d) ← h.flow k c (h.reset k c r.2.2.1)
       return (k, c, s, r.2.2.2 + d))
     h.step (fun r => by simp [step])
   rw [iterate_eq]
@@ -233,7 +233,7 @@ theorem mem_step_of_evolution (m : TriggeredModel plant ι) (x : Config K C S) {
     (hc : c ∈ SetM.run (m.controller k x.command x.state x.time))
     {d : ℝ} (hd : 0 ≤ d) (i : ι) {traj : ℝ → S}
     (hEvol : IsEvolution traj (Evolvable.denotation (plant.dynamics k c)) (plant.domain k)
-      (m.reset k x.state) d)
+      (m.reset k c x.state) d)
     (hConstraint : ∀ t ∈ Set.Icc 0 d, m.constraints i k c (traj t) t) :
     ⟨k, c, traj d, x.time + d⟩ ∈ SetM.run (m.step x) := by
   simp only [HybridModel.step, flow_def, mem_run_bind, mem_run_choose, true_and, mem_run_pure,
@@ -250,7 +250,7 @@ theorem hasProgress_of_evolution (m : TriggeredModel plant ι)
       ∃ k' ∈ SetM.run (m.environment k s), ∃ c' ∈ SetM.run (m.controller k' c s t),
         ∃ d : ℝ, 0 < d ∧ ∃ i, ∃ traj : ℝ → S,
           IsEvolution traj (Evolvable.denotation (plant.dynamics k' c')) (plant.domain k')
-            (m.reset k' s) d ∧ ∀ τ ∈ Set.Icc 0 d, m.constraints i k' c' (traj τ) τ) :
+            (m.reset k' c' s) d ∧ ∀ τ ∈ Set.Icc 0 d, m.constraints i k' c' (traj τ) τ) :
     ∀ x, plant.domain x.context x.state → m.HasProgress x := by
   intro x hx
   obtain ⟨k, hk, c, hc, d, hd, i, traj, hEvol, hConstraint⟩ :=
@@ -291,7 +291,7 @@ theorem exists_step_of_ready (m : TriggeredModel plant ι) {x : Config K C S}
   obtain ⟨k, hk⟩ := m.toControlLoop.environment_total x.context x.state
   obtain ⟨c, hc⟩ := m.controller_total k x.command x.state x.time
   obtain ⟨⟨i, hi⟩, hw⟩ := (m.flow_nonempty_iff _ _ _).mp (hx k hk c hc)
-  have hy := m.mem_step_of_evolution x hk hc le_rfl i (traj := fun _ => m.reset k x.state)
+  have hy := m.mem_step_of_evolution x hk hc le_rfl i (traj := fun _ => m.reset k c x.state)
     ⟨rfl, fun _ _ => hw, Evolvable.zero_duration _ _⟩
     (fun t ht => by obtain rfl : t = 0 := le_antisymm ht.2 ht.1; exact hi)
   exact ⟨_, hy, add_zero _, m.step_domain x _ hy⟩
@@ -348,7 +348,7 @@ decision stays in. The safety arguments of the kinds are this rule with named ob
 theorem step_of_staysIn (m : TriggeredModel plant ι) {inv : K → C → S → Prop}
     (hEnvironment : ∀ k c s, inv k c s → ∀ k' ∈ SetM.run (m.environment k s), inv k' c s)
     (hController : ∀ k c s t, inv k c s → ∀ c' ∈ SetM.run (m.controller k c s t),
-      m.StaysIn (inv k c') k c' (m.reset k s))
+      m.StaysIn (inv k c') k c' (m.reset k c' s))
     (x : Config K C S) (hx : inv x.context x.command x.state) :
     ∀ y ∈ SetM.run (m.step x), inv y.context y.command y.state := by
   intro y hy
@@ -384,7 +384,7 @@ and divergence on the domain. -/
 theorem Safety.verified {m : TriggeredModel plant ι}
     {inv : K → C → S → Prop} (safety : m.Safety inv)
     (hAdmissible : ∀ k c s t, inv k c s → ∀ c' ∈ SetM.run (m.controller k c s t),
-      (∃ i, m.constraints i k c' (m.reset k s) 0) ∧ plant.domain k (m.reset k s))
+      (∃ i, m.constraints i k c' (m.reset k c' s) 0) ∧ plant.domain k (m.reset k c' s))
     (hDiv : ∀ x, plant.domain x.context x.state → m.Diverges x) {pre post : Config K C S → Prop}
     (hPre : ∀ x, pre x → inv x.context x.command x.state)
     (hPost : ∀ x, inv x.context x.command x.state → post x) (hPreSat : ∃ x, pre x)
@@ -411,7 +411,7 @@ theorem mem_step_of_evolution (m : TimeTriggeredModel plant) (x : Config K C S) 
     (hc : c ∈ SetM.run (m.controller k x.command x.state x.time))
     {d : ℝ} (hd : 0 ≤ d) {traj : ℝ → S}
     (hEvol : IsEvolution traj (Evolvable.denotation (plant.dynamics k c)) (plant.domain k)
-      (m.reset k x.state) d)
+      (m.reset k c x.state) d)
     (hTime : ∀ t ∈ Set.Icc 0 d, m.timeConstraint k c t) :
     ⟨k, c, traj d, x.time + d⟩ ∈ SetM.run (m.step x) :=
   m.toTriggeredModel.mem_step_of_evolution x hk hc hd () hEvol fun t ht => by
@@ -465,7 +465,7 @@ theorem mem_step_of_evolution (m : SimpleTimeTriggeredModel plant) (x : Config K
     (hc : c ∈ SetM.run (m.controller k x.command x.state x.time))
     {d : ℝ} (hd : 0 ≤ d) (hdPeriod : d ≤ m.period) {traj : ℝ → S}
     (hEvol : IsEvolution traj (Evolvable.denotation (plant.dynamics k c)) (plant.domain k)
-      (m.reset k x.state) d) :
+      (m.reset k c x.state) d) :
     ⟨k, c, traj d, x.time + d⟩ ∈ SetM.run (m.step x) := by
   simp only [HybridModel.step, flow_def, mem_run_bind, mem_run_pure, Prod.exists]
   refine ⟨k, hk, c, hc, traj d, d, ?_, rfl⟩
@@ -480,7 +480,7 @@ theorem hasProgress_of_evolution (m : SimpleTimeTriggeredModel plant)
       ∃ k' ∈ SetM.run (m.environment k s), ∃ c' ∈ SetM.run (m.controller k' c s t),
         ∃ d : ℝ, 0 < d ∧ d ≤ m.period ∧ ∃ traj : ℝ → S,
           IsEvolution traj (Evolvable.denotation (plant.dynamics k' c')) (plant.domain k')
-            (m.reset k' s) d) :
+            (m.reset k' c' s) d) :
     ∀ x, plant.domain x.context x.state → m.HasProgress x := by
   intro x hx
   obtain ⟨k, hk, c, hc, d, hd, hdPeriod, traj, hEvol⟩ := h x.context x.command x.state x.time hx
@@ -549,7 +549,7 @@ and divergence on the domain. -/
 theorem Safety.verified {m : SimpleTimeTriggeredModel plant}
     {inv : K → C → S → Prop} (safety : m.Safety inv)
     (hAdmissible : ∀ k c s t, inv k c s → ∀ c' ∈ SetM.run (m.controller k c s t),
-      plant.domain k (m.reset k s))
+      plant.domain k (m.reset k c' s))
     (hDiv : ∀ x, plant.domain x.context x.state → m.Diverges x) {pre post : Config K C S → Prop}
     (hPre : ∀ x, pre x → inv x.context x.command x.state)
     (hPost : ∀ x, inv x.context x.command x.state → post x) (hPreSat : ∃ x, pre x)
@@ -726,9 +726,9 @@ theorem mem_step_of_evolution (e : SimpleEventTriggeredModel plant) (x : Config 
     (hc : c ∈ SetM.run (e.controller k x.command x.state x.time))
     {d : ℝ} (hd : 0 ≤ d) {traj : ℝ → S}
     (hEvol : IsEvolution traj (Evolvable.denotation (plant.dynamics k c))
-        (fun s => e.event k s ∧ plant.domain k s) (e.reset k x.state) d ∨
+        (fun s => e.event k s ∧ plant.domain k s) (e.reset k c x.state) d ∨
       IsEvolution traj (Evolvable.denotation (plant.dynamics k c))
-        (fun s => e.outside k s ∧ plant.domain k s) (e.reset k x.state) d) :
+        (fun s => e.outside k s ∧ plant.domain k s) (e.reset k c x.state) d) :
     ⟨k, c, traj d, x.time + d⟩ ∈ SetM.run (e.step x) := by
   simp only [HybridModel.step, flow_def, mem_run_bind, mem_run_orElse, mem_run_pure, Prod.exists]
   refine ⟨k, hk, c, hc, traj d, d, ?_, rfl⟩
@@ -749,10 +749,10 @@ theorem hasProgress_of_evolution (e : SimpleEventTriggeredModel plant)
         ∃ d : ℝ, 0 < d ∧ ∃ traj : ℝ → S,
           IsEvolution traj (Evolvable.denotation (plant.dynamics k' c'))
               (fun s => e.event k' s ∧ plant.domain k' s)
-              (e.reset k' s) d ∨
+              (e.reset k' c' s) d ∨
             IsEvolution traj (Evolvable.denotation (plant.dynamics k' c'))
               (fun s => e.outside k' s ∧ plant.domain k' s)
-              (e.reset k' s) d) :
+              (e.reset k' c' s) d) :
     ∀ x, plant.domain x.context x.state → e.HasProgress x := by
   intro x hx
   obtain ⟨k, hk, c, hc, d, hd, traj, hEvol⟩ := h x.context x.command x.state x.time hx
@@ -762,7 +762,7 @@ theorem hasProgress_of_evolution (e : SimpleEventTriggeredModel plant)
 out, and divergence on the domain. -/
 theorem Safety.verified {e : SimpleEventTriggeredModel plant} (safety : e.Safety)
     (hAdmissible : ∀ k c s t, e.event k s →
-      ∀ c' ∈ SetM.run (e.controller k c s t), plant.domain k (e.reset k s))
+      ∀ c' ∈ SetM.run (e.controller k c s t), plant.domain k (e.reset k c' s))
     (hDiv : ∀ x, plant.domain x.context x.state → e.Diverges x) {pre post : Config K C S → Prop}
     (hPre : ∀ x, pre x → e.event x.context x.state)
     (hPost : ∀ x, e.event x.context x.state → post x) (hPreSat : ∃ x, pre x)
@@ -817,7 +817,7 @@ theorem refines_event (m : SimpleTimeTriggeredModel plant) (e : SimpleEventTrigg
       SetM.run (m.environment k s) ⊆ SetM.run (e.environment k s))
     (hController : ∀ k c s t, inv k c s →
       SetM.run (m.controller k c s t) ⊆ SetM.run (e.controller k c s t))
-    (hReset : ∀ k s, m.reset k s = e.reset k s)
+    (hReset : ∀ k c s, m.reset k c s = e.reset k c s)
     (x : Config K C S) (hx : inv x.context x.command x.state) :
     SetM.run (m.program x) ⊆ SetM.run (e.program x) := by
   have hStep : ∀ z, (z ∈ SetM.run (e.program x) ∧ inv z.context z.command z.state) →
@@ -828,7 +828,7 @@ theorem refines_event (m : SimpleTimeTriggeredModel plant) (e : SimpleEventTrigg
     simp only [HybridModel.step, mem_run_bind, mem_run_pure, Prod.exists] at hw ⊢
     obtain ⟨k, hk, c, hc, s, d, hs, rfl⟩ := hw
     have hk' := safety.environment _ _ _ hzInv k hk
-    have hStay : plant.StaysIn (inv k c) m.period k c (m.reset k z.state) :=
+    have hStay : plant.StaysIn (inv k c) m.period k c (m.reset k c z.state) :=
       safety.controller _ _ _ _ hk' c hc
     refine ⟨k, hEnvironment _ _ _ hzInv hk, c, hController _ _ _ _ hk' hc, s, d, ?_, rfl⟩
     rw [← hReset]
