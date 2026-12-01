@@ -96,7 +96,7 @@ for valid parameters. -/
 def llcEvent (A B : ℝ) (hA : 0 ≤ A) (hB : 0 < B) (f l : Car) : EventModel (llcPlant f l) where
   -- outside defaults to the closure of the complement; closedness and coverage are automatic
   event _ := llcEventRegion B f l
-  controller _ _ := fun (x, v) => llcController A B f l (Safe B f l) x v
+  controller _ _ := fun (x, v) _ => llcController A B f l (Safe B f l) x v
   controller_total := by controller_total
 
 /-- Time-triggered lane control: the same controller with the response-time guard, deciding at
@@ -104,7 +104,7 @@ least every `ε`. -/
 def llcTimed (A B : ℝ) (hA : 0 ≤ A) (hB : 0 < B) (ε : PosReal) (f l : Car) :
     TimedModel (llcPlant f l) where
   period := ε
-  controller _ _ := fun (x, v) => llcController A B f l (Safe_ε A B ε f l) x v
+  controller _ _ := fun (x, v) _ => llcController A B f l (Safe_ε A B ε f l) x v
   controller_total := by controller_total
 
 #show_hp llcEvent
@@ -233,7 +233,7 @@ by default; the controller obligation splits into the three commands. -/
 theorem llcTimed_safety (A B : ℝ) (hA : 0 ≤ A) (hB : 0 < B) (ε : PosReal) (f l : Car) :
     (llcTimed A B hA hB ε f l).Safety (fun _ _ => Safe B f l) where
   controller := by
-    rintro ⟨⟩ u ⟨x, v⟩ hSafe a ha
+    rintro ⟨⟩ u ⟨x, v⟩ _ hSafe a ha
     obtain ⟨hLead, hFollow⟩ := mem_llcController.mp ha
     rcases hFollow with hBrake | ⟨hResponse, hBounds⟩ | ⟨hStop, hZero⟩
     · exact staysSafe_of_margin hB hSafe (margin_brake hB hLead.1 hBrake hSafe)
@@ -257,7 +257,7 @@ theorem llcTimed_refines_llcEvent (A B : ℝ) (hA : 0 ≤ A) (hB : 0 < B) (ε : 
     c hSafe
   · rintro ⟨⟩ _ ⟨x, v⟩ ⟨h1, h2⟩
     exact ⟨h1.le, h2.le⟩
-  · rintro ⟨⟩ u ⟨x, v⟩ hSafe' a ha
+  · rintro ⟨⟩ u ⟨x, v⟩ _ hSafe' a ha
     obtain ⟨hLead, hFollow⟩ := mem_llcController.mp ha
     refine mem_llcController.mpr ⟨hLead, ?_⟩
     rcases hFollow with hBrake | ⟨_, hBounds⟩ | hStop
@@ -381,7 +381,7 @@ strictly inside the event region, so it needs no flow argument. -/
 theorem llcEvent_safety (A B : ℝ) (hA : 0 ≤ A) (hB : 0 < B) (f l : Car) :
     (llcEvent A B hA hB f l).Safety where
   controller := by
-    rintro ⟨⟩ u ⟨x, v⟩ hRegion a ha
+    rintro ⟨⟩ u ⟨x, v⟩ _ hRegion a ha
     obtain ⟨hLead, hFollow⟩ := mem_llcController.mp ha
     rcases hFollow with hBrake | ⟨hSafe, _⟩ | ⟨hStop, hZero⟩
     · exact keepsRegion_of_margin hB hRegion (weakMargin_brake hB hLead.1 hBrake hRegion)
@@ -402,7 +402,7 @@ theorem llcEvent_safe (A B : ℝ) (hA : 0 ≤ A) (hB : 0 < B) (f l : Car)
 theorem llcTimed_hasProgress (A B : ℝ) (hA : 0 ≤ A) (hB : 0 < B) (ε : PosReal) (f l : Car) :
     ∀ x, (llcPlant f l).domain x.mode x.state → (llcTimed A B hA hB ε f l).HasProgress x := by
   apply TimedModel.hasProgress_of_evolution
-  rintro ⟨⟩ u ⟨x, v⟩ ⟨hvf, hvl⟩
+  rintro ⟨⟩ u ⟨x, v⟩ _ ⟨hvf, hvl⟩
   refine ⟨(), Set.mem_singleton _, ?_⟩
   by_cases hstop : v f = 0
   · refine ⟨fun _ => 0,
@@ -456,7 +456,7 @@ private theorem llcTimed_brake_step (A B : ℝ) (hA : 0 ≤ A) (hB : 0 < B) (ε 
     ⟨(), a, ((fun i => x i + v i * d + a i * d ^ 2 / 2), (fun i => v i + a i * d)), t + d⟩ ∈
       SetM.run ((llcTimed A B hA hB ε f l).step ⟨(), u, (x, v), t⟩) := by
   intro a d
-  have ha : a ∈ SetM.run ((llcTimed A B hA hB ε f l).controller () u (x, v)) := by
+  have ha : a ∈ SetM.run ((llcTimed A B hA hB ε f l).controller () u (x, v) t) := by
     refine mem_llcController.mpr ⟨⟨?_, ?_⟩, Or.inl (by simp [a])⟩
     · change -B ≤ if l = f then -B else 0
       split_ifs <;> linarith
@@ -517,7 +517,7 @@ theorem llcTimed_diverges (A B : ℝ) (hA : 0 ≤ A) (hB : 0 < B) (ε : PosReal)
 
 /-- The controller without its response-time guard. -/
 def llcUnguarded (A B : ℝ) (f l : Car) : Controller Unit OdeSt Acc :=
-  fun _ _ (x, v) => llcController A B f l (fun _ => True) x v
+  fun _ _ (x, v) _ => llcController A B f l (fun _ => True) x v
 
 /-- Without the response-time guard lane control is unsafe: a follower at speed 1, whose
 stopping point is `ε / 2` short of a stopped leader, may coast for one period. -/
@@ -528,7 +528,7 @@ theorem llcTimed_monitorNeeded (A B : ℝ) (hA : 0 ≤ A) (hB : 0 < B) (ε : Pos
       (fun x => Safe B f l x.state) := by
   refine ⟨?_, ?_⟩
   -- Dropping the guard only adds decisions.
-  · rintro ⟨⟩ u ⟨x, v⟩ a ha
+  · rintro ⟨⟩ u ⟨x, v⟩ _ a ha
     change a ∈ SetM.run (llcController A B f l (Safe_ε A B ε f l) x v) at ha
     change a ∈ SetM.run (llcController A B f l (fun _ => True) x v)
     obtain ⟨hLead, hFollow⟩ := mem_llcController.mp ha
@@ -558,7 +558,7 @@ theorem llcTimed_monitorNeeded (A B : ℝ) (hA : 0 ≤ A) (hB : 0 < B) (ε : Pos
         simp [a, hvf]
       · change 0 ≤ v l + a l * t
         simp [a, hvl]
-  have ha : a ∈ SetM.run (m.controller () a (x, v)) := by
+  have ha : a ∈ SetM.run (m.controller () a (x, v) 0) := by
     change a ∈ SetM.run (llcController A B f l (fun _ => True) x v)
     exact mem_llcController.mpr ⟨⟨by change -B ≤ 0; linarith, hA⟩,
       Or.inr (Or.inl ⟨trivial, by change -B ≤ 0; linarith, hA⟩)⟩
@@ -597,7 +597,7 @@ theorem llcTimed_verified (A B : ℝ) (hA : 0 ≤ A) (hB : 0 < B) (ε : PosReal)
       (fun x => Safe B f l x.state ∧ (llcPlant f l).domain x.mode x.state)
       (fun x => Safe B f l x.state) := by
   refine (llcTimed_safety_domain A B hA hB ε f l).verified
-    (fun _ _ _ h _ _ => h.2) (llcTimed_diverges A B hA hB ε f l)
+    (fun _ _ _ _ h _ _ => h.2) (llcTimed_diverges A B hA hB ε f l)
     (fun _ h => h) (fun _ h => h.1) ?_ ?_
   · -- A stopped follower one unit behind a stopped leader.
     let x : Car → ℝ := fun i => if i = l then 1 else 0
@@ -621,8 +621,8 @@ theorem llcTimed_guard_decides (A B : ℝ) (hA : 0 ≤ A) (hB : 0 < B) (ε : Pos
     ∃ x, (Safe B f l x.state ∧ (llcPlant f l).domain x.mode x.state) ∧
       ∃ y ∈ SetM.run ((llcTimed A B hA hB ε f l).program x),
         ∃ k ∈ SetM.run ((llcTimed A B hA hB ε f l).environment y.mode y.state),
-          ∃ c ∈ SetM.run (llcUnguarded A B f l k y.command y.state),
-            c ∉ SetM.run ((llcTimed A B hA hB ε f l).controller k y.command y.state) :=
+          ∃ c ∈ SetM.run (llcUnguarded A B f l k y.command y.state y.time),
+            c ∉ SetM.run ((llcTimed A B hA hB ε f l).controller k y.command y.state y.time) :=
   (llcTimed_monitorNeeded A B hA hB ε hfl).forbidden_decision
     (llcTimed_verified A B hA hB ε hfl).safe
 

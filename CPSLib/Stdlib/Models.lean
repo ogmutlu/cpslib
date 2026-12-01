@@ -8,17 +8,21 @@ In short:
 - One `Plant` with a mode `K` (use `Unit` when there is none). Its `domain` is where the
   physics is valid. Assumptions about the environment during a flow that read the command
   belong in the flow of a `HybridModel` (`Plant.flowUnder`).
-- A `Controller` is one decision program. It may read the previous command. The loop asks for a
-  totality proof (`controller_total`), found by the tactic of the same name. An
+- A `Controller` is one decision program. It reads the mode, the previous command, the state
+  and the time, so it can keep time through its command. The loop asks for a totality proof
+  (`controller_total`), found by the tactic of the same name. An
   always-available fallback is written in the program itself, e.g. `brake <|> drive`.
 - A `ControlLoop` holds the discrete half of a cycle: `environment`, `controller`, `reset`. A
   `HybridModel` adds a flow. Its hybrid program (`HybridModel.program`) is written once as an
   imperative `do` block, and every claim about models is defined once on it. A model whose
   flow is neither periodic nor event-triggered is a `HybridModel` with its own flow.
-- `TimedModel` and `EventModel` extend `HybridModel` with a period or with event regions. Each
-  fixes its flow by a default (`Plant.periodicFlow`, `Plant.eventFlow`), and `flow_eq` rejects
-  any other flow. `SwitchedModel` (in `CPSLib.Stdlib.Switched`) does the same with the plant's
-  domain as the region of each mode. Parameter facts are arguments of a model definition.
+- `TimedModel` and `MultiEventModel` extend `HybridModel` with a period or with regions that
+  cover the domain. Each fixes its flow by a default (`Plant.periodicFlow`,
+  `Plant.multiEventFlow`), and `flow_eq` rejects any other flow. `EventModel` is the
+  multi-event model with two regions, the event region and the region beyond it, fixed by
+  `regions_eq`. `SwitchedModel` (in `CPSLib.Stdlib.Switched`) does the same with the plant's
+  domain of the mode and a region of the command, for switching by the environment or by the
+  controller. Parameter facts are arguments of a model definition.
 - Programs return a `Config` with named fields, including the total elapsed time. Each flow
   measures its own duration with a clock that starts at zero, and the cycle adds it to `time`.
 - Safety arguments are structures with named obligations (`TimedModel.Safety`,
@@ -67,10 +71,6 @@ structure Plant (K S C D : Type) where
   /-- Where the physics is valid, e.g. `0 ≤ v`. -/
   domain : K → S → Prop := fun _ _ => True
 
-/-- A decision program: from the mode, the previous command and the state, the possible next
-commands. -/
-abbrev Controller (K S C : Type) := K → C → S → SetM C
-
 /-- A hybrid configuration: environment mode, last command, continuous state, and the time
 elapsed since the start of the run. -/
 structure Config (K C S : Type) where
@@ -78,6 +78,10 @@ structure Config (K C S : Type) where
   command : C
   state : S
   time : ℝ
+
+/-- A decision program: from the mode after the environment's move, the previous command, the
+state and the time, the possible next commands. -/
+abbrev Controller (K S C : Type) := K → C → S → ℝ → SetM C
 
 /-- The discrete half of a control cycle. -/
 structure ControlLoop (K S C : Type) where
@@ -92,15 +96,15 @@ structure ControlLoop (K S C : Type) where
   environment_stays : ∀ k s, k ∈ SetM.run (environment k s) := by
     intro _ _; exact Set.mem_singleton _
   /-- The controller always has an answer. -/
-  controller_total : ∀ k c s, (SetM.run (controller k c s)).Nonempty := by controller_total
+  controller_total : ∀ k c s t, (SetM.run (controller k c s t)).Nonempty := by controller_total
 
 /-! ## Hybrid models
 
 What every model kind shares: a control loop and a flow of `plant`. A flow returns the end state
-and the duration of the flow. Time- and event-triggered models are written as a `TimedModel` or
-an `EventModel`, which fix the flow. Any other model is written as a `HybridModel` directly,
-with its own flow, e.g. one built with `Plant.flowUnder`. Its flow is then part of the model
-that a reader has to check, as the evolution domain of a dL model is. -/
+and the duration of the flow. Time- and event-triggered models are written as a `TimedModel`, an
+`EventModel` or a `MultiEventModel`, which fix the flow. Any other model is written as a
+`HybridModel` directly, with its own flow, e.g. one built with `Plant.flowUnder`. Its flow is then
+part of the model that a reader has to check, as the evolution domain of a dL model is. -/
 
 /-- A control loop together with the flow of one cycle. -/
 structure HybridModel {K S C D : Type} (plant : Plant K S C D) extends ControlLoop K S C where
@@ -125,7 +129,7 @@ def program (h : HybridModel plant) (x : Config K C S) : SetM (Config K C S) := 
   let n ← choose ℕ
   for _ in [:n] do
     k ← h.environment k s
-    c ← h.controller k c s
+    c ← h.controller k c s t
     s := h.reset k c s
     let (s', d) ← h.flow k c s
     s := s'
@@ -136,7 +140,7 @@ def program (h : HybridModel plant) (x : Config K C S) : SetM (Config K C S) := 
 (`program_eq`), and the theorems are proved one cycle at a time. -/
 def step (h : HybridModel plant) (x : Config K C S) : SetM (Config K C S) := do
   let k ← h.environment x.mode x.state
-  let c ← h.controller k x.command x.state
+  let c ← h.controller k x.command x.state x.time
   let (s, d) ← h.flow k c (h.reset k c x.state)
   return ⟨k, c, s, x.time + d⟩
 
@@ -150,7 +154,7 @@ def iterate (h : HybridModel plant) (x : Config K C S) : SetM (Config K C S) := 
 /-- From `x`, every environment move and every decision can start its flow. -/
 def Ready (h : HybridModel plant) (x : Config K C S) : Prop :=
   ∀ k ∈ SetM.run (h.environment x.mode x.state),
-    ∀ c ∈ SetM.run (h.controller k x.command x.state),
+    ∀ c ∈ SetM.run (h.controller k x.command x.state x.time),
       (SetM.run (h.flow k c (h.reset k c x.state))).Nonempty
 
 /-- Progress at `x`: some cycle from `x` lets positive time pass. A time-lock is a configuration
@@ -207,10 +211,10 @@ Together with safety of the model, the violation needs a decision the monitor fo
 cannot come from the plant alone (`MonitorNeeded.forbidden_decision`). -/
 structure MonitorNeeded (h : HybridModel plant) (unmonitored : Controller K S C)
     (pre post : Config K C S → Prop) : Prop where
-  relaxes : ∀ k c s, SetM.run (h.controller k c s) ⊆ SetM.run (unmonitored k c s)
+  relaxes : ∀ k c s t, SetM.run (h.controller k c s t) ⊆ SetM.run (unmonitored k c s t)
   counterexample : ∃ x, pre x ∧ ∃ y ∈ SetM.run (HybridModel.program ({ h with
     controller := unmonitored
-    controller_total := fun k c s => (h.controller_total k c s).mono (relaxes k c s) } :
+    controller_total := fun k c s t => (h.controller_total k c s t).mono (relaxes k c s t) } :
       HybridModel plant) x), ¬ post y
 
 end HybridModel
@@ -248,46 +252,56 @@ variable {K S C D : Type} [Evolvable D S] {plant : Plant K S C D}
 structure Safety (m : TimedModel plant) (inv : K → C → S → Prop) : Prop where
   environment : ∀ k c s, inv k c s → ∀ k' ∈ SetM.run (m.environment k s), inv k' c s := by
     intro _ _ _ h _ h'; obtain rfl := Set.mem_singleton_iff.mp h'; exact h
-  controller : ∀ k c s, inv k c s → ∀ c' ∈ SetM.run (m.controller k c s),
+  controller : ∀ k c s t, inv k c s → ∀ c' ∈ SetM.run (m.controller k c s t),
     plant.StaysIn (inv k c') m.period k c' (m.reset k c' s)
 
 end TimedModel
 
 /-! ## Event-triggered models -/
 
-/-- The flow of an event-triggered cycle in mode `k`: inside the event region, or along and
-beyond its boundary, always inside the plant's domain. A clock that starts at zero measures its
-duration. -/
-def Plant.eventFlow {K S C D : Type} [TopologicalSpace S] [Evolvable D S]
-    (plant : Plant K S C D) (event outside : K → S → Prop) (k : K) (c : C) (s : S) :
-    SetM (S × ℝ) :=
-  evolve (plant.dynamics k c, timeODE)
-    (fun (s, _) => event k s ∧ plant.domain k s) (s, 0)
-  <|>
-  evolve (plant.dynamics k c, timeODE)
-    (fun (s, _) => outside k s ∧ plant.domain k s) (s, 0)
+/-- The flow of a multi-event cycle in mode `k`: inside one of the regions, always inside the
+plant's domain. A clock that starts at zero measures its duration. -/
+def Plant.multiEventFlow {K S C D ι : Type} [Evolvable D S] (plant : Plant K S C D)
+    (regions : ι → K → S → Prop) (k : K) (c : C) (s : S) : SetM (S × ℝ) := do
+  let i ← choose ι
+  evolve (plant.dynamics k c, timeODE) (fun (s, _) => regions i k s ∧ plant.domain k s) (s, 0)
 
-/-- An event-triggered model: the next decision comes at the latest when the state reaches the
-boundary of the event region. In mode `k` the flow runs inside `event k ∧ plant.domain k` until
-the event, and inside `outside k ∧ plant.domain k` along and beyond the event boundary. Both
-evolution domains are closed, so a run reaches every boundary of them, and together the regions
-cover the plant's domain, so every state of it has a flow. By default `outside` is the closure of
-the complement of the event region, and the three proofs are filled automatically for standard
+/-- A multi-event model: the plant's domain is covered by regions indexed by `ι`, and the next
+decision comes at the latest when the state leaves the region it flows in. Every region is closed
+within the domain, so a run reaches every boundary of it, and together the regions cover the
+domain, so every state of it has a flow. Where two regions meet only at their boundaries, leaving
+one is entering the other, so the controller is called at every crossing. Closedness is proved
+automatically for standard predicates and for regions defined by cases on the index. -/
+structure MultiEventModel {K S C D : Type} [TopologicalSpace S] [Evolvable D S]
+    (plant : Plant K S C D) (ι : Type) extends HybridModel plant where
+  /-- The regions of each mode. -/
+  regions : ι → K → S → Prop
+  regions_closed : ∀ i k, IsClosed {s | regions i k s ∧ plant.domain k s} := by indexed_closed
+  /-- Every state of the plant's domain lies in some region. -/
+  covers_whole : ∀ k s, plant.domain k s → ∃ i, regions i k s
+  flow := plant.multiEventFlow regions
+  /-- The flow is the multi-event one. -/
+  flow_eq : flow = plant.multiEventFlow regions := by rfl
+
+/-- An event-triggered model: the multi-event model with two regions, the event region (`true`)
+and the region along and beyond its boundary (`false`). The next decision comes at the latest
+when the state reaches the boundary of the event region. In mode `k` the flow runs inside
+`event k ∧ plant.domain k` until the event, and inside `outside k ∧ plant.domain k` along and
+beyond the event boundary. By default `outside` is the closure of the complement of the event
+region, and the closedness and coverage proofs are filled automatically for standard
 predicates. -/
 structure EventModel {K S C D : Type} [TopologicalSpace S] [Evolvable D S]
-    (plant : Plant K S C D) extends HybridModel plant where
+    (plant : Plant K S C D) extends MultiEventModel plant Bool where
   /-- The event region of each mode: the flow runs inside it until the event. -/
   event : K → S → Prop
   /-- Where the flow runs along and beyond the event boundary. By default the closure of the
   complement of the event region. -/
   outside : K → S → Prop := fun k s => s ∈ closure {s' | ¬ event k s'}
-  event_closed : ∀ k, IsClosed {s | event k s ∧ plant.domain k s} := by regions_closed
-  outside_closed : ∀ k, IsClosed {s | outside k s ∧ plant.domain k s} := by regions_closed
-  /-- Every state of the plant's domain lies in the event region or beyond it. -/
-  covers_whole : ∀ k s, plant.domain k s → event k s ∨ outside k s := by covers_whole
-  flow := plant.eventFlow event outside
-  /-- The flow is the event-triggered one. -/
-  flow_eq : flow = plant.eventFlow event outside := by rfl
+  regions b := if b then event else outside
+  regions_closed := by event_regions_closed
+  covers_whole := by event_covers_whole
+  /-- The regions are the event region and the region beyond it. -/
+  regions_eq : regions = fun b => if b then event else outside := by rfl
 
 namespace EventModel
 
@@ -305,8 +319,8 @@ structure Safety (e : EventModel plant) : Prop where
   environment : ∀ k s, e.event k s →
     ∀ k' ∈ SetM.run (e.environment k s), e.event k' s := by
     intro _ _ h _ h'; obtain rfl := Set.mem_singleton_iff.mp h'; exact h
-  controller : ∀ k c s, e.event k s →
-    ∀ c' ∈ SetM.run (e.controller k c s), e.KeepsRegion k c' (e.reset k c' s)
+  controller : ∀ k c s t, e.event k s →
+    ∀ c' ∈ SetM.run (e.controller k c s t), e.KeepsRegion k c' (e.reset k c' s)
 
 end EventModel
 
@@ -322,14 +336,14 @@ variable {K S C : Type}
 /-- A nominal controller next to a `fallback` that is always available, written
 `nominal.withFallback fallback`. Totality follows from the fallback alone
 (`withFallback_total`), so the nominal part can be changed without a new totality proof. -/
-def withFallback (nominal fallback : Controller K S C) : Controller K S C := fun k c s =>
-  fallback k c s <|> nominal k c s
+def withFallback (nominal fallback : Controller K S C) : Controller K S C := fun k c s t =>
+  fallback k c s t <|> nominal k c s t
 
 /-- Only the decisions of `nominal` that the guard permits, written `nominal.withGuard permits`.
 Dropping the guard only adds decisions (`withGuard_subset`). -/
 def withGuard (nominal : Controller K S C) (permits : K → S → C → Prop) : Controller K S C :=
-  fun k c s => do
-    let a ← nominal k c s
+  fun k c s t => do
+    let a ← nominal k c s t
     ensure (permits k s a)
     return a
 
@@ -343,15 +357,15 @@ def monitored (fallback proposals : Controller K S C) (permits : K → S → C �
 
 /-- Sensing: the controller sees the plant only through a measurement. -/
 def observing {O : Type} (sense : K → S → SetM O) (ctrl : Controller K O C) :
-    Controller K S C := fun k c s => do
+    Controller K S C := fun k c s t => do
   let o ← sense k s
-  ctrl k c o
+  ctrl k c o t
 
 /-- A population: every active agent decides for itself from the same state, and inactive
 agents keep their command. -/
 noncomputable def forEach {I A : Type} (active : K → Set I) (agent : I → Controller K S A) :
-    Controller K S (I → A) := fun k c s => chooseFrom {a |
-  (∀ i ∈ active k, a i ∈ SetM.run (agent i k (c i) s)) ∧
+    Controller K S (I → A) := fun k c s t => chooseFrom {a |
+  (∀ i ∈ active k, a i ∈ SetM.run (agent i k (c i) s t)) ∧
     ∀ i, i ∉ active k → a i = c i}
 
 end Controller

@@ -241,9 +241,9 @@ def ghcEvent (A b B : ℝ) (hbB : b ≤ B) (lanes : Finset Lane) :
   event := ghcEventRegion b B lanes
   environment cars := fun (x, v) => ghcUpdate b B lanes cars x v
   environment_stays := fun _ (_, _) => ghcUpdate_mem_self
-  controller cars _ := fun (x, v) =>
+  controller cars _ := fun (x, v) _ =>
     ghcController A b B lanes (fun x v i k => i.IsBehind k b B x v) cars x v
-  controller_total _ _ := fun (_, _) => ghcController_total hbB
+  controller_total _ _ := fun (_, _) _ => ghcController_total hbB
 
 /-- Time-triggered GHC: the same environment, the response-time guard and a period. -/
 def ghcTimed (A b B : ℝ) (hbB : b ≤ B) (ε : PosReal) (lanes : Finset Lane) :
@@ -251,8 +251,8 @@ def ghcTimed (A b B : ℝ) (hbB : b ≤ B) (ε : PosReal) (lanes : Finset Lane) 
   period := ε
   environment cars := fun (x, v) => ghcUpdate b B lanes cars x v
   environment_stays := fun _ (_, _) => ghcUpdate_mem_self
-  controller cars _ := fun (x, v) => ghcController A b B lanes (Safe_ε A b B ε) cars x v
-  controller_total _ _ := fun (_, _) => ghcController_total hbB
+  controller cars _ := fun (x, v) _ => ghcController A b B lanes (Safe_ε A b B ε) cars x v
+  controller_total _ _ := fun (_, _) _ => ghcController_total hbB
 
 #show_hp ghcEvent
 
@@ -315,7 +315,7 @@ theorem ghcTimed_safety (A b B : ℝ) (hA : 0 ≤ A) (hb : 0 < b) (hbB : b ≤ B
     rintro cars _ ⟨x, v⟩ hInv cars' hUpd
     exact ghcUpdate_preserves_ghcSafe hb hbB hInv hUpd
   controller := by
-    rintro cars u ⟨x, v⟩ hInv a ha
+    rintro cars u ⟨x, v⟩ _ hInv a ha
     change a ∈ SetM.run (ghcController A b B lanes (Safe_ε A b B ε) cars x v) at ha
     obtain ⟨hAct, -⟩ := mem_ghcController.mp ha
     refine ghcFlow_preserves_ghcSafe hA hb hbB hInv fun l hl i hi => ?_
@@ -349,7 +349,7 @@ theorem ghcTimed_refines_ghcEvent (A b B : ℝ) (hA : 0 ≤ A) (hb : 0 < b) (hbB
       · have hBeh := laneSafe_pairwise (cars' l) b B hb hbB x v (hInv l hl) i hi j hj hij
         exact Or.inr (hBeh.2 heq).2.1.le
     · exact Or.inl (le_of_not_ge hij)
-  · rintro cars u ⟨x, v⟩ hInv a ha
+  · rintro cars u ⟨x, v⟩ _ hInv a ha
     change a ∈ SetM.run (ghcController A b B lanes (Safe_ε A b B ε) cars x v) at ha
     change a ∈ SetM.run
       (ghcController A b B lanes (fun x v i k => i.IsBehind k b B x v) cars x v)
@@ -370,7 +370,7 @@ theorem ghcTimed_hasProgress (A b B : ℝ) (hb : 0 < b) (hbB : b ≤ B) (ε : Po
     ∀ x, (ghcPlant lanes).domain x.mode x.state → (ghcTimed A b B hbB ε lanes).HasProgress x := by
   classical
   apply TimedModel.hasProgress_of_evolution
-  rintro cars u ⟨x, v⟩ hDom
+  rintro cars u ⟨x, v⟩ _ hDom
   have hB : 0 < B := lt_of_lt_of_le hb hbB
   let active := lanes.biUnion cars
   let a : Accel := fun i => if i ∈ active then (if v i = 0 then 0 else -B) else 0

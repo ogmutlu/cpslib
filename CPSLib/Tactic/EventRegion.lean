@@ -15,6 +15,10 @@ Provides:
 - `covers_whole`: proves `∀ k s, domain k s → event k s ∨ outside k s`, either directly (when
   `outside` is the closed complement of `event`) or by showing `outside k s` where `event k s`
   fails.
+- `indexed_closed`: proves `∀ i k, IsClosed {s | regions i k s ∧ domain k s}` for all regions at
+  once, or region by region for regions defined by cases on the index.
+- `event_regions_closed`, `event_covers_whole`: the same two obligations for the `Bool`-indexed
+  regions of an `EventModel`, reduced to the event region and the region beyond it.
 - `controller_total`: proves `bounds → ∀ st, domain st → (SetM.run (run st)).Nonempty`
   compositionally over imperative `SetM` controllers (`pure`, `choose`, `chooseFrom`, `<|>`,
   `ensure`, `if`, and `do`/`>>=`).
@@ -56,6 +60,16 @@ theorem isClosed_true {S : Type*} [TopologicalSpace S] :
 theorem isClosed_false {S : Type*} [TopologicalSpace S] :
     IsClosed {_s : S | False} :=
   isClosed_empty
+
+theorem isClosed_ite {K S : Type*} [TopologicalSpace S] {E O d : K → S → Prop}
+    (hE : ∀ k, IsClosed {s | E k s ∧ d k s}) (hO : ∀ k, IsClosed {s | O k s ∧ d k s}) :
+    ∀ b : Bool, ∀ k, IsClosed {s | (if b then E else O) k s ∧ d k s}
+  | true => hE
+  | false => hO
+
+theorem covers_ite {K S : Type*} {E O d : K → S → Prop}
+    (h : ∀ k s, d k s → E k s ∨ O k s) : ∀ k s, d k s → ∃ b : Bool, (if b then E else O) k s :=
+  fun k s hs => (h k s hs).elim (⟨true, ·⟩) (⟨false, ·⟩)
 
 open Lean Elab Tactic Meta in
 /-- Unfold the project's predicates and plants in the goal, so that `event_closed` sees what they
@@ -119,9 +133,24 @@ macro "covers_whole" : tactic =>
          intro hs h
          try dsimp only at h hs ⊢
          try push Not at h
-         first
+         all_goals first
            | grind
            | linarith)))
+
+/-- Prove `∀ i k, IsClosed {s | regions i k s ∧ domain k s}`: for all regions at once, or else
+region by region for regions defined by cases on the index. -/
+macro "indexed_closed" : tactic =>
+  `(tactic| first
+    | (intro _; regions_closed; done)
+    | (intro i; cases i <;> (regions_closed; done)))
+
+/-- `regions_closed` for the regions `if b then event else outside` of an `EventModel`. -/
+macro "event_regions_closed" : tactic =>
+  `(tactic| (apply CPSLib.EventRegionTactic.isClosed_ite <;> regions_closed))
+
+/-- `covers_whole` for the regions `if b then event else outside` of an `EventModel`. -/
+macro "event_covers_whole" : tactic =>
+  `(tactic| (apply CPSLib.EventRegionTactic.covers_ite; covers_whole))
 
 /-! ### Controller totality lemmas and tactic -/
 
