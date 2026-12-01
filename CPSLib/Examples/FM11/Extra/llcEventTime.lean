@@ -15,11 +15,12 @@ of `CPSLib.Stdlib.Models`.
 - Both models wrap the same controller: the event-triggered one guards acceleration with `Safe`,
   the time-triggered one with `Safe_ε` and a period `ε`.
 
-Results, each obtained from a generic theorem of `ModelFacts.lean`:
-- `llcEvent_safe` from `EventModel.Safety`. A guarded acceleration needs no flow argument,
+The models come first; the results follow in `CPSLib.Llc.Proofs`, each obtained from a generic
+theorem of `ModelFacts.lean`:
+- `llcEvent_safe` from `EventTriggeredModel.Safety`. A guarded acceleration needs no flow argument,
   because it is only issued strictly inside the event region.
-- `llcTimed_safe` from `TimedModel.Safety`.
-- `llcTimed_refines_llcEvent` from `TimedModel.refines_event`.
+- `llcTimed_safe` from `TimeTriggeredModel.Safety`.
+- `llcTimed_refines_llcEvent` from `TimeTriggeredModel.refines_event`.
 - `llcTimed_hasProgress`: this pair has no time-lock. Without the third branch, a stopped
   follower close behind a stopped leader could only brake, and then no time could pass.
 - `llcTimed_diverges`: runs reach every time. A braking cycle can be arbitrarily short, since it
@@ -93,7 +94,8 @@ def llcController (A B : ℝ) (f l : Car) (guard : OdeSt → Prop) (x v : Car �
 
 /-- Event-triggered lane control. The parameter facts are arguments, so the model exists only
 for valid parameters. -/
-def llcEvent (A B : ℝ) (hA : 0 ≤ A) (hB : 0 < B) (f l : Car) : EventModel (llcPlant f l) where
+def llcEvent (A B : ℝ) (hA : 0 ≤ A) (hB : 0 < B) (f l : Car) :
+    EventTriggeredModel (llcPlant f l) where
   -- outside defaults to the closure of the complement; closedness and coverage are automatic
   event _ := llcEventRegion B f l
   controller _ _ := fun (x, v) _ => llcController A B f l (Safe B f l) x v
@@ -102,7 +104,7 @@ def llcEvent (A B : ℝ) (hA : 0 ≤ A) (hB : 0 < B) (f l : Car) : EventModel (l
 /-- Time-triggered lane control: the same controller with the response-time guard, deciding at
 least every `ε`. -/
 def llcTimed (A B : ℝ) (hA : 0 ≤ A) (hB : 0 < B) (ε : PosReal) (f l : Car) :
-    TimedModel (llcPlant f l) where
+    TimeTriggeredModel (llcPlant f l) where
   period := ε
   controller _ _ := fun (x, v) _ => llcController A B f l (Safe_ε A B ε f l) x v
   controller_total := by controller_total
@@ -110,6 +112,14 @@ def llcTimed (A B : ℝ) (hA : 0 ≤ A) (hB : 0 < B) (ε : PosReal) (f l : Car) 
 #show_hp llcEvent
 
 #show_hp llcTimed
+
+/-- The controller without its response-time guard. -/
+def llcUnguarded (A B : ℝ) (f l : Car) : Controller Unit OdeSt Acc :=
+  fun _ _ (x, v) _ => llcController A B f l (fun _ => True) x v
+
+/-! ## Proofs -/
+
+namespace Proofs
 
 /-! ### Safety and refinement -/
 
@@ -401,7 +411,7 @@ theorem llcEvent_safe (A B : ℝ) (hA : 0 ≤ A) (hB : 0 < B) (f l : Car)
 /-- The repaired pair has no time-lock: wherever the plant is defined, positive time can pass. -/
 theorem llcTimed_hasProgress (A B : ℝ) (hA : 0 ≤ A) (hB : 0 < B) (ε : PosReal) (f l : Car) :
     ∀ x, (llcPlant f l).domain x.mode x.state → (llcTimed A B hA hB ε f l).HasProgress x := by
-  apply TimedModel.hasProgress_of_evolution
+  apply TimeTriggeredModel.hasProgress_of_evolution
   rintro ⟨⟩ u ⟨x, v⟩ _ ⟨hvf, hvl⟩
   refine ⟨(), Set.mem_singleton _, ?_⟩
   by_cases hstop : v f = 0
@@ -482,7 +492,7 @@ private theorem llcTimed_brake_step (A B : ℝ) (hA : 0 ≤ A) (hB : 0 < B) (ε 
 theorem llcTimed_diverges (A B : ℝ) (hA : 0 ≤ A) (hB : 0 < B) (ε : PosReal) (f l : Car) :
     ∀ x, (llcPlant f l).domain x.mode x.state → (llcTimed A B hA hB ε f l).Diverges x := by
   let m := llcTimed A B hA hB ε f l
-  apply TimedModel.diverges_of_uniform _ ε.2
+  apply TimeTriggeredModel.diverges_of_uniform _ ε.2
   rintro ⟨⟨⟩, u, ⟨x, v⟩, t⟩ ⟨hvf, hvl⟩
   have hOne : ∀ y ∈ SetM.run (m.step ⟨(), u, (x, v), t⟩),
       y ∈ SetM.run (m.program ⟨(), u, (x, v), t⟩) :=
@@ -515,10 +525,6 @@ theorem llcTimed_diverges (A B : ℝ) (hA : 0 ≤ A) (hB : 0 < B) (ε : PosReal)
 
 /-! ### The monitor is needed -/
 
-/-- The controller without its response-time guard. -/
-def llcUnguarded (A B : ℝ) (f l : Car) : Controller Unit OdeSt Acc :=
-  fun _ _ (x, v) _ => llcController A B f l (fun _ => True) x v
-
 /-- Without the response-time guard lane control is unsafe: a follower at speed 1, whose
 stopping point is `ε / 2` short of a stopped leader, may coast for one period. -/
 theorem llcTimed_monitorNeeded (A B : ℝ) (hA : 0 ≤ A) (hB : 0 < B) (ε : PosReal) {f l : Car}
@@ -546,7 +552,7 @@ theorem llcTimed_monitorNeeded (A B : ℝ) (hA : 0 ≤ A) (hB : 0 < B) (ε : Pos
   have hxl : x l = 1 / (2 * B) + ε / 2 := by simp [x]
   have hvf : v f = 1 := by simp [v, hfl]
   have hvl : v l = 0 := by simp [v]
-  let m : TimedModel (llcPlant f l) := { llcTimed A B hA hB ε f l with
+  let m : TimeTriggeredModel (llcPlant f l) := { llcTimed A B hA hB ε f l with
     controller := llcUnguarded A B f l
     controller_total := by controller_total }
   let x₀ : Config Unit Acc OdeSt := ⟨(), a, (x, v), 0⟩
@@ -625,5 +631,7 @@ theorem llcTimed_guard_decides (A B : ℝ) (hA : 0 ≤ A) (hB : 0 < B) (ε : Pos
             c ∉ SetM.run ((llcTimed A B hA hB ε f l).controller k y.command y.state y.time) :=
   (llcTimed_monitorNeeded A B hA hB ε hfl).forbidden_decision
     (llcTimed_verified A B hA hB ε hfl).safe
+
+end Proofs
 
 end CPSLib.Llc

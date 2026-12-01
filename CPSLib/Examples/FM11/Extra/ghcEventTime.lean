@@ -14,7 +14,10 @@ the proofs reuse the FM11 lane proofs.
   active car chooses an acceleration that every lane it occupies allows. Braking is always
   among them. `mem_ghcController` lists what it may command.
 - The time-triggered model has the same environment, the response-time guard and a period.
-- Safety is `ghcTimed_safety`: two obligations. Refinement is `TimedModel.refines_event`
+- The models come first. Only the two facts they need when they are defined, that the
+  population may stay and that every car may brake, are proved before them; the results follow
+  in `CPSLib.Ghc.Proofs`.
+- Safety is `ghcTimed_safety`: two obligations. Refinement is `TimeTriggeredModel.refines_event`
   with two more. Progress is `ghcTimed_hasProgress`.
 -/
 
@@ -86,12 +89,17 @@ def ghcEventRegion (b B : ℝ) (lanes : Finset Lane) (cars : Lane → Finset Car
     ∀ l ∈ lanes, ∀ i ∈ cars l, ∀ j ∈ cars l,
       x j ≤ x i ∨ x i + v i ^ 2 / (2 * b) ≤ x j + v j ^ 2 / (2 * B)
 
-/-! ### The controller
+/-! ## Obligations of the models
+
+The models below need two facts when they are defined: the environment can leave the population
+as it is (`ghcUpdate_mem_self`), and every car may brake (`ghcController_total`). They, and what
+they rest on, are proved here; all other proofs follow the models.
 
 The controller is `ghcController` above, one imperative `do` block: every active car chooses an
 acceleration that the lane controller `ghcCtrlCar` of every lane it occupies allows, and
-inactive cars get `0`. The models wrap it once, with the guard on accelerating.
-`mem_ghcController` lists what it may command. -/
+inactive cars get `0`. `mem_ghcController` lists what it may command. -/
+
+namespace Proofs
 
 private theorem mem_ghcCtrlCar_iff {A b B : ℝ}
     {guard : (Car → ℝ) → (Car → ℝ) → Car → Car → Prop}
@@ -234,29 +242,37 @@ theorem ghcUpdate_mem_self {b B : ℝ} {lanes : Finset Lane}
       (fun l cs => do let lc ← create (cs l) b B x v; return Function.update cs l lc) cars
     simpa only [create_l, bind_assoc, bind_pure, pure_bind] using h
 
+end Proofs
+
+/-! ## The models -/
+
 /-- Event-triggered GHC. -/
 def ghcEvent (A b B : ℝ) (hbB : b ≤ B) (lanes : Finset Lane) :
-    EventModel (ghcPlant lanes) where
+    EventTriggeredModel (ghcPlant lanes) where
   -- outside defaults to the closure of the complement; closedness and coverage are automatic
   event := ghcEventRegion b B lanes
   environment cars := fun (x, v) => ghcUpdate b B lanes cars x v
-  environment_stays := fun _ (_, _) => ghcUpdate_mem_self
+  environment_stays := fun _ (_, _) => Proofs.ghcUpdate_mem_self
   controller cars _ := fun (x, v) _ =>
     ghcController A b B lanes (fun x v i k => i.IsBehind k b B x v) cars x v
-  controller_total _ _ := fun (_, _) _ => ghcController_total hbB
+  controller_total _ _ := fun (_, _) _ => Proofs.ghcController_total hbB
 
 /-- Time-triggered GHC: the same environment, the response-time guard and a period. -/
 def ghcTimed (A b B : ℝ) (hbB : b ≤ B) (ε : PosReal) (lanes : Finset Lane) :
-    TimedModel (ghcPlant lanes) where
+    TimeTriggeredModel (ghcPlant lanes) where
   period := ε
   environment cars := fun (x, v) => ghcUpdate b B lanes cars x v
-  environment_stays := fun _ (_, _) => ghcUpdate_mem_self
+  environment_stays := fun _ (_, _) => Proofs.ghcUpdate_mem_self
   controller cars _ := fun (x, v) _ => ghcController A b B lanes (Safe_ε A b B ε) cars x v
-  controller_total _ _ := fun (_, _) _ => ghcController_total hbB
+  controller_total _ _ := fun (_, _) _ => Proofs.ghcController_total hbB
 
 #show_hp ghcEvent
 
 #show_hp ghcTimed
+
+/-! ## Proofs -/
+
+namespace Proofs
 
 /-! ### Refinement -/
 
@@ -369,7 +385,7 @@ theorem ghcTimed_hasProgress (A b B : ℝ) (hb : 0 < b) (hbB : b ≤ B) (ε : Po
     (lanes : Finset Lane) :
     ∀ x, (ghcPlant lanes).domain x.mode x.state → (ghcTimed A b B hbB ε lanes).HasProgress x := by
   classical
-  apply TimedModel.hasProgress_of_evolution
+  apply TimeTriggeredModel.hasProgress_of_evolution
   rintro cars u ⟨x, v⟩ _ hDom
   have hB : 0 < B := lt_of_lt_of_le hb hbB
   let active := lanes.biUnion cars
@@ -408,5 +424,7 @@ theorem ghcTimed_hasProgress (A b B : ℝ) (hb : 0 < b) (hbB : b ≤ B) (ε : Po
   split_ifs with hv
   · exact mem_ghcCtrlCar_iff.mpr (Or.inr (Or.inr ⟨hv, rfl⟩))
   · exact mem_ghcCtrlCar_iff.mpr (Or.inl ⟨le_rfl, neg_le_neg hbB⟩)
+
+end Proofs
 
 end CPSLib.Ghc

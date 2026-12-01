@@ -7,11 +7,12 @@ import Mathlib.Analysis.Calculus.Deriv.Pow
 # Hybrid models: theorems
 
 The definitions are in `CPSLib.Stdlib.Models`. This file proves what models need about them.
-Once for every model
-kind (`HybridModel`): the program is the loop of cycles (`program_eq`), the loop rule,
-divergence from a uniform gain, the first way to prove `Verified`, and what `MonitorNeeded`
-means. For each kind: the generic theorem of its safety argument, proof rules for progress, and
-the second way to prove `Verified`. Then the refinement of event-triggered models by
+Once for every model (`HybridModel`): the program is the loop of cycles (`program_eq`), the loop
+rule, divergence from a uniform gain, the first way to prove `Verified`, and what
+`MonitorNeeded` means. Once for every constrained model (`ConstrainedModel`): the flow unfolded,
+cycles from trajectories, progress, readiness, condition ②, and safety from flows that stay in an
+invariant. For each kind: its flow in readable form, the generic theorem of its safety argument,
+and the second way to prove `Verified`. Then the refinement of event-triggered models by
 time-triggered ones, the reserve lemmas, the controller combinators, and the closed-form solution
 of constant acceleration.
 -/
@@ -197,21 +198,244 @@ theorem MonitorNeeded.forbidden_decision {h : HybridModel plant} {unmonitored : 
 
 end HybridModel
 
-/-! ## Time-triggered models -/
+/-! ## Constrained models
 
-namespace TimedModel
+What holds for every kind of `ConstrainedModel`: the flow unfolded, one cycle from a trajectory,
+proof rules for progress, readiness and the first way to prove `Verified`, condition ② (no run
+misses a boundary of its evolution domain), and safety from flows that stay in an invariant. -/
 
-variable {K S C D : Type} [Evolvable D S] {plant : Plant K S C D}
+namespace ConstrainedModel
+
+variable {K S C D ι : Type} [TopologicalSpace S] [Evolvable D S] {plant : Plant K S C D}
 
 /-- The flow, unfolded. -/
-theorem flow_def (m : TimedModel plant) (k : K) (c : C) (s : S) :
-    m.flow k c s = evolve (plant.dynamics k c, timeODE)
-      (fun (s, d) => d ≤ (m.period : ℝ) ∧ plant.domain k s) (s, 0) := by
+theorem flow_def (m : ConstrainedModel plant ι) (k : K) (c : C) (s : S) :
+    m.flow k c s = (do
+      let i ← choose ι
+      evolve (plant.dynamics k c, timeODE)
+        (fun (s, d) => m.constraint i k c s d ∧ plant.domain k s) (s, 0)) := by
   rw [m.flow_eq]
   rfl
 
+/-- Every cycle ends in the plant's domain. -/
+theorem step_domain (m : ConstrainedModel plant ι) (x : Config K C S) :
+    ∀ y ∈ SetM.run (m.step x), plant.domain y.mode y.state := by
+  intro y hy
+  simp only [HybridModel.step, flow_def, mem_run_bind, mem_run_choose, true_and, mem_run_pure,
+    Prod.exists] at hy
+  obtain ⟨k, _, c, _, s, d, ⟨i, hs⟩, rfl⟩ := hy
+  exact (SemanticODE.evolveSemantic_domain_at_end _ _ hs).2
+
+/-- A cycle given by a trajectory of the plant inside the domain and, at every time since the
+decision, inside the constraint `i`. -/
+theorem mem_step_of_evolution (m : ConstrainedModel plant ι) (x : Config K C S) {k : K} {c : C}
+    (hk : k ∈ SetM.run (m.environment x.mode x.state))
+    (hc : c ∈ SetM.run (m.controller k x.command x.state x.time))
+    {d : ℝ} (hd : 0 ≤ d) (i : ι) {traj : ℝ → S}
+    (hEvol : IsEvolution traj (Evolvable.denotation (plant.dynamics k c)) (plant.domain k)
+      (m.reset k c x.state) d)
+    (hConstraint : ∀ t ∈ Set.Icc 0 d, m.constraint i k c (traj t) t) :
+    ⟨k, c, traj d, x.time + d⟩ ∈ SetM.run (m.step x) := by
+  simp only [HybridModel.step, flow_def, mem_run_bind, mem_run_choose, true_and, mem_run_pure,
+    Prod.exists]
+  refine ⟨k, hk, c, hc, traj d, d, ⟨i, ?_⟩, rfl⟩
+  exact SemanticODE.mem_evolveSemantic _ _ _ d (fun t => (traj t, t)) hd
+    ⟨Prod.ext hEvol.1 rfl, fun t ht => ⟨hConstraint t ht, hEvol.2.1 t ht⟩, hEvol.2.2,
+      fun t _ => (hasDerivAt_id t).hasDerivWithinAt⟩
+
+/-- Progress from trajectories: from every state of the domain, some environment move and some
+decision admit a trajectory of positive duration inside one of the evolution domains. -/
+theorem hasProgress_of_evolution (m : ConstrainedModel plant ι)
+    (h : ∀ k c s t, plant.domain k s →
+      ∃ k' ∈ SetM.run (m.environment k s), ∃ c' ∈ SetM.run (m.controller k' c s t),
+        ∃ d : ℝ, 0 < d ∧ ∃ i, ∃ traj : ℝ → S,
+          IsEvolution traj (Evolvable.denotation (plant.dynamics k' c')) (plant.domain k')
+            (m.reset k' c' s) d ∧ ∀ τ ∈ Set.Icc 0 d, m.constraint i k' c' (traj τ) τ) :
+    ∀ x, plant.domain x.mode x.state → m.HasProgress x := by
+  intro x hx
+  obtain ⟨k, hk, c, hc, d, hd, i, traj, hEvol, hConstraint⟩ :=
+    h x.mode x.command x.state x.time hx
+  exact ⟨_, m.mem_step_of_evolution x hk hc hd.le i hEvol hConstraint, lt_add_of_pos_right _ hd⟩
+
+/-- Divergence from a uniform gain: from every state of the domain some run gains `δ > 0`. -/
+theorem diverges_of_uniform (m : ConstrainedModel plant ι) {δ : ℝ} (hδ : 0 < δ)
+    (hGain : ∀ x : Config K C S, plant.domain x.mode x.state →
+      ∃ y ∈ SetM.run (m.program x), x.time + δ ≤ y.time) :
+    ∀ x, plant.domain x.mode x.state → m.Diverges x :=
+  m.toHybridModel.diverges_of_uniform m.step_domain hδ hGain
+
+/-- A flow can start exactly where some constraint holds at time zero, and the domain. -/
+theorem flow_nonempty_iff (m : ConstrainedModel plant ι) (k : K) (c : C) (s : S) :
+    (SetM.run (m.flow k c s)).Nonempty ↔ (∃ i, m.constraint i k c s 0) ∧ plant.domain k s := by
+  rw [flow_def]
+  constructor
+  · rintro ⟨p, hp⟩
+    simp only [mem_run_bind, mem_run_choose, true_and] at hp
+    obtain ⟨i, hp⟩ := hp
+    have h := SemanticODE.evolveSemantic_domain_at_start _
+      (fun q : S × ℝ => m.constraint i k c q.1 q.2 ∧ plant.domain k q.1) hp
+    exact ⟨⟨i, h.1⟩, h.2⟩
+  · rintro ⟨⟨i, hi⟩, h⟩
+    refine ⟨(s, 0), ?_⟩
+    simp only [mem_run_bind, mem_run_choose, true_and]
+    refine ⟨i, SemanticODE.mem_evolveSemantic _ _ _ 0 (fun t => (s, t)) le_rfl
+      ⟨rfl, fun t ht => ?_, Evolvable.zero_duration _ _,
+        fun t _ => (hasDerivAt_id t).hasDerivWithinAt⟩⟩
+    obtain rfl : t = 0 := le_antisymm ht.2 ht.1
+    exact ⟨hi, h⟩
+
+/-- Where every decision can start its flow, some cycle takes no time. -/
+theorem exists_step_of_ready (m : ConstrainedModel plant ι) {x : Config K C S}
+    (hx : m.Ready x) :
+    ∃ y ∈ SetM.run (m.step x), y.time = x.time ∧ plant.domain y.mode y.state := by
+  obtain ⟨k, hk⟩ := m.toControlLoop.environment_total x.mode x.state
+  obtain ⟨c, hc⟩ := m.controller_total k x.command x.state x.time
+  obtain ⟨⟨i, hi⟩, hw⟩ := (m.flow_nonempty_iff _ _ _).mp (hx k hk c hc)
+  have hy := m.mem_step_of_evolution x hk hc le_rfl i (traj := fun _ => m.reset k c x.state)
+    ⟨rfl, fun _ _ => hw, Evolvable.zero_duration _ _⟩
+    (fun t ht => by obtain rfl : t = 0 := le_antisymm ht.2 ht.1; exact hi)
+  exact ⟨_, hy, add_zero _, m.step_domain x _ hy⟩
+
+/-- The first way: safety and readiness, proved by any method, and divergence on the domain. -/
+theorem verified_of_diverges (m : ConstrainedModel plant ι)
+    {pre post : Config K C S → Prop}
+    (hSafe : ∀ x, pre x → ∀ y ∈ SetM.run (m.program x), post y)
+    (hReady : ∀ x, pre x → ∀ y ∈ SetM.run (m.program x), m.Ready y)
+    (hDiv : ∀ x, plant.domain x.mode x.state → m.Diverges x) (hPreSat : ∃ x, pre x)
+    (hPostFals : ∃ x, ¬ post x) : m.Verified pre post :=
+  m.toHybridModel.verified_of_diverges (fun _ hx => m.exists_step_of_ready hx) hSafe hReady hDiv
+    hPreSat hPostFals
+
+/-- Condition ② of Tan and Platzer, local progress: a trajectory of the state and the time since
+the decision that lies in an evolution domain right after `t₀` already lies in it at `t₀`,
+because it is closed. So no run waits for an infinitesimal jump into it. -/
+theorem domain_of_enters (m : ConstrainedModel plant ι) {i : ι} {k : K} {c : C}
+    {traj : ℝ → S × ℝ} {t₀ ε : ℝ} (hε : 0 < ε) (hcont : ContinuousOn traj (Set.Icc t₀ (t₀ + ε)))
+    (hin : ∀ t ∈ Set.Ioo t₀ (t₀ + ε),
+      m.constraint i k c (traj t).1 (traj t).2 ∧ plant.domain k (traj t).1) :
+    m.constraint i k c (traj t₀).1 (traj t₀).2 ∧ plant.domain k (traj t₀).1 := by
+  have hlt : t₀ < t₀ + ε := lt_add_of_pos_right t₀ hε
+  have hmem : t₀ ∈ closure (Set.Ioo t₀ (t₀ + ε)) := by
+    rw [closure_Ioo hlt.ne]; exact ⟨le_rfl, hlt.le⟩
+  exact (m.closed i k c).closure_subset
+    (((hcont t₀ ⟨le_rfl, hlt.le⟩).mono Set.Ioo_subset_Icc_self).mem_closure hmem
+      (t := {(s, t) : S × ℝ | m.constraint i k c s t ∧ plant.domain k s}) (fun t ht => hin t ht))
+
+/-- Condition ② of Tan and Platzer, local exit: a trajectory of the state and the time since the
+decision that lies in an evolution domain right before `t₀` still lies in it at `t₀`, because it
+is closed. So a flow can run up to the boundary where it leaves its evolution domain. -/
+theorem domain_of_exits (m : ConstrainedModel plant ι) {i : ι} {k : K} {c : C}
+    {traj : ℝ → S × ℝ} {t₀ ε : ℝ} (hε : 0 < ε) (hcont : ContinuousOn traj (Set.Icc (t₀ - ε) t₀))
+    (hin : ∀ t ∈ Set.Ioo (t₀ - ε) t₀,
+      m.constraint i k c (traj t).1 (traj t).2 ∧ plant.domain k (traj t).1) :
+    m.constraint i k c (traj t₀).1 (traj t₀).2 ∧ plant.domain k (traj t₀).1 := by
+  have hlt : t₀ - ε < t₀ := sub_lt_self t₀ hε
+  have hmem : t₀ ∈ closure (Set.Ioo (t₀ - ε) t₀) := by
+    rw [closure_Ioo hlt.ne]; exact ⟨hlt.le, le_rfl⟩
+  exact (m.closed i k c).closure_subset
+    (((hcont t₀ ⟨hlt.le, le_rfl⟩).mono Set.Ioo_subset_Icc_self).mem_closure hmem
+      (t := {(s, t) : S × ℝ | m.constraint i k c s t ∧ plant.domain k s}) (fun t ht => hin t ht))
+
+/-- A flow that stays in a region also stays in the plant's domain. -/
+theorem StaysIn.and_domain {m : ConstrainedModel plant ι} {region : S → Prop} {k : K} {c : C}
+    {s : S} (h : m.StaysIn region k c s) :
+    m.StaysIn (fun s => region s ∧ plant.domain k s) k c s := by
+  rintro i p hp ⟨s', t⟩ hq
+  exact ⟨h i p hp (s', t) hq, (SemanticODE.evolveSemantic_domain_at_end _ _ hq).2⟩
+
+/-- One cycle keeps an invariant that every environment move keeps and that every flow after a
+decision stays in. The safety arguments of the kinds are this rule with named obligations. -/
+theorem step_of_staysIn (m : ConstrainedModel plant ι) {inv : K → C → S → Prop}
+    (hEnvironment : ∀ k c s, inv k c s → ∀ k' ∈ SetM.run (m.environment k s), inv k' c s)
+    (hController : ∀ k c s t, inv k c s → ∀ c' ∈ SetM.run (m.controller k c s t),
+      m.StaysIn (inv k c') k c' (m.reset k c' s))
+    (x : Config K C S) (hx : inv x.mode x.command x.state) :
+    ∀ y ∈ SetM.run (m.step x), inv y.mode y.command y.state := by
+  intro y hy
+  simp only [HybridModel.step, flow_def, mem_run_bind, mem_run_choose, true_and, mem_run_pure,
+    Prod.exists] at hy
+  obtain ⟨k, hk, c, hc, s, d, ⟨i, hs⟩, rfl⟩ := hy
+  exact hController _ _ _ _ (hEnvironment _ _ _ hx k hk) c hc i (_, 0) ⟨rfl, rfl⟩ (s, d) hs
+
+/-- One cycle of a model with a safety argument keeps the invariant. -/
+theorem Safety.step {m : ConstrainedModel plant ι} {inv : K → C → S → Prop}
+    (safety : m.Safety inv) (x : Config K C S) (hx : inv x.mode x.command x.state) :
+    ∀ y ∈ SetM.run (m.step x), inv y.mode y.command y.state :=
+  m.step_of_staysIn safety.environment safety.controller x hx
+
+/-- Every run of a model with a safety argument keeps the invariant. -/
+theorem Safety.ensures {m : ConstrainedModel plant ι} {inv : K → C → S → Prop}
+    (safety : m.Safety inv) (x : Config K C S) (hx : inv x.mode x.command x.state) :
+    ∀ y ∈ SetM.run (m.program x), inv y.mode y.command y.state :=
+  m.program_invariant (fun x => inv x.mode x.command x.state) safety.step x hx
+
+/-- The domain can be added to the invariant of a safety argument, if the environment keeps it. -/
+theorem Safety.and_domain {m : ConstrainedModel plant ι} {inv : K → C → S → Prop}
+    (safety : m.Safety inv)
+    (hEnvironment : ∀ k s, plant.domain k s →
+      ∀ k' ∈ SetM.run (m.environment k s), plant.domain k' s) :
+    m.Safety (fun k c s => inv k c s ∧ plant.domain k s) where
+  environment k c s h k' hk' :=
+    ⟨safety.environment k c s h.1 k' hk', hEnvironment k s h.2 k' hk'⟩
+  controller k c s t h c' hc' := (safety.controller k c s t h.1 c' hc').and_domain
+
+/-- The second way: a safety argument whose invariant only admits decisions whose flow can start,
+and divergence on the domain. -/
+theorem Safety.verified {m : ConstrainedModel plant ι}
+    {inv : K → C → S → Prop} (safety : m.Safety inv)
+    (hAdmissible : ∀ k c s t, inv k c s → ∀ c' ∈ SetM.run (m.controller k c s t),
+      (∃ i, m.constraint i k c' (m.reset k c' s) 0) ∧ plant.domain k (m.reset k c' s))
+    (hDiv : ∀ x, plant.domain x.mode x.state → m.Diverges x) {pre post : Config K C S → Prop}
+    (hPre : ∀ x, pre x → inv x.mode x.command x.state)
+    (hPost : ∀ x, inv x.mode x.command x.state → post x) (hPreSat : ∃ x, pre x)
+    (hPostFals : ∃ x, ¬ post x) :
+    m.Verified pre post :=
+  m.verified_of_diverges
+    (fun x hx y hy => hPost y (safety.ensures x (hPre x hx) y hy))
+    (fun x hx y hy k hk c hc => (m.flow_nonempty_iff _ _ _).mpr (hAdmissible k y.command y.state
+      y.time (safety.environment _ _ _ (safety.ensures x (hPre x hx) y hy) k hk) c hc))
+    hDiv hPreSat hPostFals
+
+end ConstrainedModel
+
+/-! ## Time-constrained models -/
+
+namespace TimeConstrainedModel
+
+variable {K S C D : Type} [TopologicalSpace S] [Evolvable D S] {plant : Plant K S C D}
+
+/-- A cycle given by a trajectory of the plant inside the domain and, at every time since the
+decision, inside the time constraint. -/
+theorem mem_step_of_evolution (m : TimeConstrainedModel plant) (x : Config K C S) {k : K} {c : C}
+    (hk : k ∈ SetM.run (m.environment x.mode x.state))
+    (hc : c ∈ SetM.run (m.controller k x.command x.state x.time))
+    {d : ℝ} (hd : 0 ≤ d) {traj : ℝ → S}
+    (hEvol : IsEvolution traj (Evolvable.denotation (plant.dynamics k c)) (plant.domain k)
+      (m.reset k c x.state) d)
+    (hTime : ∀ t ∈ Set.Icc 0 d, m.timeConstraint k c t) :
+    ⟨k, c, traj d, x.time + d⟩ ∈ SetM.run (m.step x) :=
+  m.toConstrainedModel.mem_step_of_evolution x hk hc hd () hEvol fun t ht => by
+    rw [m.constraint_eq]; exact hTime t ht
+
+end TimeConstrainedModel
+
+/-! ## Time-triggered models -/
+
+namespace TimeTriggeredModel
+
+variable {K S C D : Type} [TopologicalSpace S] [Evolvable D S] {plant : Plant K S C D}
+
+/-- The flow, unfolded. -/
+theorem flow_def (m : TimeTriggeredModel plant) (k : K) (c : C) (s : S) :
+    m.flow k c s = evolve (plant.dynamics k c, timeODE)
+      (fun (s, d) => d ≤ (m.period : ℝ) ∧ plant.domain k s) (s, 0) := by
+  refine Set.ext fun p => ?_
+  change p ∈ SetM.run (m.flow k c s) ↔ p ∈ SetM.run (evolve _ _ _)
+  rw [ConstrainedModel.flow_def, m.constraint_eq, m.timeConstraint_eq]
+  simp only [mem_run_bind, mem_run_choose, true_and, exists_const]
+
 /-- One cycle of a safe time-triggered model keeps the invariant. -/
-theorem Safety.step {m : TimedModel plant} {inv : K → C → S → Prop}
+theorem Safety.step {m : TimeTriggeredModel plant} {inv : K → C → S → Prop}
     (safety : m.Safety inv) (x : Config K C S) (hx : inv x.mode x.command x.state) :
     ∀ y ∈ SetM.run (m.step x), inv y.mode y.command y.state := by
   intro y hy
@@ -221,13 +445,13 @@ theorem Safety.step {m : TimedModel plant} {inv : K → C → S → Prop}
     hs
 
 /-- Every run of a safe time-triggered model keeps the invariant. -/
-theorem Safety.ensures {m : TimedModel plant} {inv : K → C → S → Prop}
+theorem Safety.ensures {m : TimeTriggeredModel plant} {inv : K → C → S → Prop}
     (safety : m.Safety inv) (x : Config K C S) (hx : inv x.mode x.command x.state) :
     ∀ y ∈ SetM.run (m.program x), inv y.mode y.command y.state :=
   m.program_invariant (fun x => inv x.mode x.command x.state) safety.step x hx
 
 /-- Every cycle ends in the plant's domain. -/
-theorem step_domain (m : TimedModel plant) (x : Config K C S) :
+theorem step_domain (m : TimeTriggeredModel plant) (x : Config K C S) :
     ∀ y ∈ SetM.run (m.step x), plant.domain y.mode y.state := by
   intro y hy
   simp only [HybridModel.step, flow_def, mem_run_bind, mem_run_pure, Prod.exists] at hy
@@ -235,7 +459,7 @@ theorem step_domain (m : TimedModel plant) (x : Config K C S) :
   exact (SemanticODE.evolveSemantic_domain_at_end _ _ hs).2
 
 /-- A cycle given by a trajectory of the plant that lasts at most one period. -/
-theorem mem_step_of_evolution (m : TimedModel plant) (x : Config K C S) {k : K} {c : C}
+theorem mem_step_of_evolution (m : TimeTriggeredModel plant) (x : Config K C S) {k : K} {c : C}
     (hk : k ∈ SetM.run (m.environment x.mode x.state))
     (hc : c ∈ SetM.run (m.controller k x.command x.state x.time))
     {d : ℝ} (hd : 0 ≤ d) (hdPeriod : d ≤ m.period) {traj : ℝ → S}
@@ -250,7 +474,7 @@ theorem mem_step_of_evolution (m : TimedModel plant) (x : Config K C S) {k : K} 
 
 /-- Progress from trajectories: from every state of the domain, some environment move and some
 decision admit a trajectory of positive duration. -/
-theorem hasProgress_of_evolution (m : TimedModel plant)
+theorem hasProgress_of_evolution (m : TimeTriggeredModel plant)
     (h : ∀ k c s t, plant.domain k s →
       ∃ k' ∈ SetM.run (m.environment k s), ∃ c' ∈ SetM.run (m.controller k' c s t),
         ∃ d : ℝ, 0 < d ∧ d ≤ m.period ∧ ∃ traj : ℝ → S,
@@ -262,14 +486,14 @@ theorem hasProgress_of_evolution (m : TimedModel plant)
   exact ⟨_, m.mem_step_of_evolution x hk hc hd.le hdPeriod hEvol, lt_add_of_pos_right _ hd⟩
 
 /-- Divergence from a uniform gain: from every state of the domain some run gains `δ > 0`. -/
-theorem diverges_of_uniform (m : TimedModel plant) {δ : ℝ} (hδ : 0 < δ)
+theorem diverges_of_uniform (m : TimeTriggeredModel plant) {δ : ℝ} (hδ : 0 < δ)
     (hGain : ∀ x : Config K C S, plant.domain x.mode x.state →
       ∃ y ∈ SetM.run (m.program x), x.time + δ ≤ y.time) :
     ∀ x, plant.domain x.mode x.state → m.Diverges x :=
   m.toHybridModel.diverges_of_uniform m.step_domain hδ hGain
 
 /-- A flow can start exactly where the plant's domain holds. -/
-theorem flow_nonempty_iff (m : TimedModel plant) (k : K) (c : C) (s : S) :
+theorem flow_nonempty_iff (m : TimeTriggeredModel plant) (k : K) (c : C) (s : S) :
     (SetM.run (m.flow k c s)).Nonempty ↔ plant.domain k s := by
   rw [flow_def]
   constructor
@@ -281,7 +505,7 @@ theorem flow_nonempty_iff (m : TimedModel plant) (k : K) (c : C) (s : S) :
         fun t _ => (hasDerivAt_id t).hasDerivWithinAt⟩⟩
 
 /-- Where every decision can start its flow, some cycle takes no time. -/
-theorem exists_step_of_ready (m : TimedModel plant) {x : Config K C S}
+theorem exists_step_of_ready (m : TimeTriggeredModel plant) {x : Config K C S}
     (hx : m.Ready x) :
     ∃ y ∈ SetM.run (m.step x), y.time = x.time ∧ plant.domain y.mode y.state := by
   obtain ⟨k, hk⟩ := m.toControlLoop.environment_total x.mode x.state
@@ -292,7 +516,7 @@ theorem exists_step_of_ready (m : TimedModel plant) {x : Config K C S}
   exact ⟨_, hy, add_zero _, m.step_domain x _ hy⟩
 
 /-- The first way: safety and readiness, proved by any method, and divergence on the domain. -/
-theorem verified_of_diverges (m : TimedModel plant)
+theorem verified_of_diverges (m : TimeTriggeredModel plant)
     {pre post : Config K C S → Prop}
     (hSafe : ∀ x, pre x → ∀ y ∈ SetM.run (m.program x), post y)
     (hReady : ∀ x, pre x → ∀ y ∈ SetM.run (m.program x), m.Ready y)
@@ -301,6 +525,7 @@ theorem verified_of_diverges (m : TimedModel plant)
   m.toHybridModel.verified_of_diverges (fun _ hx => m.exists_step_of_ready hx) hSafe hReady hDiv
     hPreSat hPostFals
 
+omit [TopologicalSpace S] in
 /-- The plant's domain holds along every flow, so it can be added to any region. -/
 theorem _root_.CPSLib.Plant.StaysIn.and_domain {region : S → Prop} {period : PosReal}
     {k : K} {c : C} {s : S} (h : plant.StaysIn region period k c s) :
@@ -309,7 +534,7 @@ theorem _root_.CPSLib.Plant.StaysIn.and_domain {region : S → Prop} {period : P
   exact ⟨h p hp (s', t) hq, (SemanticODE.evolveSemantic_domain_at_end _ _ hq).2⟩
 
 /-- The domain can be added to the invariant of a safety argument, if the environment keeps it. -/
-theorem Safety.and_domain {m : TimedModel plant} {inv : K → C → S → Prop}
+theorem Safety.and_domain {m : TimeTriggeredModel plant} {inv : K → C → S → Prop}
     (safety : m.Safety inv)
     (hEnvironment : ∀ k s, plant.domain k s →
       ∀ k' ∈ SetM.run (m.environment k s), plant.domain k' s) :
@@ -320,7 +545,7 @@ theorem Safety.and_domain {m : TimedModel plant} {inv : K → C → S → Prop}
 
 /-- The second way: a safety argument whose invariant only admits decisions that can be carried out,
 and divergence on the domain. -/
-theorem Safety.verified {m : TimedModel plant}
+theorem Safety.verified {m : TimeTriggeredModel plant}
     {inv : K → C → S → Prop} (safety : m.Safety inv)
     (hAdmissible : ∀ k c s t, inv k c s → ∀ c' ∈ SetM.run (m.controller k c s t),
       plant.domain k (m.reset k c' s))
@@ -335,7 +560,7 @@ theorem Safety.verified {m : TimedModel plant}
       y.time (safety.environment _ _ _ (safety.ensures x (hPre x hx) y hy) k hk) c hc))
     hDiv hPreSat hPostFals
 
-end TimedModel
+end TimeTriggeredModel
 
 /-- The countdown-margin rule of the current API, for the extended plant. -/
 theorem Plant.staysIn_pos_of_reserve {K S C D : Type} [Evolvable D S]
@@ -379,168 +604,64 @@ theorem Plant.staysIn_nonneg_of_reserve {K S C D : Type} [Evolvable D S]
   · exact dW fun ⟨s, t⟩ ⟨⟨ht, hdom⟩, hNonneg⟩ =>
       hNonneg.trans (sub_le_self _ (hReserve s t ht hdom))
 
-/-! ## Multi-event models -/
-
-namespace MultiEventModel
-
-variable {K S C D ι : Type} [TopologicalSpace S] [Evolvable D S] {plant : Plant K S C D}
-
-/-- The flow, unfolded. -/
-theorem flow_def (m : MultiEventModel plant ι) (k : K) (c : C) (s : S) :
-    m.flow k c s = (do
-      let i ← choose ι
-      evolve (plant.dynamics k c, timeODE)
-        (fun (s, _) => m.regions i k s ∧ plant.domain k s) (s, 0)) := by
-  rw [m.flow_eq]
-  rfl
-
-/-- Every limit point of the evolution domain inside a region lies in it. -/
-theorem mem_region_of_closure (m : MultiEventModel plant ι) {i : ι} {k : K} {st : S}
-    (h : st ∈ closure {s | m.regions i k s ∧ plant.domain k s}) :
-    m.regions i k st ∧ plant.domain k st := by
-  rwa [(m.regions_closed i k).closure_eq] at h
-
-/-- Every cycle ends in the plant's domain. -/
-theorem step_domain (m : MultiEventModel plant ι) (x : Config K C S) :
-    ∀ y ∈ SetM.run (m.step x), plant.domain y.mode y.state := by
-  intro y hy
-  simp only [HybridModel.step, flow_def, mem_run_bind, mem_run_choose, true_and, mem_run_pure,
-    Prod.exists] at hy
-  obtain ⟨k, _, c, _, s, d, ⟨i, hs⟩, rfl⟩ := hy
-  exact (SemanticODE.evolveSemantic_domain_at_end _ _ hs).2
-
-/-- A cycle given by a trajectory of the plant inside one of the regions. -/
-theorem mem_step_of_evolution (m : MultiEventModel plant ι) (x : Config K C S) {k : K} {c : C}
-    (hk : k ∈ SetM.run (m.environment x.mode x.state))
-    (hc : c ∈ SetM.run (m.controller k x.command x.state x.time))
-    {d : ℝ} (hd : 0 ≤ d) {traj : ℝ → S}
-    (hEvol : ∃ i, IsEvolution traj (Evolvable.denotation (plant.dynamics k c))
-        (fun s => m.regions i k s ∧ plant.domain k s) (m.reset k c x.state) d) :
-    ⟨k, c, traj d, x.time + d⟩ ∈ SetM.run (m.step x) := by
-  simp only [HybridModel.step, flow_def, mem_run_bind, mem_run_choose, true_and, mem_run_pure,
-    Prod.exists]
-  obtain ⟨i, hEvol⟩ := hEvol
-  exact ⟨k, hk, c, hc, traj d, d, ⟨i, SemanticODE.mem_evolveSemantic _ _ _ d
-    (fun t => (traj t, t)) hd ⟨Prod.ext hEvol.1 rfl, hEvol.2.1, hEvol.2.2,
-      fun t _ => (hasDerivAt_id t).hasDerivWithinAt⟩⟩, rfl⟩
-
-/-- Progress from trajectories: from every state of the domain, some environment move and some
-decision admit a trajectory of positive duration inside one of the regions. -/
-theorem hasProgress_of_evolution (m : MultiEventModel plant ι)
-    (h : ∀ k c s t, plant.domain k s →
-      ∃ k' ∈ SetM.run (m.environment k s), ∃ c' ∈ SetM.run (m.controller k' c s t),
-        ∃ d : ℝ, 0 < d ∧ ∃ traj : ℝ → S, ∃ i,
-          IsEvolution traj (Evolvable.denotation (plant.dynamics k' c'))
-            (fun s => m.regions i k' s ∧ plant.domain k' s) (m.reset k' c' s) d) :
-    ∀ x, plant.domain x.mode x.state → m.HasProgress x := by
-  intro x hx
-  obtain ⟨k, hk, c, hc, d, hd, traj, hEvol⟩ := h x.mode x.command x.state x.time hx
-  exact ⟨_, m.mem_step_of_evolution x hk hc hd.le hEvol, lt_add_of_pos_right _ hd⟩
-
-/-- Divergence from a uniform gain: from every state of the domain some run gains `δ > 0`. -/
-theorem diverges_of_uniform (m : MultiEventModel plant ι) {δ : ℝ} (hδ : 0 < δ)
-    (hGain : ∀ x : Config K C S, plant.domain x.mode x.state →
-      ∃ y ∈ SetM.run (m.program x), x.time + δ ≤ y.time) :
-    ∀ x, plant.domain x.mode x.state → m.Diverges x :=
-  m.toHybridModel.diverges_of_uniform m.step_domain hδ hGain
-
-/-- A flow can start exactly where the plant's domain holds. -/
-theorem flow_nonempty_iff (m : MultiEventModel plant ι) (k : K) (c : C) (s : S) :
-    (SetM.run (m.flow k c s)).Nonempty ↔ plant.domain k s := by
-  rw [flow_def]
-  constructor
-  · rintro ⟨p, hp⟩
-    simp only [mem_run_bind, mem_run_choose, true_and] at hp
-    obtain ⟨_, hp⟩ := hp
-    exact (SemanticODE.evolveSemantic_domain_at_start _ _ hp).2
-  · intro h
-    obtain ⟨i, hi⟩ := m.covers_whole k s h
-    refine ⟨(s, 0), ?_⟩
-    simp only [mem_run_bind, mem_run_choose, true_and]
-    exact ⟨i, SemanticODE.mem_evolveSemantic _ _ _ 0 (fun t => (s, t)) le_rfl
-      ⟨rfl, fun _ _ => ⟨hi, h⟩, Evolvable.zero_duration _ _,
-        fun t _ => (hasDerivAt_id t).hasDerivWithinAt⟩⟩
-
-/-- Where every decision can start its flow, some cycle takes no time. -/
-theorem exists_step_of_ready (m : MultiEventModel plant ι) {x : Config K C S}
-    (hx : m.Ready x) :
-    ∃ y ∈ SetM.run (m.step x), y.time = x.time ∧ plant.domain y.mode y.state := by
-  obtain ⟨k, hk⟩ := m.toControlLoop.environment_total x.mode x.state
-  obtain ⟨c, hc⟩ := m.controller_total k x.command x.state x.time
-  have hw := (m.flow_nonempty_iff _ _ _).mp (hx k hk c hc)
-  obtain ⟨i, hi⟩ := m.covers_whole _ _ hw
-  have hy :
-      (⟨k, c, m.reset k c x.state, x.time + 0⟩ : Config K C S) ∈ SetM.run (m.step x) :=
-    m.mem_step_of_evolution x hk hc le_rfl (traj := fun _ => m.reset k c x.state)
-      ⟨i, rfl, fun _ _ => ⟨hi, hw⟩, Evolvable.zero_duration _ _⟩
-  exact ⟨_, hy, add_zero _, m.step_domain x _ hy⟩
-
-/-- The first way: safety and readiness, proved by any method, and divergence on the domain. -/
-theorem verified_of_diverges (m : MultiEventModel plant ι)
-    {pre post : Config K C S → Prop}
-    (hSafe : ∀ x, pre x → ∀ y ∈ SetM.run (m.program x), post y)
-    (hReady : ∀ x, pre x → ∀ y ∈ SetM.run (m.program x), m.Ready y)
-    (hDiv : ∀ x, plant.domain x.mode x.state → m.Diverges x) (hPreSat : ∃ x, pre x)
-    (hPostFals : ∃ x, ¬ post x) : m.Verified pre post :=
-  m.toHybridModel.verified_of_diverges (fun _ hx => m.exists_step_of_ready hx) hSafe hReady hDiv
-    hPreSat hPostFals
-
-end MultiEventModel
-
 /-! ## Event-triggered models
 
-The lemmas that do not mention the event region (`step_domain`, `flow_nonempty_iff`,
-`exists_step_of_ready`, `verified_of_diverges`, `diverges_of_uniform`) are those of
-`MultiEventModel`, reached by dot notation. -/
+The lemmas that do not mention the event region (`step_domain`, `exists_step_of_ready`,
+`verified_of_diverges`, `diverges_of_uniform`, ②) are those of `ConstrainedModel`, reached by dot
+notation. -/
 
-namespace EventModel
+namespace EventTriggeredModel
 
 variable {K S C D : Type} [TopologicalSpace S] [Evolvable D S] {plant : Plant K S C D}
 
 /-- The event region within the domain is closed. -/
-theorem event_closed (e : EventModel plant) (k : K) :
+theorem event_closed (e : EventTriggeredModel plant) (k : K) (c : C) :
     IsClosed {s | e.event k s ∧ plant.domain k s} := by
-  have h := e.regions_closed true k
-  rwa [e.regions_eq] at h
+  have h := (e.closed true k c).preimage
+    (continuous_id.prodMk continuous_const : Continuous fun s : S => (s, (0 : ℝ)))
+  rw [e.constraint_eq, e.regions_eq] at h
+  exact h
 
 /-- The region beyond the event boundary within the domain is closed. -/
-theorem outside_closed (e : EventModel plant) (k : K) :
+theorem outside_closed (e : EventTriggeredModel plant) (k : K) (c : C) :
     IsClosed {s | e.outside k s ∧ plant.domain k s} := by
-  have h := e.regions_closed false k
-  rwa [e.regions_eq] at h
+  have h := (e.closed false k c).preimage
+    (continuous_id.prodMk continuous_const : Continuous fun s : S => (s, (0 : ℝ)))
+  rw [e.constraint_eq, e.regions_eq] at h
+  exact h
 
 /-- Every state of the plant's domain lies in the event region or beyond it. -/
-theorem mem_event_or_outside (e : EventModel plant) {k : K} {st : S} (hd : plant.domain k st) :
-    e.event k st ∨ e.outside k st := by
-  obtain ⟨b, hb⟩ := e.covers_whole k st hd
+theorem mem_event_or_outside (e : EventTriggeredModel plant) {k : K} (c : C) {st : S}
+    (hd : plant.domain k st) : e.event k st ∨ e.outside k st := by
+  obtain ⟨b, c', hb⟩ := e.covers_whole k c st hd
   rw [e.regions_eq] at hb
   cases b
   · exact Or.inr hb
   · exact Or.inl hb
 
 /-- Every limit point of the evolution domain inside the event region lies in it. -/
-theorem mem_event_of_closure (e : EventModel plant) {k : K} {st : S}
+theorem mem_event_of_closure (e : EventTriggeredModel plant) {k : K} (c : C) {st : S}
     (h : st ∈ closure {s | e.event k s ∧ plant.domain k s}) :
     e.event k st ∧ plant.domain k st := by
-  rwa [(e.event_closed k).closure_eq] at h
+  rwa [(e.event_closed k c).closure_eq] at h
 
 /-- Every limit point of the evolution domain beyond the event boundary lies in it. -/
-theorem mem_outside_of_closure (e : EventModel plant) {k : K} {st : S}
+theorem mem_outside_of_closure (e : EventTriggeredModel plant) {k : K} (c : C) {st : S}
     (h : st ∈ closure {s | e.outside k s ∧ plant.domain k s}) :
     e.outside k st ∧ plant.domain k st := by
-  rwa [(e.outside_closed k).closure_eq] at h
+  rwa [(e.outside_closed k c).closure_eq] at h
 
 /-- A state of the domain approached from outside the event region lies beyond it: the flow can
 resume across the event boundary. This is the coverage of the closed complement, relative to the
 domain, and it follows from `covers_whole` and `outside_closed`. -/
-theorem mem_outside_of_closure_not_event (e : EventModel plant) {k : K} {st : S}
-    (h : st ∈ closure {s | ¬ e.event k s ∧ plant.domain k s}) : e.outside k st := by
-  refine (e.mem_outside_of_closure (closure_mono ?_ h)).1
+theorem mem_outside_of_closure_not_event (e : EventTriggeredModel plant) {k : K} (c : C)
+    {st : S} (h : st ∈ closure {s | ¬ e.event k s ∧ plant.domain k s}) : e.outside k st := by
+  refine (e.mem_outside_of_closure c (closure_mono ?_ h)).1
   rintro s ⟨hne, hs⟩
-  exact ⟨(e.mem_event_or_outside hs).resolve_left hne, hs⟩
+  exact ⟨(e.mem_event_or_outside c hs).resolve_left hne, hs⟩
 
 /-- The flow, unfolded: inside the event region, or along and beyond its boundary. -/
-theorem flow_def (e : EventModel plant) (k : K) (c : C) (s : S) :
+theorem flow_def (e : EventTriggeredModel plant) (k : K) (c : C) (s : S) :
     e.flow k c s =
       (evolve (plant.dynamics k c, timeODE)
         (fun (s, _) => e.event k s ∧ plant.domain k s) (s, 0)
@@ -549,19 +670,37 @@ theorem flow_def (e : EventModel plant) (k : K) (c : C) (s : S) :
         (fun (s, _) => e.outside k s ∧ plant.domain k s) (s, 0)) := by
   refine Set.ext fun p => ?_
   change p ∈ SetM.run (e.flow k c s) ↔ p ∈ SetM.run (_ <|> _)
-  rw [MultiEventModel.flow_def, e.regions_eq]
+  rw [ConstrainedModel.flow_def, e.constraint_eq, e.regions_eq]
   simp only [mem_run_bind, mem_run_choose, mem_run_orElse, true_and, Bool.exists_bool,
     ↓reduceIte, Bool.false_eq_true]
   exact Or.comm
 
+/-- A flow can start exactly where the plant's domain holds. -/
+theorem flow_nonempty_iff (e : EventTriggeredModel plant) (k : K) (c : C) (s : S) :
+    (SetM.run (e.flow k c s)).Nonempty ↔ plant.domain k s := by
+  rw [flow_def]
+  constructor
+  · rintro ⟨p, hp | hp⟩
+    · exact (SemanticODE.evolveSemantic_domain_at_start _ _ hp).2
+    · exact (SemanticODE.evolveSemantic_domain_at_start _ _ hp).2
+  · intro h
+    refine ⟨(s, 0), ?_⟩
+    rcases e.mem_event_or_outside c h with hIn | hOut
+    · exact Or.inl (SemanticODE.mem_evolveSemantic _ _ _ 0 (fun t => (s, t)) le_rfl
+        ⟨rfl, fun _ _ => ⟨hIn, h⟩, Evolvable.zero_duration _ _,
+          fun t _ => (hasDerivAt_id t).hasDerivWithinAt⟩)
+    · exact Or.inr (SemanticODE.mem_evolveSemantic _ _ _ 0 (fun t => (s, t)) le_rfl
+        ⟨rfl, fun _ _ => ⟨hOut, h⟩, Evolvable.zero_duration _ _,
+          fun t _ => (hasDerivAt_id t).hasDerivWithinAt⟩)
+
 /-- A command issued strictly inside the event region needs no further argument. -/
-theorem keepsRegion_of_inside (e : EventModel plant) (k : K) (c : C) (s : S)
+theorem keepsRegion_of_inside (e : EventTriggeredModel plant) (k : K) (c : C) (s : S)
     (h : ¬ e.outside k s) : e.KeepsRegion k c s := by
   rintro s₀ rfl s' hs'
   exact absurd (SemanticODE.evolveSemantic_domain_at_start _ _ hs').1 h
 
 /-- One cycle of a safe event-triggered model stays in the event region. -/
-theorem Safety.step {e : EventModel plant} (safety : e.Safety) (x : Config K C S)
+theorem Safety.step {e : EventTriggeredModel plant} (safety : e.Safety) (x : Config K C S)
     (hx : e.event x.mode x.state) :
     ∀ y ∈ SetM.run (e.step x), e.event y.mode y.state := by
   intro y hy
@@ -573,14 +712,14 @@ theorem Safety.step {e : EventModel plant} (safety : e.Safety) (x : Config K C S
       (mem_evolve_of_clocked _ (fun s => e.outside k s ∧ plant.domain k s) hOut)
 
 /-- Every run of a safe event-triggered model stays in the event region. -/
-theorem Safety.ensures {e : EventModel plant} (safety : e.Safety) (x : Config K C S)
+theorem Safety.ensures {e : EventTriggeredModel plant} (safety : e.Safety) (x : Config K C S)
     (hx : e.event x.mode x.state) :
     ∀ y ∈ SetM.run (e.program x), e.event y.mode y.state :=
   e.program_invariant (fun x => e.event x.mode x.state) safety.step x hx
 
 /-- A cycle given by a trajectory of the plant inside the event region, or along and beyond its
 boundary. -/
-theorem mem_step_of_evolution (e : EventModel plant) (x : Config K C S) {k : K} {c : C}
+theorem mem_step_of_evolution (e : EventTriggeredModel plant) (x : Config K C S) {k : K} {c : C}
     (hk : k ∈ SetM.run (e.environment x.mode x.state))
     (hc : c ∈ SetM.run (e.controller k x.command x.state x.time))
     {d : ℝ} (hd : 0 ≤ d) {traj : ℝ → S}
@@ -602,7 +741,7 @@ theorem mem_step_of_evolution (e : EventModel plant) (x : Config K C S) {k : K} 
 /-- Progress from trajectories: from every state of the domain, some environment move and some
 decision admit a trajectory of positive duration inside the event region, or along and beyond
 its boundary. -/
-theorem hasProgress_of_evolution (e : EventModel plant)
+theorem hasProgress_of_evolution (e : EventTriggeredModel plant)
     (h : ∀ k c s t, plant.domain k s →
       ∃ k' ∈ SetM.run (e.environment k s), ∃ c' ∈ SetM.run (e.controller k' c s t),
         ∃ d : ℝ, 0 < d ∧ ∃ traj : ℝ → S,
@@ -619,7 +758,7 @@ theorem hasProgress_of_evolution (e : EventModel plant)
 
 /-- The second way: a safety argument whose event region only admits decisions that can be carried
 out, and divergence on the domain. -/
-theorem Safety.verified {e : EventModel plant} (safety : e.Safety)
+theorem Safety.verified {e : EventTriggeredModel plant} (safety : e.Safety)
     (hAdmissible : ∀ k c s t, e.event k s →
       ∀ c' ∈ SetM.run (e.controller k c s t), plant.domain k (e.reset k c' s))
     (hDiv : ∀ x, plant.domain x.mode x.state → e.Diverges x) {pre post : Config K C S → Prop}
@@ -633,16 +772,16 @@ theorem Safety.verified {e : EventModel plant} (safety : e.Safety)
       y.time (safety.environment _ _ (safety.ensures x (hPre x hx) y hy) k hk) c hc))
     hDiv hPreSat hPostFals
 
-end EventModel
+end EventTriggeredModel
 
 /-! ## Time-triggered refines event-triggered -/
 
-namespace TimedModel
+namespace TimeTriggeredModel
 
 variable {K S C D : Type} [TopologicalSpace S] [Evolvable D S] {plant : Plant K S C D}
 
 /-- A periodic flow that stays in a region contained in the event region is an event flow. -/
-theorem flow_subset_event_flow (m : TimedModel plant) (e : EventModel plant)
+theorem flow_subset_event_flow (m : TimeTriggeredModel plant) (e : EventTriggeredModel plant)
     {k : K} {c : C} {s : S} {region : S → Prop}
     (hStay : plant.StaysIn region m.period k c s)
     (hRegion : ∀ s, region s → e.event k s) :
@@ -668,7 +807,7 @@ theorem flow_subset_event_flow (m : TimedModel plant) (e : EventModel plant)
 safety argument refines an event-triggered model over the same plant when the invariant of that
 argument lies in the event region and its environment and decisions are among the event
 model's. -/
-theorem refines_event (m : TimedModel plant) (e : EventModel plant)
+theorem refines_event (m : TimeTriggeredModel plant) (e : EventTriggeredModel plant)
     {inv : K → C → S → Prop} (safety : m.Safety inv)
     (hRegion : ∀ k c s, inv k c s → e.event k s)
     (hEnvironment : ∀ k c s, inv k c s →
@@ -696,7 +835,7 @@ theorem refines_event (m : TimedModel plant) (e : EventModel plant)
     (fun z => z ∈ SetM.run (e.program x) ∧ inv z.mode z.command z.state)
     hStep x ⟨e.mem_program_self x, hx⟩ y hy).1
 
-end TimedModel
+end TimeTriggeredModel
 
 /-! ## Controller combinators -/
 
