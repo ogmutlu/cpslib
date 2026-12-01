@@ -24,17 +24,17 @@ def openCart : Plant Unit (ℝ × ℝ) ℝ ((ℝ × ℝ) → (ℝ × ℝ)) where
   dynamics _ a := fun (_, v) => (v, a)
   domain _ := fun (_, v) => 0 < v
 
-/-! ### Time-triggered -/
+/-! ### Simple time-triggered -/
 
 /-- A decision at least every second. -/
-def everySecond : TimeTriggeredModel cart where
+def everySecond : SimpleTimeTriggeredModel cart where
   period := ⟨1, one_pos⟩
   controller _ _ _ _ := pure 0
 
 /--
 info: fun (x : Config Unit ℝ (ℝ × ℝ)) => do
   let (model, plant) := (everySecond, cart)
-  let mut (k, c, s, t) := (x.mode, x.command, x.state, x.time)
+  let mut (k, c, s, t) := (x.context, x.command, x.state, x.time)
   let n ← choose ℕ
   for _ in [:n] do
     c ← model.controller k c s t
@@ -50,7 +50,7 @@ info: fun (x : Config Unit ℝ (ℝ × ℝ)) => do
 
 -- An open domain is rejected.
 /--
-error: could not synthesize default value for field 'closed' of 'CPSLib.TimeTriggeredModel' using tactics
+error: could not synthesize default value for field 'closed' of 'CPSLib.SimpleTimeTriggeredModel' using tactics
 ---
 error: unsolved goals
 case hQ
@@ -59,7 +59,7 @@ c✝ : ℝ
 ⊢ IsClosed {s | 0 < s.1.2}
 -/
 #guard_msgs in
-def openTimed : TimeTriggeredModel openCart where
+def openTimed : SimpleTimeTriggeredModel openCart where
   period := ⟨1, one_pos⟩
   controller _ _ _ _ := pure 0
 
@@ -68,14 +68,14 @@ def openTimed : TimeTriggeredModel openCart where
 def wall : ℝ × ℝ → Prop := fun (x, _) => x ≤ 0
 
 /-- All proofs by the defaults. -/
-def walled : EventTriggeredModel cart where
+def walled : SimpleEventTriggeredModel cart where
   event _ := wall
   controller _ _ _ _ := pure 0
 
 /--
 info: fun (x : Config Unit ℝ (ℝ × ℝ)) => do
   let (model, plant) := (walled, cart)
-  let mut (k, c, s, t) := (x.mode, x.command, x.state, x.time)
+  let mut (k, c, s, t) := (x.context, x.command, x.state, x.time)
   let n ← choose ℕ
   for _ in [:n] do
     c ← model.controller k c s t
@@ -99,7 +99,7 @@ def zones : Zone → Unit → ℝ → ℝ × ℝ → Prop
   | .gate, _, _ => fun (x, _) => 0 ≤ x ∧ x ≤ 6
   | .high, _, _ => fun (x, _) => 6 ≤ x
 
-def zoned : EventConstrainedModel cart Zone where
+def zoned : EventTriggeredModel cart Zone where
   regions := zones
   covers_whole _ c := fun (x, _) _ => by
     by_cases h0 : x ≤ 0
@@ -112,7 +112,7 @@ def zoned : EventConstrainedModel cart Zone where
 /--
 info: fun (x : Config Unit ℝ (ℝ × ℝ)) => do
   let (model, plant) := (zoned, cart)
-  let mut (k, c, s, t) := (x.mode, x.command, x.state, x.time)
+  let mut (k, c, s, t) := (x.context, x.command, x.state, x.time)
   let n ← choose ℕ
   for _ in [:n] do
     c ← model.controller k c s t
@@ -144,7 +144,7 @@ def towardsOrigin : Plant Unit (ℝ × ℝ) Side ((ℝ × ℝ) → (ℝ × ℝ))
 
 /-- One region, read from the command; closedness by the default, side by side; the controller
 keeps the side or switches to one whose region holds; coverage by hand. -/
-def bySide : EventConstrainedModel towardsOrigin Unit where
+def bySide : EventTriggeredModel towardsOrigin Unit where
   regions _ _ p := sides p
   covers_whole _ _ := fun (x, _) _ =>
     (le_total x 0).elim (⟨(), .left, ·⟩) (⟨(), .right, ·⟩)
@@ -154,7 +154,7 @@ def bySide : EventConstrainedModel towardsOrigin Unit where
 /--
 info: fun (x : Config Unit Side (ℝ × ℝ)) => do
   let (model, plant) := (bySide, towardsOrigin)
-  let mut (k, c, s, t) := (x.mode, x.command, x.state, x.time)
+  let mut (k, c, s, t) := (x.context, x.command, x.state, x.time)
   let n ← choose ℕ
   for _ in [:n] do
     c ← model.controller k c s t
@@ -171,7 +171,7 @@ info: fun (x : Config Unit Side (ℝ × ℝ)) => do
 /--
 info: fun (f : ℕ → ℝ → ℝ) (next : ℕ → ℕ) (ζ : ℕ → PosReal) (x : Config Unit (Switched.Switch ℕ) ℝ) => do
   let (model, plant) := (Switched.periodic f next ζ, Switched.commanded f)
-  let mut (k, c, s, t) := (x.mode, x.command, x.state, x.time)
+  let mut (k, c, s, t) := (x.context, x.command, x.state, x.time)
   let n ← choose ℕ
   for _ in [:n] do
     c ← model.controller k c s t

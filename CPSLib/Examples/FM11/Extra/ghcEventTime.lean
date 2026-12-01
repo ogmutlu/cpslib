@@ -9,7 +9,7 @@ Several lanes of cars, as an event-triggered and a time-triggered model of
 `CPSLib.Stdlib.Models`. The population update and the per-lane car controller follow FM11, and
 the proofs reuse the FM11 lane proofs.
 
-- The mode is the lane membership `Lane → Finset Car`. The environment deletes and admits cars.
+- The context is the lane membership `Lane → Finset Car`. The environment deletes and admits cars.
 - The controller is `ghcController`, one imperative `do` block, as in lane control: every
   active car chooses an acceleration that every lane it occupies allows. Braking is always
   among them. `mem_ghcController` lists what it may command.
@@ -17,8 +17,8 @@ the proofs reuse the FM11 lane proofs.
 - The models come first. Only the two facts they need when they are defined, that the
   population may stay and that every car may brake, are proved before them; the results follow
   in `CPSLib.Ghc.Proofs`.
-- Safety is `ghcTimed_safety`: two obligations. Refinement is `TimeTriggeredModel.refines_event`
-  with two more. Progress is `ghcTimed_hasProgress`.
+- Safety is `ghcTimed_safety`: two obligations. Refinement is
+  `SimpleTimeTriggeredModel.refines_event` with two more. Progress is `ghcTimed_hasProgress`.
 -/
 
 noncomputable section
@@ -78,7 +78,7 @@ def ghcController (A b B : ℝ) (lanes : Finset Lane)
     a_res := Function.update a_res i ai
   return a_res
 
-/-- The cars of all lanes move forward. The lane membership is the mode. -/
+/-- The cars of all lanes move forward. The lane membership is the context. -/
 def ghcPlant (lanes : Finset Lane) : Plant (Lane → Finset Car) OdeSt Accel Qode where
   dynamics cars a := ((lanes.biUnion cars : Set Car), fun (_, v) => (v, a))
   domain cars := fun (_, v) => ∀ i ∈ lanes.biUnion cars, 0 ≤ v i
@@ -248,7 +248,7 @@ end Proofs
 
 /-- Event-triggered GHC. -/
 def ghcEvent (A b B : ℝ) (hbB : b ≤ B) (lanes : Finset Lane) :
-    EventTriggeredModel (ghcPlant lanes) where
+    SimpleEventTriggeredModel (ghcPlant lanes) where
   -- outside defaults to the closure of the complement; closedness and coverage are automatic
   event := ghcEventRegion b B lanes
   environment cars := fun (x, v) => ghcUpdate b B lanes cars x v
@@ -259,7 +259,7 @@ def ghcEvent (A b B : ℝ) (hbB : b ≤ B) (lanes : Finset Lane) :
 
 /-- Time-triggered GHC: the same environment, the response-time guard and a period. -/
 def ghcTimed (A b B : ℝ) (hbB : b ≤ B) (ε : PosReal) (lanes : Finset Lane) :
-    TimeTriggeredModel (ghcPlant lanes) where
+    SimpleTimeTriggeredModel (ghcPlant lanes) where
   period := ε
   environment cars := fun (x, v) => ghcUpdate b B lanes cars x v
   environment_stays := fun _ (_, _) => Proofs.ghcUpdate_mem_self
@@ -344,20 +344,20 @@ theorem ghcTimed_safety (A b B : ℝ) (hA : 0 ≤ A) (hb : 0 < b) (hbB : b ≤ B
 /-- Every run of time-triggered GHC keeps every lane safe. -/
 theorem ghcTimed_safe (A b B : ℝ) (hA : 0 ≤ A) (hb : 0 < b) (hbB : b ≤ B) (ε : PosReal)
     (lanes : Finset Lane) (x : Config (Lane → Finset Car) Accel OdeSt)
-    (hSafe : GhcSafe b B lanes x.mode x.state) :
+    (hSafe : GhcSafe b B lanes x.context x.state) :
     ∀ y ∈ SetM.run ((ghcTimed A b B hbB ε lanes).program x),
-      GhcSafe b B lanes y.mode y.state :=
+      GhcSafe b B lanes y.context y.state :=
   (ghcTimed_safety A b B hA hb hbB ε lanes).ensures x hSafe
 
 /-- Time-triggered GHC refines event-triggered GHC from any safe highway state. -/
 theorem ghcTimed_refines_ghcEvent (A b B : ℝ) (hA : 0 ≤ A) (hb : 0 < b) (hbB : b ≤ B)
     (ε : PosReal) (lanes : Finset Lane) (x : Config (Lane → Finset Car) Accel OdeSt)
-    (hSafe : GhcSafe b B lanes x.mode x.state) :
+    (hSafe : GhcSafe b B lanes x.context x.state) :
     SetM.run ((ghcTimed A b B hbB ε lanes).program x) ⊆
       SetM.run ((ghcEvent A b B hbB lanes).program x) := by
   refine (ghcTimed A b B hbB ε lanes).refines_event (ghcEvent A b B hbB lanes)
     (ghcTimed_safety A b B hA hb hbB ε lanes) ?_ (fun _ _ _ _ => subset_rfl) ?_
-    (fun _ _ _ => rfl) x hSafe
+    (fun _ _ => rfl) x hSafe
   · rintro cars' _ ⟨x, v⟩ hInv l hl i hi j hj
     by_cases hij : x i ≤ x j
     · by_cases heq : i = j
@@ -383,9 +383,10 @@ theorem ghcTimed_refines_ghcEvent (A b B : ℝ) (hA : 0 ≤ A) (hb : 0 < b) (hbB
 witness command is written down directly and checked with `mem_ghcController`. -/
 theorem ghcTimed_hasProgress (A b B : ℝ) (hb : 0 < b) (hbB : b ≤ B) (ε : PosReal)
     (lanes : Finset Lane) :
-    ∀ x, (ghcPlant lanes).domain x.mode x.state → (ghcTimed A b B hbB ε lanes).HasProgress x := by
+    ∀ x, (ghcPlant lanes).domain x.context x.state →
+      (ghcTimed A b B hbB ε lanes).HasProgress x := by
   classical
-  apply TimeTriggeredModel.hasProgress_of_evolution
+  apply SimpleTimeTriggeredModel.hasProgress_of_evolution
   rintro cars u ⟨x, v⟩ _ hDom
   have hB : 0 < B := lt_of_lt_of_le hb hbB
   let active := lanes.biUnion cars

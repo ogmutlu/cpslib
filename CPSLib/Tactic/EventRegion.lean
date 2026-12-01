@@ -88,7 +88,7 @@ elab "unfold_model_defs" : tactic => do
     try evalTactic (← `(tactic| simp only [$(mkIdent n):ident])) catch _ => pure ()
 
 /-- Prove `IsClosed {s | P s}` for closed algebraic/logical event regions. The project's predicates
-and plants are unfolded first, so the default closedness proof of `ConstrainedModel` works for
+and plants are unfolded first, so the default closedness proof of `TriggeredModel` works for
 named regions and concrete plants. -/
 macro "event_closed" : tactic =>
   `(tactic| (
@@ -107,8 +107,8 @@ macro "event_closed" : tactic =>
       | (apply isClosed_eq <;> fun_prop)
   ))
 
-/-- Prove `∀ k, IsClosed {s | P k s}` for the regions of every mode: by `event_closed` for all modes
-at once, or else mode by mode for regions defined by cases on the mode. -/
+/-- Prove `∀ k, IsClosed {s | P k s}` for the regions of every context: by `event_closed` for all
+contexts at once, or else context by context for regions defined by cases on the context. -/
 macro "regions_closed" : tactic =>
   `(tactic| first
     | (intro _; event_closed; done)

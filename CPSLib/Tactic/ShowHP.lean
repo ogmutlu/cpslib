@@ -5,8 +5,8 @@ import CPSLib.Stdlib.Switched
 
 `#show_hp m` prints the hybrid program of a model as imperative Lean code: the loop of
 `HybridModel.program`, with the flow of the model's kind written out: the evolution the kind fixes
-by `flow_eq`, in the readable form of its `flow_def` (e.g. the two branches of an
-`EventTriggeredModel`); for any other `HybridModel` it is the model's own `flow`. The plant's
+by `flow_eq`, in the readable form of its `flow_def` (e.g. the two branches of a
+`SimpleEventTriggeredModel`); for any other `HybridModel` it is the model's own `flow`. The plant's
 domain is left out of the evolution domain where it is the default `True`, and the environment
 move and the reset where they are the defaults (`pure k` and the identity). The argument can
 also be a function returning a model, such as a model with parameters.
@@ -27,22 +27,23 @@ private def displayTerm (term : Term) : Term :=
 
 /-- The model kinds `#show_hp` knows the flow of. -/
 private inductive ModelKind where
-  | timeTriggered | timeConstrained | eventTriggered | eventConstrained | constrained | hybrid
+  | simpleTimeTriggered | timeTriggered | simpleEventTriggered | eventTriggered | triggered | hybrid
 
 /-- Whether the kind's flow first chooses an index `i : ι`. -/
 private def ModelKind.indexed : ModelKind → Bool
-  | .eventConstrained | .constrained => true
+  | .eventTriggered | .triggered => true
   | _ => false
 
 /-- The kind of a model type, with its plant and the types `K`, `S`, `C`. -/
 private def modelKind? (modelType : Expr) : Option (ModelKind × Expr × Expr × Expr × Expr) :=
   let kind? :=
-    if modelType.isAppOfArity ``TimeTriggeredModel 7 then some ModelKind.timeTriggered
-    else if modelType.isAppOfArity ``TimeConstrainedModel 7 then some ModelKind.timeConstrained
-    else if modelType.isAppOfArity ``EventTriggeredModel 7 then some ModelKind.eventTriggered
-    else if modelType.isAppOfArity ``EventConstrainedModel 8 then
-      some ModelKind.eventConstrained
-    else if modelType.isAppOfArity ``ConstrainedModel 8 then some ModelKind.constrained
+    if modelType.isAppOfArity ``SimpleTimeTriggeredModel 7 then some ModelKind.simpleTimeTriggered
+    else if modelType.isAppOfArity ``TimeTriggeredModel 7 then some ModelKind.timeTriggered
+    else if modelType.isAppOfArity ``SimpleEventTriggeredModel 7 then
+      some ModelKind.simpleEventTriggered
+    else if modelType.isAppOfArity ``EventTriggeredModel 8 then
+      some ModelKind.eventTriggered
+    else if modelType.isAppOfArity ``TriggeredModel 8 then some ModelKind.triggered
     else if modelType.isAppOfArity ``HybridModel 5 then some ModelKind.hybrid
     else none
   kind?.map fun kind =>
@@ -51,15 +52,15 @@ private def modelKind? (modelType : Expr) : Option (ModelKind × Expr × Expr ×
 
 /-- The parent projections from a model of the given kind to its `HybridModel`. -/
 private def ModelKind.parents : ModelKind → List Name
-  | .timeTriggered => [``TimeTriggeredModel.toTimeConstrainedModel,
-      ``TimeConstrainedModel.toConstrainedModel, ``ConstrainedModel.toHybridModel]
-  | .timeConstrained => [``TimeConstrainedModel.toConstrainedModel,
-      ``ConstrainedModel.toHybridModel]
-  | .eventTriggered => [``EventTriggeredModel.toEventConstrainedModel,
-      ``EventConstrainedModel.toConstrainedModel, ``ConstrainedModel.toHybridModel]
-  | .eventConstrained => [``EventConstrainedModel.toConstrainedModel,
-      ``ConstrainedModel.toHybridModel]
-  | .constrained => [``ConstrainedModel.toHybridModel]
+  | .simpleTimeTriggered => [``SimpleTimeTriggeredModel.toTimeTriggeredModel,
+      ``TimeTriggeredModel.toTriggeredModel, ``TriggeredModel.toHybridModel]
+  | .timeTriggered => [``TimeTriggeredModel.toTriggeredModel,
+      ``TriggeredModel.toHybridModel]
+  | .simpleEventTriggered => [``SimpleEventTriggeredModel.toEventTriggeredModel,
+      ``EventTriggeredModel.toTriggeredModel, ``TriggeredModel.toHybridModel]
+  | .eventTriggered => [``EventTriggeredModel.toTriggeredModel,
+      ``TriggeredModel.toHybridModel]
+  | .triggered => [``TriggeredModel.toHybridModel]
   | .hybrid => []
 
 /-- The `ControlLoop` of a model of the given kind. -/
@@ -92,7 +93,7 @@ elab "#show_hp " input:term : command => Command.runTermElabM fun _ => do
     let showEnvironment := !(← isDefault (← mkAppM ``ControlLoop.environment #[loop])
       (← `(fun k _ => (pure k : SetM _))))
     let showReset := !(← isDefault (← mkAppM ``ControlLoop.reset #[loop])
-      (← `(fun _ _ s => s)))
+      (← `(fun _ s => s)))
     -- The plant's domain is shown only where it is not `True`.
     let showDomain := !(← isDefault (← mkAppM ``Plant.domain #[plant]) (← `(fun _ _ => True)))
     let avoid ← params.toList.mapM fun p => return (← p.fvarId!.getDecl).userName
@@ -127,26 +128,26 @@ elab "#show_hp " input:term : command => Command.runTermElabM fun _ => do
             let $i:ident ← $choose:term $indexType
             $flow:term)
       let flow ← match kind with
-        | .timeTriggered =>
+        | .simpleTimeTriggered =>
           evolveIn (← evolutionDomain (← `($d ≤ (model.period : ℝ))) true)
-        | .timeConstrained =>
+        | .timeTriggered =>
           evolveIn (← evolutionDomain (← `(model.timeConstraint $k $c $d)) true)
-        | .eventTriggered => do
+        | .simpleEventTriggered => do
           let inside ← evolveIn (← evolutionDomain (← `(model.event $k $s)) false)
           let beyond ← evolveIn (← evolutionDomain (← `(model.outside $k $s)) false)
           `($inside <|> $beyond)
-        | .eventConstrained =>
+        | .eventTriggered =>
           chooseIndex (← evolveIn (← evolutionDomain (← `(model.regions $index $k $c $s)) false))
-        | .constrained =>
+        | .triggered =>
           chooseIndex (← evolveIn (← evolutionDomain
-            (← `(model.constraint $index $k $c $s $d)) true))
+            (← `(model.constraints $index $k $c $s $d)) true))
         | .hybrid => `(model.flow $k $c $s)
       let mut body : Array (TSyntax `doElem) := #[]
       if showEnvironment then
         body := body.push (← `(doElem| $k:ident ← model.environment $k $s))
       body := body.push (← `(doElem| $c:ident ← model.controller $k $c $s $t))
       if showReset then
-        body := body.push (← `(doElem| $s:ident := model.reset $k $c $s))
+        body := body.push (← `(doElem| $s:ident := model.reset $k $s))
       body := body.push (← `(doElem| let ($s', $d) ← $flow:term))
       body := body.push (← `(doElem| $s:ident := $s'))
       body := body.push (← `(doElem| $t:ident := $t + $d))
@@ -154,7 +155,7 @@ elab "#show_hp " input:term : command => Command.runTermElabM fun _ => do
       let program ← `(fun $binders* => do
         let (model, plant) := ($modelTerm, $plantTerm)
         let mut ($k, $c, $s, $t) :=
-          ($(field `mode), $(field `command), $(field `state), $(field `time))
+          ($(field `context), $(field `command), $(field `state), $(field `time))
         let $n:ident ← $choose:term ℕ
         for _ in [:$n] do
           $items*

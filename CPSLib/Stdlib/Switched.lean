@@ -10,16 +10,16 @@ the rule decides when it may change:
 
 | Paper    | Here                      | Kind                     | The ODE may change             |
 |----------|---------------------------|--------------------------|--------------------------------|
-| `αarb`   | `Switched.arbitrary`      | `EventConstrainedModel`  | at any time                    |
-| `αstate` | `Switched.stateDependent` | `EventConstrainedModel`  | into an ODE whose region holds |
-| `αslow`  | `Switched.dwell`          | `TimeConstrainedModel`   | after the dwell time `τ`       |
-| `αfast`  | `Switched.periodic`       | `TimeConstrainedModel`   | after exactly `ζ p`            |
+| `αarb`   | `Switched.arbitrary`      | `EventTriggeredModel`  | at any time                    |
+| `αstate` | `Switched.stateDependent` | `EventTriggeredModel`  | into an ODE whose region holds |
+| `αslow`  | `Switched.dwell`          | `TimeTriggeredModel`   | after the dwell time `τ`       |
+| `αfast`  | `Switched.periodic`       | `TimeTriggeredModel`   | after exactly `ζ p`            |
 
 ## State-dependent switching
 
-An event-constrained model with a single region (`ι = Unit`) that reads the command: the ODE the
+An event-triggered model with a single region (`ι = Unit`) that reads the command: the ODE the
 command picks may run only inside its region, the paper's `Q p`. The flow is bounded by the region
-and the plant's domain, which is where the physics is valid. The mode stays free for the
+and the plant's domain, which is where the physics is valid. The context stays free for the
 environment. The controller keeps the ODE or switches to any ODE whose region holds, so a
 precondition has to put the start into the region of its command.
 
@@ -28,8 +28,8 @@ The paper's well-definedness conditions:
   region holds, so the switched system is defined everywhere.
 - ② no run misses a boundary of its evolution domain, which `Verified` would not notice: every
   evolution domain is closed (`closed`), so a state from which a flow enters it already lies in
-  it (`ConstrainedModel.domain_of_enters`), and so does a state where a flow leaves it
-  (`ConstrainedModel.domain_of_exits`).
+  it (`TriggeredModel.domain_of_enters`), and so does a state where a flow leaves it
+  (`TriggeredModel.domain_of_exits`).
 - ③ no sliding mode is not a property of the regions: two closed regions can share a boundary
   that both dynamics push into. A run there only has zero-length cycles. That is a failure of
   `HybridModel.HasProgress`, so it shows up as a proof obligation of `Verified`.
@@ -73,7 +73,7 @@ The paper's program may also pick an ODE whose `Q p` fails, which ends the run a
 reachable states are the same. -/
 def stateDependent [TopologicalSpace S] [Evolvable D S] (f : P → D) (region : P → S → Prop)
     (closed : ∀ p, IsClosed {s | region p s}) (covers : ∀ s, ∃ p, region p s) :
-    EventConstrainedModel (family (S := S) f) Unit where
+    EventTriggeredModel (family (S := S) f) Unit where
   regions _ _ p s := region p s
   closed _ _ p := ((closed p).preimage continuous_fst).inter isClosed_univ
   covers_whole _ _ s _ := let ⟨p, hp⟩ := covers s; ⟨(), p, hp⟩
@@ -83,7 +83,7 @@ def stateDependent [TopologicalSpace S] [Evolvable D S] (f : P → D) (region : 
 /-- Arbitrary switching, `(⋃ p, x' = f p)*`: in every cycle the controller picks any ODE and the
 system follows it for any duration. It is state-dependent switching without regions. -/
 def arbitrary [TopologicalSpace S] [Evolvable D S] [Nonempty P] (f : P → D) :
-    EventConstrainedModel (family (S := S) f) Unit :=
+    EventTriggeredModel (family (S := S) f) Unit :=
   stateDependent f (fun _ _ => True) (fun _ => isClosed_univ)
     (fun _ => ⟨Classical.arbitrary P, trivial⟩)
 
@@ -109,7 +109,7 @@ pick any ODE and records the switch time; before that it keeps the current ODE. 
 `t` is the time since `entered`, and its initial `αr` is an initial configuration whose command
 was entered at the current time. -/
 def dwell [TopologicalSpace S] (f : P → D) (τ : PosReal) :
-    TimeConstrainedModel (commanded (S := S) f) where
+    TimeTriggeredModel (commanded (S := S) f) where
   timeConstraint _ _ _ := True
   controller _ c _ t :=
     if (τ : ℝ) ≤ t - c.entered then do
@@ -131,7 +131,7 @@ the rest of `ζ p`. For the paper's order `1, …, m`, take `P = Fin m` and `nex
 initialisation `t := 0; u := 1` is an initial configuration whose command was entered at the
 current time. -/
 def periodic [TopologicalSpace S] (f : P → D) (next : P → P) (ζ : P → PosReal) :
-    TimeConstrainedModel (commanded (S := S) f) where
+    TimeTriggeredModel (commanded (S := S) f) where
   timeConstraint _ c d := c.elapsed + d ≤ ζ c.ode
   controller _ c _ t :=
     if t - c.entered = ζ c.ode then
@@ -144,7 +144,7 @@ end Switched
 
 /-! ## The paper's results
 
-Proved for the models above through the generic lemmas of `ConstrainedModel`. -/
+Proved for the models above through the generic lemmas of `TriggeredModel`. -/
 
 namespace Switched.Proofs
 
@@ -160,7 +160,7 @@ theorem mem_evolve_mono {α σ : Type} [Evolvable α σ] (ode : α) {dom dom' : 
 
 /-- Lemma 3 of the paper: a predicate is an invariant of state-dependent switching iff it is an
 invariant of every ODE inside its region. The `←` direction is a safety argument
-(`ConstrainedModel.Safety`) with an invariant that ignores the ODE. -/
+(`TriggeredModel.Safety`) with an invariant that ignores the ODE. -/
 theorem stateDependent_invariant_iff [TopologicalSpace S] (f : P → D) (region : P → S → Prop)
     (closed : ∀ p, IsClosed {s | region p s}) (covers : ∀ s, ∃ p, region p s)
     (inv : S → Prop) :
@@ -173,7 +173,7 @@ theorem stateDependent_invariant_iff [TopologicalSpace S] (f : P → D) (region 
     let m := stateDependent f region closed covers
     let x : Config Unit P S := ⟨(), p, s, 0⟩
     have hy : (⟨(), p, traj d, 0 + d⟩ : Config Unit P S) ∈ SetM.run (m.step x) :=
-      m.toConstrainedModel.mem_step_of_evolution x rfl (Or.inl rfl) hd ()
+      m.toTriggeredModel.mem_step_of_evolution x rfl (Or.inl rfl) hd ()
         ⟨hEvol.1, fun _ _ => trivial, hEvol.2.2⟩ fun t ht => hEvol.2.1 t ht
     exact hInv x hs _ (m.mem_program_step (m.mem_program_self x) hy)
   · intro hODE x hx
@@ -209,7 +209,7 @@ theorem stateDependent_progress_of_diverges [TopologicalSpace S] (f : P → D)
   have hStuck : ∀ y ∈ SetM.run (m.program x), y.state = x.state ∧ y.time = x.time := by
     refine m.program_invariant (fun y => y.state = x.state ∧ y.time = x.time) ?_ x ⟨rfl, rfl⟩
     rintro y ⟨hState, hTime⟩ z hz
-    simp only [HybridModel.step, ConstrainedModel.flow_def, mem_run_bind, mem_run_choose,
+    simp only [HybridModel.step, TriggeredModel.flow_def, mem_run_bind, mem_run_choose,
       true_and, mem_run_pure, Prod.exists] at hz
     obtain ⟨k, -, p, -, s, d, ⟨i, hs⟩, rfl⟩ := hz
     obtain ⟨d', hd', traj, hEvol, hEnd⟩ := (mem_evolve_iff _ _ _ _).mp hs
@@ -225,7 +225,7 @@ theorem stateDependent_progress_of_diverges [TopologicalSpace S] (f : P → D)
 
 /-- Theorem 7 of the paper: a predicate of the state is an invariant of slow switching iff it is
 an invariant of every ODE. The dwell time plays no role. The `←` direction is a safety argument
-(`ConstrainedModel.Safety`) with an invariant of the state alone: the controller cannot change it.
+(`TriggeredModel.Safety`) with an invariant of the state alone: the controller cannot change it.
 -/
 theorem dwell_invariant_iff [TopologicalSpace S] (f : P → D) (τ : PosReal) (inv : S → Prop) :
     (∀ x : Config Unit (Switch P) S, inv x.state →

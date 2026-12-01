@@ -34,6 +34,7 @@ roots = [
   "CPSLib.Examples.FM11.Challenge",
   "CPSLib.Examples.FM11.Extra.llcEventTime",
   "CPSLib.Examples.FM11.Extra.ghcEventTime",
+  "CPSLib.Examples.FM11.Extra.llcFM11",
   "CPSLib.Examples.ACASX.Model",
   "CPSLib.Examples.ACASX.Challenge"
 ]
