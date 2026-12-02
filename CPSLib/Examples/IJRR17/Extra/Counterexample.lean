@@ -121,13 +121,12 @@ theorem accelerating_control :
 
 /-- A successful run with every obstacle colliding with a moving robot at time one. -/
 theorem collision_run :
-    ({ pos := robotPosition 1, dir := robotDirection 1,
+    ({ robot := { pos := robotPosition 1, dir := robotDirection 1, speed := 1, ω := 1 },
        posObs := fun _ : Obstacle => robotPosition 1,
-       speed := 1, ω := 1, r := 1,
-       vObs := fun _ : Obstacle => obstacleVelocity } : NobsResult) ∈
+       vObs := fun _ : Obstacle => obstacleVelocity, r := 1 } : NobsResult) ∈
       SetM.run (dynamicWindowNobs 1 1 0 1 Set.univ (fun _ => 0)
-        (robotPosition 0) (robotDirection 0) (fun _ => obstacleStart)
-        (fun _ => obstacleVelocity) 0 0 1) := by
+        ⟨robotPosition 0, robotDirection 0, 0, 0⟩ (fun _ => obstacleStart)
+        (fun _ => obstacleVelocity) 1) := by
   unfold dynamicWindowNobs
   apply mem_run_bind_of (x := (1 : ℕ)) (Set.mem_univ _)
   simp only [Std.Legacy.Range.forIn_eq_forIn_range', Std.Legacy.Range.size]
@@ -142,15 +141,15 @@ bounds. The corrected theorem is specified in `../Challenge.lean` and proved in 
 -/
 theorem journal_claim_false : ¬(
     ∀ A b Ω ε (O : Set Obstacle) (V : Obstacle → ℝ)
-      (p d : Vec2) (o v : Obstacle → Vec2) s ω r,
+      (robot : Robot) (o v : Obstacle → Vec2) r,
       (0 ≤ A ∧ 0 < b ∧ 0 ≤ Ω ∧ 0 < ε) → (∀ i ∈ O, 0 ≤ V i) →
-      (s = 0 ∧ r ≠ 0 ∧ UnitDirection d) →
-        ∀ res ∈ SetM.run (dynamicWindowNobs A b Ω ε O V p d o v s ω r),
-          res.speed ≠ 0 → ∀ i ∈ O, 0 < infNorm (res.pos - res.posObs i)) := by
+      (robot.speed = 0 ∧ r ≠ 0 ∧ UnitDirection robot.dir) →
+        ∀ res ∈ SetM.run (dynamicWindowNobs A b Ω ε O V robot o v r),
+          res.robot.speed ≠ 0 → ∀ i ∈ O, 0 < infNorm (res.robot.pos - res.posObs i)) := by
   intro hclaim
   have h := hclaim 1 1 0 1 Set.univ (fun _ => 0)
-    (robotPosition 0) (robotDirection 0) (fun _ => obstacleStart)
-    (fun _ => obstacleVelocity) 0 0 1 (by norm_num) (by simp)
+    ⟨robotPosition 0, robotDirection 0, 0, 0⟩ (fun _ => obstacleStart)
+    (fun _ => obstacleVelocity) 1 (by norm_num) (by simp)
     ⟨rfl, one_ne_zero,
       (unitDirection_iff _).mpr (by norm_num [UnitDirectionSq, robotDirection, e₀, e₁])⟩
     _ collision_run (by norm_num) 0 (Set.mem_univ _)

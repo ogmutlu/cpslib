@@ -21,12 +21,13 @@ def Bounds (A b Vobs ε : ℝ) : Prop := 0 ≤ A ∧ 0 < b ∧ 0 ≤ Vobs ∧ 0 
 /-- The robot is stopped, apart from the obstacle, with a unit heading: the initial state of
 archive Theorems 1, 2 and 5--9. -/
 @[reducible]
-def Initial (pos dir posObs : Vec2) (speed : ℝ) : Prop :=
-  speed = 0 ∧ 0 < ‖pos - posObs‖ ∧ UnitDirection dir
+def Initial (robot : Robot) (posObs : Vec2) : Prop :=
+  robot.speed = 0 ∧ 0 < ‖robot.pos - posObs‖ ∧ UnitDirection robot.dir
 
 /-- Passive safety, journal (26): no collision while the robot drives. -/
 @[reducible]
-def PassiveSafe (pos posObs : Vec2) (speed : ℝ) : Prop := 0 < speed → 0 < ‖pos - posObs‖
+def PassiveSafe (robot : Robot) (posObs : Vec2) : Prop :=
+  0 < robot.speed → 0 < ‖robot.pos - posObs‖
 
 /-- Archive "Corollary 1.2: Static safety with margin for imperfect trajectories":
 the squared direction length is within `Δd` of one. -/
@@ -35,38 +36,38 @@ def ApproxDirection (Δd : ℝ) (dir : Vec2) : Prop :=
   1 - Δd ≤ dir 0 ^ 2 + dir 1 ^ 2 ∧ dir 0 ^ 2 + dir 1 ^ 2 ≤ 1 + Δd
 
 @[reducible]
-def ImperfectInitial (Δd : ℝ) (pos dir posObs : Vec2) (speed : ℝ) : Prop :=
-  speed = 0 ∧ 0 < ‖pos - posObs‖ ∧ ApproxDirection Δd dir
+def ImperfectInitial (Δd : ℝ) (robot : Robot) (posObs : Vec2) : Prop :=
+  robot.speed = 0 ∧ 0 < ‖robot.pos - posObs‖ ∧ ApproxDirection Δd robot.dir
 
 /-- Archive "Corollary 1.2: Static safety with margin for imperfect trajectories". -/
 theorem dynamicWindowSS_imperfect_safe :
-    ∀ A b Ω ε Δd pos dir posObs speed ω r,
-      Bounds A b 0 ε → (0 ≤ Δd ∧ Δd ≤ 1) → ImperfectInitial Δd pos dir posObs speed →
-        ∀ res ∈ SetM.run (dynamicWindowSS_imperfect A b Ω ε Δd pos dir posObs speed ω r),
-          0 < ‖res.pos - res.posObs‖ := sorry
+    ∀ A b Ω ε Δd robot posObs r,
+      Bounds A b 0 ε → (0 ≤ Δd ∧ Δd ≤ 1) → ImperfectInitial Δd robot posObs →
+        ∀ res ∈ SetM.run (dynamicWindowSS_imperfect A b Ω ε Δd robot posObs r),
+          0 < ‖res.robot.pos - res.posObs‖ := sorry
 
 /-- Archive "Corollary 1.3: Static safety with margin for imperfect trajectories
 (no division)", including its fixed initial angular velocity and radius. -/
 theorem dynamicWindowSS_imperfectNoDiv_safe :
-    ∀ A b Ω ε Δd pos dir posObs speed ω r,
+    ∀ A b Ω ε Δd robot posObs r,
       Bounds A b 0 ε → (0 ≤ Δd ∧ Δd ≤ 1) →
-      (ImperfectInitial Δd pos dir posObs speed ∧ ω = 0 ∧ r = 1) →
-        ∀ res ∈ SetM.run (dynamicWindowSS_imperfectNoDiv A b Ω ε Δd pos dir posObs speed ω r),
-          0 < ‖res.pos - res.posObs‖ := sorry
+      (ImperfectInitial Δd robot posObs ∧ robot.ω = 0 ∧ r = 1) →
+        ∀ res ∈ SetM.run (dynamicWindowSS_imperfectNoDiv A b Ω ε Δd robot posObs r),
+          0 < ‖res.robot.pos - res.posObs‖ := sorry
 
 /-- Archive "Corollary 1.1: Velocity-controlled passive safety". -/
 theorem dynamicWindowPS_velocity_safe :
-    ∀ Vobs Ω ε pos dir posObs vObs speed ω r,
-      (0 ≤ Vobs ∧ 0 < ε) → Initial pos dir posObs speed →
-        ∀ res ∈ SetM.run (dynamicWindowPS_velocity Vobs Ω ε pos dir posObs vObs speed ω r),
-          PassiveSafe res.pos res.posObs res.speed := sorry
+    ∀ Vobs Ω ε robot posObs vObs r,
+      (0 ≤ Vobs ∧ 0 < ε) → Initial robot posObs →
+        ∀ res ∈ SetM.run (dynamicWindowPS_velocity Vobs Ω ε robot posObs vObs r),
+          PassiveSafe res.robot res.posObs := sorry
 
 /-- Archive "Corollary 2: Velocity-controlled passive orientation safety". -/
 theorem dynamicWindowPOS_velocity_safe :
-    ∀ Vobs ε γ pos dir posObs vObs speed ω r β visible,
-      (0 ≤ Vobs ∧ 0 < ε ∧ 0 < γ) → (Initial pos dir posObs speed ∧ β = 0 ∧ r ≠ 0) →
-        ∀ res ∈ SetM.run (dynamicWindowPOS_velocity Vobs ε γ pos dir posObs vObs speed ω r β visible),
-          0 < res.speed → 0 < ‖res.pos - res.posObs‖ ∨
+    ∀ Vobs ε γ robot posObs vObs r β visible,
+      (0 ≤ Vobs ∧ 0 < ε ∧ 0 < γ) → (Initial robot posObs ∧ β = 0 ∧ r ≠ 0) →
+        ∀ res ∈ SetM.run (dynamicWindowPOS_velocity Vobs ε γ robot posObs vObs r β visible),
+          0 < res.robot.speed → 0 < ‖res.robot.pos - res.posObs‖ ∨
             (res.visible = false ∧ |res.β| < γ) := sorry
 
 

@@ -168,7 +168,7 @@ noncomputable def dynamicWindowSS_imperfect' (A b Ω ε Δd : ℝ) (hA : 0 ≤ A
     (hΔ : 0 ≤ Δd) (p d o : Vec2) (s ω r : ℝ) :
     SetM Result
     requires ImperfectInv b Δd p d o s
-    ensures res => ImperfectInv b Δd res.pos res.dir res.posObs res.speed
+    ensures res => ImperfectInv b Δd res.robot.pos res.robot.dir res.posObs res.robot.speed
     := do
   let mut (p, d, o, s, ω, r, v, a) := (p, d, o, s, ω, r, (0 : Vec2), 0)
   let n ← choose ℕ
@@ -179,19 +179,19 @@ noncomputable def dynamicWindowSS_imperfect' (A b Ω ε Δd : ℝ) (hA : 0 ≤ A
     (a, ω, r, o) ← imperfectControl A b Ω ε Δd pMeasured d o s sMeasured ω r
     let aActual ← pure a
     ((p, d, s, ω, o), _) ← imperfectDyn A b ε Δd aActual r v p d o s ω
-  return { pos := p, dir := d, posObs := o, speed := s, ω, r, vObs := v }
+  return { robot := { pos := p, dir := d, speed := s, ω }, posObs := o, r, vObs := v }
 
 theorem dwss_imperfect_eq (A b Ω ε Δd : ℝ) (hA : 0 ≤ A) (hb : 0 < b)
     (hΔ : 0 ≤ Δd) (p d o : Vec2) (s ω r : ℝ) :
-    dynamicWindowSS_imperfect A b Ω ε Δd p d o s ω r =
+    dynamicWindowSS_imperfect A b Ω ε Δd ⟨p, d, s, ω⟩ o r =
       dynamicWindowSS_imperfect' A b Ω ε Δd hA hb hΔ p d o s ω r := by rfl
 
 /-- Archive "Corollary 1.2: Static safety with margin for imperfect trajectories". -/
 theorem dynamicWindowSS_imperfect_safe_sq :
     ∀ A b Ω ε Δd p d o s ω r,
       Bounds A b 0 ε → (0 ≤ Δd ∧ Δd ≤ 1) → ImperfectInitialSq Δd p d o s →
-        ∀ res ∈ SetM.run (dynamicWindowSS_imperfect A b Ω ε Δd p d o s ω r),
-          0 < distanceSq res.pos res.posObs := by
+        ∀ res ∈ SetM.run (dynamicWindowSS_imperfect A b Ω ε Δd ⟨p, d, s, ω⟩ o r),
+          0 < distanceSq res.robot.pos res.posObs := by
   intro A b Ω ε Δd p d o s ω r hb hΔ hi res hrun
   exact imperfect_separated b Δd hb.2.1 hΔ.1 _ _ _ _
     ((dynamicWindowSS_imperfect'.spec A b Ω ε Δd hb.1 hb.2.1 hΔ.1 p d o s ω r).le_wp
@@ -209,8 +209,8 @@ theorem imperfectSafeNoDiv_iff (A b ε Δd : ℝ) (p o : Vec2) (s : ℝ) (hb : 0
 
 theorem dwss_imperfect_no_div_eq (A b Ω ε Δd : ℝ) (p d o : Vec2) (s ω r : ℝ)
     (hb : 0 < b) :
-    dynamicWindowSS_imperfectNoDiv A b Ω ε Δd p d o s ω r =
-      dynamicWindowSS_imperfect A b Ω ε Δd p d o s ω r := by
+    dynamicWindowSS_imperfectNoDiv A b Ω ε Δd ⟨p, d, s, ω⟩ o r =
+      dynamicWindowSS_imperfect A b Ω ε Δd ⟨p, d, s, ω⟩ o r := by
   have hsafe : (fun p o s (_ : ℝ) => ImperfectSafeNoDiv A b ε Δd p o s) =
       (fun p o s (_ : ℝ) => ImperfectSafe A b ε Δd p o s) := by
     funext p o s _
@@ -224,8 +224,8 @@ theorem dynamicWindowSS_imperfectNoDiv_safe_sq :
     ∀ A b Ω ε Δd p d o s ω r,
       Bounds A b 0 ε → (0 ≤ Δd ∧ Δd ≤ 1) →
       (ImperfectInitialSq Δd p d o s ∧ ω = 0 ∧ r = 1) →
-        ∀ res ∈ SetM.run (dynamicWindowSS_imperfectNoDiv A b Ω ε Δd p d o s ω r),
-          0 < distanceSq res.pos res.posObs := by
+        ∀ res ∈ SetM.run (dynamicWindowSS_imperfectNoDiv A b Ω ε Δd ⟨p, d, s, ω⟩ o r),
+          0 < distanceSq res.robot.pos res.posObs := by
   intro A b Ω ε Δd p d o s ω r hb hΔ hi res hrun
   rw [dwss_imperfect_no_div_eq A b Ω ε Δd p d o s ω r hb.2.1] at hrun
   exact dynamicWindowSS_imperfect_safe_sq A b Ω ε Δd p d o s ω r hb hΔ hi.1 res hrun
@@ -327,7 +327,7 @@ noncomputable def velocityDyn (_V ε r : ℝ) (v p d o : Vec2) (s ω : ℝ) :=
 noncomputable def dynamicWindowPS_velocity' (V Ω ε : ℝ) (hV : 0 ≤ V)
     (p d o v : Vec2) (s ω r : ℝ) : SetM Result
     requires VelocityInv p d o s
-    ensures res => VelocityInv res.pos res.dir res.posObs res.speed
+    ensures res => VelocityInv res.robot.pos res.robot.dir res.posObs res.robot.speed
     := do
   let mut (p, d, o, s, ω, r, v) := (p, d, o, s, ω, r, v)
   let n ← choose ℕ
@@ -340,18 +340,18 @@ noncomputable def dynamicWindowPS_velocity' (V Ω ε : ℝ) (hV : 0 ≤ V)
     r := r_new
     o := o_new
     ((p, d, s, ω, o), _) ← velocityDyn V ε r v p d o s ω
-  return { pos := p, dir := d, posObs := o, speed := s, ω, r, vObs := v }
+  return { robot := { pos := p, dir := d, speed := s, ω }, posObs := o, r, vObs := v }
 
 theorem dwps_velocity_eq (V Ω ε : ℝ) (hV : 0 ≤ V)
     (p d o v : Vec2) (s ω r : ℝ) :
-    dynamicWindowPS_velocity V Ω ε p d o v s ω r = dynamicWindowPS_velocity' V Ω ε hV p d o v s ω r := by rfl
+    dynamicWindowPS_velocity V Ω ε ⟨p, d, s, ω⟩ o v r = dynamicWindowPS_velocity' V Ω ε hV p d o v s ω r := by rfl
 
 /-- Archive "Corollary 1.1: Velocity-controlled passive safety". -/
 theorem dynamicWindowPS_velocity_safe_sq :
     ∀ V Ω ε p d o v s ω r,
       (0 ≤ V ∧ 0 < ε) → InitialSq p d o s →
-        ∀ res ∈ SetM.run (dynamicWindowPS_velocity V Ω ε p d o v s ω r),
-          PassiveSafeSq res.pos res.posObs res.speed := by
+        ∀ res ∈ SetM.run (dynamicWindowPS_velocity V Ω ε ⟨p, d, s, ω⟩ o v r),
+          PassiveSafeSq res.robot.pos res.posObs res.robot.speed := by
   intro V Ω ε p d o v s ω r hb hi res hrun
   have hinit : VelocityInv p d o s := by
     rcases hi with ⟨rfl, _, hd⟩
@@ -477,7 +477,7 @@ noncomputable def dynamicWindowPOS_velocity' (V ε γ : ℝ) (hV : 0 ≤ V)
     SetM OrientationResult
     requires VelocityOrientationInv γ p d o s r β visible
     ensures res =>
-      VelocityOrientationInv γ res.pos res.dir res.posObs res.speed res.r res.β res.visible
+      VelocityOrientationInv γ res.robot.pos res.robot.dir res.posObs res.robot.speed res.r res.β res.visible
     := do
   let mut (p, d, o, s, ω, r, v, β, visible) := (p, d, o, s, ω, r, v, β, visible)
   let n ← choose ℕ
@@ -496,19 +496,19 @@ noncomputable def dynamicWindowPOS_velocity' (V ε γ : ℝ) (hV : 0 ≤ V)
     ensure (ω * r = s)
     let (res, _t) ← velocityOrientationStep V ε γ r visible v p d o s ω β
     (p, d, o, s, ω, β) := res
-  return { pos := p, dir := d, posObs := o, speed := s, ω, r, vObs := v, β, visible }
+  return { robot := { pos := p, dir := d, speed := s, ω }, posObs := o, r, vObs := v, β, visible }
 
 theorem dwpos_velocity_eq (V ε γ : ℝ) (hV : 0 ≤ V)
     (p d o v : Vec2) (s ω r β : ℝ) (visible : Bool) :
-    dynamicWindowPOS_velocity V ε γ p d o v s ω r β visible =
+    dynamicWindowPOS_velocity V ε γ ⟨p, d, s, ω⟩ o v r β visible =
       dynamicWindowPOS_velocity' V ε γ hV p d o v s ω r β visible := by rfl
 
 /-- Archive "Corollary 2: Velocity-controlled passive orientation safety". -/
 theorem dynamicWindowPOS_velocity_safe_sq :
     ∀ V ε γ p d o v s ω r β visible,
       (0 ≤ V ∧ 0 < ε ∧ 0 < γ) → (InitialSq p d o s ∧ β = 0 ∧ r ≠ 0) →
-        ∀ res ∈ SetM.run (dynamicWindowPOS_velocity V ε γ p d o v s ω r β visible),
-          0 < res.speed → 0 < distanceSq res.pos res.posObs ∨
+        ∀ res ∈ SetM.run (dynamicWindowPOS_velocity V ε γ ⟨p, d, s, ω⟩ o v r β visible),
+          0 < res.robot.speed → 0 < distanceSq res.robot.pos res.posObs ∨
             (res.visible = false ∧ |res.β| < γ) := by
   intro V ε γ p d o v s ω r β visible hb hi res hrun
   have hinit : VelocityOrientationInv γ p d o s r β visible := by
@@ -523,49 +523,50 @@ theorem dynamicWindowPOS_velocity_safe_sq :
 The challenge states the corollaries with the journal's norms; `IJRR17.Proof` translates. -/
 
 @[reducible]
-def ImperfectInitial (Δd : ℝ) (pos dir posObs : Vec2) (speed : ℝ) : Prop :=
-  speed = 0 ∧ 0 < ‖pos - posObs‖ ∧ ApproxDirection Δd dir
+def ImperfectInitial (Δd : ℝ) (robot : Robot) (posObs : Vec2) : Prop :=
+  robot.speed = 0 ∧ 0 < ‖robot.pos - posObs‖ ∧ ApproxDirection Δd robot.dir
 
-theorem imperfectInitial_sq {Δd : ℝ} {p d o : Vec2} {s : ℝ} (h : ImperfectInitial Δd p d o s) :
-    ImperfectInitialSq Δd p d o s :=
-  ⟨h.1, (norm_sub_pos_iff p o).mp h.2.1, h.2.2⟩
+theorem imperfectInitial_sq {Δd : ℝ} {robot : Robot} {o : Vec2}
+    (h : ImperfectInitial Δd robot o) :
+    ImperfectInitialSq Δd robot.pos robot.dir o robot.speed :=
+  ⟨h.1, (norm_sub_pos_iff _ o).mp h.2.1, h.2.2⟩
 
 theorem dynamicWindowSS_imperfect_safe :
-    ∀ A b Ω ε Δd pos dir posObs speed ω r,
-      Bounds A b 0 ε → (0 ≤ Δd ∧ Δd ≤ 1) → ImperfectInitial Δd pos dir posObs speed →
-        ∀ res ∈ SetM.run (dynamicWindowSS_imperfect A b Ω ε Δd pos dir posObs speed ω r),
-          0 < ‖res.pos - res.posObs‖ := by
-  intro A b Ω ε Δd p d o s ω r hB hΔ hI res hres
+    ∀ A b Ω ε Δd robot posObs r,
+      Bounds A b 0 ε → (0 ≤ Δd ∧ Δd ≤ 1) → ImperfectInitial Δd robot posObs →
+        ∀ res ∈ SetM.run (dynamicWindowSS_imperfect A b Ω ε Δd robot posObs r),
+          0 < ‖res.robot.pos - res.posObs‖ := by
+  intro A b Ω ε Δd ⟨p, d, s, ω⟩ o r hB hΔ hI res hres
   exact (norm_sub_pos_iff _ _).mpr
     (dynamicWindowSS_imperfect_safe_sq A b Ω ε Δd p d o s ω r hB hΔ (imperfectInitial_sq hI)
       res hres)
 
 theorem dynamicWindowSS_imperfectNoDiv_safe :
-    ∀ A b Ω ε Δd pos dir posObs speed ω r,
+    ∀ A b Ω ε Δd robot posObs r,
       Bounds A b 0 ε → (0 ≤ Δd ∧ Δd ≤ 1) →
-      (ImperfectInitial Δd pos dir posObs speed ∧ ω = 0 ∧ r = 1) →
-        ∀ res ∈ SetM.run (dynamicWindowSS_imperfectNoDiv A b Ω ε Δd pos dir posObs speed ω r),
-          0 < ‖res.pos - res.posObs‖ := by
-  intro A b Ω ε Δd p d o s ω r hB hΔ hI res hres
+      (ImperfectInitial Δd robot posObs ∧ robot.ω = 0 ∧ r = 1) →
+        ∀ res ∈ SetM.run (dynamicWindowSS_imperfectNoDiv A b Ω ε Δd robot posObs r),
+          0 < ‖res.robot.pos - res.posObs‖ := by
+  intro A b Ω ε Δd ⟨p, d, s, ω⟩ o r hB hΔ hI res hres
   exact (norm_sub_pos_iff _ _).mpr (dynamicWindowSS_imperfectNoDiv_safe_sq A b Ω ε Δd p d o s ω r
     hB hΔ ⟨imperfectInitial_sq hI.1, hI.2⟩ res hres)
 
 theorem dynamicWindowPS_velocity_safe :
-    ∀ Vobs Ω ε pos dir posObs vObs speed ω r,
-      (0 ≤ Vobs ∧ 0 < ε) → Initial pos dir posObs speed →
-        ∀ res ∈ SetM.run (dynamicWindowPS_velocity Vobs Ω ε pos dir posObs vObs speed ω r),
-          PassiveSafe res.pos res.posObs res.speed := by
-  intro V Ω ε p d o v s ω r hB hI res hres
+    ∀ Vobs Ω ε robot posObs vObs r,
+      (0 ≤ Vobs ∧ 0 < ε) → Initial robot posObs →
+        ∀ res ∈ SetM.run (dynamicWindowPS_velocity Vobs Ω ε robot posObs vObs r),
+          PassiveSafe res.robot res.posObs := by
+  intro V Ω ε ⟨p, d, s, ω⟩ o v r hB hI res hres
   exact passiveSafe_of_sq
     (dynamicWindowPS_velocity_safe_sq V Ω ε p d o v s ω r hB (initial_sq hI) res hres)
 
 theorem dynamicWindowPOS_velocity_safe :
-    ∀ Vobs ε γ pos dir posObs vObs speed ω r β visible,
-      (0 ≤ Vobs ∧ 0 < ε ∧ 0 < γ) → (Initial pos dir posObs speed ∧ β = 0 ∧ r ≠ 0) →
-        ∀ res ∈ SetM.run (dynamicWindowPOS_velocity Vobs ε γ pos dir posObs vObs speed ω r β visible),
-          0 < res.speed → 0 < ‖res.pos - res.posObs‖ ∨
+    ∀ Vobs ε γ robot posObs vObs r β visible,
+      (0 ≤ Vobs ∧ 0 < ε ∧ 0 < γ) → (Initial robot posObs ∧ β = 0 ∧ r ≠ 0) →
+        ∀ res ∈ SetM.run (dynamicWindowPOS_velocity Vobs ε γ robot posObs vObs r β visible),
+          0 < res.robot.speed → 0 < ‖res.robot.pos - res.posObs‖ ∨
             (res.visible = false ∧ |res.β| < γ) := by
-  intro V ε γ p d o v s ω r β vis hB hI res hres hs
+  intro V ε γ ⟨p, d, s, ω⟩ o v r β vis hB hI res hres hs
   exact (dynamicWindowPOS_velocity_safe_sq V ε γ p d o v s ω r β vis hB ⟨initial_sq hI.1, hI.2⟩
     res hres hs).imp_left (norm_sub_pos_iff _ _).mpr
 

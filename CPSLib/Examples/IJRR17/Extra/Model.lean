@@ -31,11 +31,13 @@ def ImperfectSafe (A b ε Δd : ℝ) (p o : Vec2) (s : ℝ) : Prop :=
 
 /--
 Repeated static-obstacle control and motion with the enlarged trajectory margin.
-See `IJRR17.dynamicWindowSS_imperfect_safe` in `CPSLib.Examples.IJRR17.Extra.Challenge`.
+
+See `IJRR17.dynamicWindowSS_imperfect_safe` in `CPSLib.Examples.IJRR17.Extra.Challenge` for its
+safety claim.
 -/
-def dynamicWindowSS_imperfect (A b Ω ε Δd : ℝ) (p d o : Vec2) (s ω r : ℝ) :=
+def dynamicWindowSS_imperfect (A b Ω ε Δd : ℝ) (robot : Robot) (o : Vec2) (r : ℝ) :=
   dynamicWindow b Ω ε (pure 0) (pure A) (fun p o s _ => ImperfectSafe A b ε Δd p o s)
-    (fun p s => pure (p, s)) (fun a => pure a) p d o 0 s ω r
+    (fun p s => pure (p, s)) (fun a => pure a) robot o 0 r
 
 /--
 The imperfect-trajectory clearance guard written without division by `2 * b`.
@@ -50,11 +52,13 @@ def ImperfectSafeNoDiv (A b ε Δd : ℝ) (p o : Vec2) (s : ℝ) : Prop :=
 Repeated static-obstacle control and motion with the guard written without division.
 Acceleration is chosen locally and the clock is reset for each physical phase.
 The source's initial `ω = 0` and `r = 1` are retained in the challenge theorem.
-See `IJRR17.dynamicWindowSS_imperfectNoDiv_safe` in `CPSLib.Examples.IJRR17.Extra.Challenge`.
+
+See `IJRR17.dynamicWindowSS_imperfectNoDiv_safe` in `CPSLib.Examples.IJRR17.Extra.Challenge` for its
+safety claim.
 -/
-def dynamicWindowSS_imperfectNoDiv (A b Ω ε Δd : ℝ) (p d o : Vec2) (s ω r : ℝ) :=
+def dynamicWindowSS_imperfectNoDiv (A b Ω ε Δd : ℝ) (robot : Robot) (o : Vec2) (r : ℝ) :=
   dynamicWindow b Ω ε (pure 0) (pure A) (fun p o s _ => ImperfectSafeNoDiv A b ε Δd p o s)
-    (fun p s => pure (p, s)) (fun a => pure a) p d o 0 s ω r
+    (fun p s => pure (p, s)) (fun a => pure a) robot o 0 r
 
 
 /-!
@@ -91,10 +95,13 @@ def velocityRobotControl (V Ω ε : ℝ) (p o : Vec2) (_s _ω r : ℝ) :=
 /--
 Repeated obstacle control and instantaneous robot velocity choices, followed by motion.
 Using `motion 0` keeps the selected speed and angular velocity fixed in each phase.
-See `IJRR17.dynamicWindowPS_velocity_safe` in `CPSLib.Examples.IJRR17.Extra.Challenge`.
+
+See `IJRR17.dynamicWindowPS_velocity_safe` in `CPSLib.Examples.IJRR17.Extra.Challenge` for its
+safety claim.
 -/
-def dynamicWindowPS_velocity (V Ω ε : ℝ) (p d o v : Vec2) (s ω r : ℝ) : SetM Result := do
-  let mut (p, d, o, s, ω, r, v) := (p, d, o, s, ω, r, v)
+def dynamicWindowPS_velocity (V Ω ε : ℝ) (robot : Robot) (o v : Vec2) (r : ℝ) :
+    SetM Result := do
+  let mut (p, d, o, s, ω, r, v) := (robot.pos, robot.dir, o, robot.speed, robot.ω, r, v)
   let n ← choose ℕ
   for _ in [:n] do
     v ← ctrl_obs V
@@ -104,7 +111,7 @@ def dynamicWindowPS_velocity (V Ω ε : ℝ) (p d o v : Vec2) (s ω r : ℝ) : S
     r := r_new
     o := o_new
     ((p, d, s, ω, o), _) ← evolve (motionODE 0 r v, timeODE) (domain ε) ((p, d, s, ω, o), 0)
-  return { pos := p, dir := d, posObs := o, speed := s, ω, r, vObs := v }
+  return { robot := { pos := p, dir := d, speed := s, ω }, posObs := o, r, vObs := v }
 
 
 /-!
@@ -135,10 +142,14 @@ def velocityOrientationControl (V ε γ : ℝ) (p o : Vec2) (_s ω r β : ℝ) (
 /--
 Repeated obstacle control, instantaneous orientation-aware velocity choices, and motion.
 Each iteration resets the clock and establishes `ω * r = s` before evolving.
-See `IJRR17.dynamicWindowPOS_velocity_safe` in `CPSLib.Examples.IJRR17.Extra.Challenge`.
+
+See `IJRR17.dynamicWindowPOS_velocity_safe` in `CPSLib.Examples.IJRR17.Extra.Challenge` for its
+safety claim.
 -/
-def dynamicWindowPOS_velocity (V ε γ : ℝ) (p d o v : Vec2) (s ω r β : ℝ) (visible : Bool) : SetM OrientationResult := do
-  let mut (p, d, o, s, ω, r, v, β, visible) := (p, d, o, s, ω, r, v, β, visible)
+def dynamicWindowPOS_velocity (V ε γ : ℝ) (robot : Robot) (o v : Vec2) (r β : ℝ)
+    (visible : Bool) : SetM OrientationResult := do
+  let mut (p, d, o, s, ω, r, v, β, visible) :=
+    (robot.pos, robot.dir, o, robot.speed, robot.ω, r, v, β, visible)
   let n ← choose ℕ
   for _ in [:n] do
     v ← ctrl_obs V
@@ -155,7 +166,7 @@ def dynamicWindowPOS_velocity (V ε γ : ℝ) (p d o v : Vec2) (s ω r β : ℝ)
     let (res, _t) ← evolve (orientationODE 0 r v, timeODE) (orientationDomain ε)
       ((p, d, o, s, ω, β), 0)
     (p, d, o, s, ω, β) := res
-  return { pos := p, dir := d, posObs := o, speed := s, ω, r, vObs := v, β, visible }
+  return { robot := { pos := p, dir := d, speed := s, ω }, posObs := o, r, vObs := v, β, visible }
 
 end
 

@@ -11,7 +11,7 @@
         "IJRR17.dynamicWindowPSAP_safe",
         "IJRR17.dynamicWindowPSVU_safe",
         "IJRR17.dynamicWindowPSNS_safe",
-        "IJRR17.Theorem10.dynamicWindowNobs_safe",
+        "IJRR17.dynamicWindowNobs_safe",
         "IJRR17.dynamicWindowWP_live",
         "IJRR17.dynamicWindowCX_live"
     ],

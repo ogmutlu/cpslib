@@ -41,6 +41,18 @@ paper's `‖p - o‖∞`. It underestimates the Euclidean distance by a factor o
 -/
 def infNorm (pos : Vec2) : ℝ := max |pos 0| |pos 1|
 
+/--
+The robot's physical state.
+- `pos`, `dir`: position and direction in the plane.
+- `speed`: speed along `dir`.
+- `ω`: angular velocity, `ω > 0` means turning left (counterclockwise).
+-/
+structure Robot where
+  pos : Vec2
+  dir : Vec2
+  speed : ℝ
+  ω : ℝ
+
 /-!
 ## Model 1: Parametric Robot Controller
 
@@ -108,18 +120,15 @@ and actuation. (see Section 6.1)
 
 /--
 The state returned after robot and obstacle motion.
-- `pos`, `dir`: robot position and direction in the plane.
+- `robot`: the robot's position, direction, speed, and angular velocity.
 - `posObs`, `vObs`: selected obstacle position and velocity.
-- `speed`, `ω`, `r`: robot speed, angular velocity, and signed curve radius.
+- `r`: signed curve radius.
 -/
 structure Result where
-  pos : Vec2
-  dir : Vec2
+  robot : Robot
   posObs : Vec2
-  speed : ℝ
-  ω : ℝ
-  r : ℝ
   vObs : Vec2
+  r : ℝ
 
 /--
 Distance traveled while braking from `speed` with constant braking magnitude `b`.
@@ -183,9 +192,9 @@ including curve radius and obstacle velocity.
 def dynamicWindow (b Ω ε : ℝ) (obstacleControl : SetM Vec2) (drive : SetM ℝ)
     (Safe : Vec2 → Vec2 → ℝ → ℝ → Prop)
     (sense : Vec2 → ℝ → SetM (Vec2 × ℝ)) (actuate : ℝ → SetM ℝ)
-    (pos dir posObs vObs : Vec2) (speed ω r : ℝ) : SetM Result := do
+    (robot : Robot) (posObs vObs : Vec2) (r : ℝ) : SetM Result := do
   let mut (pos, dir, posObs, speed, ω, r, vObs, a) :=
-    (pos, dir, posObs, speed, ω, r, vObs, 0)
+    (robot.pos, robot.dir, posObs, robot.speed, robot.ω, r, vObs, 0)
   let n ← choose ℕ
   for _ in [:n] do
     let (posMeas, speedMeas) ← sense pos speed
@@ -195,16 +204,17 @@ def dynamicWindow (b Ω ε : ℝ) (obstacleControl : SetM Vec2) (drive : SetM �
     ((pos, dir, speed, ω, posObs), _) ← evolve (motionODE aActual r vObs, timeODE)
                                                (domain ε)
                                                ((pos, dir, speed, ω, posObs), 0)
-  return { pos, dir, posObs, speed, ω, r, vObs }
+  return { robot := { pos, dir, speed, ω }, posObs, vObs, r }
 
 /--
 Static Safety Model.
 Repeated control and motion with stationary obstacles and exact sensing and actuation.
 A new path uses acceleration `A` and the static-obstacle clearance guard.
-See `IJRR17.dynamicWindowSS_safe` in `CPSLib.Examples.IJRR17.Challenge`.
 (see Model 2, Eqs. (6)--(10), and archive Theorem 1)
+
+See `IJRR17.dynamicWindowSS_safe` in `CPSLib.Examples.IJRR17.Challenge` for its safety claim.
 -/
-def dynamicWindowSS (A b Ω ε : ℝ) (pos dir posObs : Vec2) (speed ω r : ℝ) :=
+def dynamicWindowSS (A b Ω ε : ℝ) (robot : Robot) (posObs : Vec2) (r : ℝ) :=
   dynamicWindow b Ω ε
     (obstacleControl := pure 0) -- obstacle static
     (drive := pure A) -- maximum accelaration for robot
@@ -212,7 +222,7 @@ def dynamicWindowSS (A b Ω ε : ℝ) (pos dir posObs : Vec2) (speed ω r : ℝ)
       stoppingMargin A b (Vobs := 0) ε speedMeas < infNorm (posMeas - posObs))
     (sense := fun pos speed => pure (pos, speed)) -- measurement exact
     (actuate := fun a => pure a) -- measurement exact
-    pos dir posObs 0 speed ω r
+    robot posObs 0 r
 
 /-!
 ## Model 3: Passive Safety With Maximum Accelaration
@@ -235,9 +245,10 @@ def ctrl_obs (Vobs : ℝ) : SetM Vec2 := do
 Passive Safety Model.
 Repeated obstacle control, robot control, and joint motion for moving obstacles.
 (see Model 3, Eqs. (21)--(24), and archive Theorem 2)
-See `IJRR17.dynamicWindowPS_safe` in `CPSLib.Examples.IJRR17.Challenge`.
+
+See `IJRR17.dynamicWindowPS_safe` in `CPSLib.Examples.IJRR17.Challenge` for its safety claim.
 -/
-def dynamicWindowPS (A b Vobs Ω ε : ℝ) (pos dir posObs vObs : Vec2) (speed ω r : ℝ) :=
+def dynamicWindowPS (A b Vobs Ω ε : ℝ) (robot : Robot) (posObs vObs : Vec2) (r : ℝ) :=
   dynamicWindow b Ω ε
     (obstacleControl := ctrl_obs Vobs) -- moving obstacle
     (drive := pure A) -- maximum accelaration for robot
@@ -245,7 +256,7 @@ def dynamicWindowPS (A b Vobs Ω ε : ℝ) (pos dir posObs vObs : Vec2) (speed �
       stoppingMargin A b Vobs ε speedMeas < infNorm (posMeas - posObs))
     (sense := fun pos speed => pure (pos, speed)) -- measurement exact
     (actuate := fun a => pure a) -- measurement exact
-    pos dir posObs vObs speed ω r
+    robot posObs vObs r
 
 /-!
 ## Model 4: Passive-Friendly Safety Of Obstacle Avoidance
@@ -265,9 +276,10 @@ noncomputable def friendlyMargin (bObs τ Vobs : ℝ) : ℝ := Vobs ^ 2 / (2 * b
 Passive-Friendly Safety Model.
 Repeated robot and obstacle control with additional clearance for the obstacle's
 reaction and braking distance. (see Model 4, Eqs. (30)--(31), and archive Theorem 3)
-See `IJRR17.dynamicWindowPFS_safe` in `CPSLib.Examples.IJRR17.Challenge`.
+
+See `IJRR17.dynamicWindowPFS_safe` in `CPSLib.Examples.IJRR17.Challenge` for its safety claim.
 -/
-def dynamicWindowPFS (A b bObs τ Vobs Ω ε : ℝ) (pos dir posObs vObs : Vec2) (speed ω r : ℝ) :=
+def dynamicWindowPFS (A b bObs τ Vobs Ω ε : ℝ) (robot : Robot) (posObs vObs : Vec2) (r : ℝ) :=
   dynamicWindow b Ω ε
     (obstacleControl := ctrl_obs Vobs)
     (drive := pure A)
@@ -276,7 +288,7 @@ def dynamicWindowPFS (A b bObs τ Vobs Ω ε : ℝ) (pos dir posObs vObs : Vec2)
         infNorm (posMeas - posObs))
     (sense := fun pos speed => pure (pos, speed))
     (actuate := fun a => pure a)
-    pos dir posObs vObs speed ω r
+    robot posObs vObs r
 
 /-!
 ## Model 5: Refined Obstacle Motion
@@ -404,12 +416,13 @@ Passive Orientation Safety Model.
 Repeated obstacle control, orientation-aware robot control, and joint motion.
 A new path resets angular progress `β` and sets the angular velocity and radius.
 Each physical phase uses the controller's choices and starts with a fresh clock.
-See `IJRR17.dynamicWindowPOS_safe` in `CPSLib.Examples.IJRR17.Challenge`.
+
+See `IJRR17.dynamicWindowPOS_safe` in `CPSLib.Examples.IJRR17.Challenge` for its safety claim.
 -/
-def dynamicWindowPOS (A b Vobs Ω ε γ : ℝ) (pos dir posObs vObs : Vec2)
-    (speed ω r β : ℝ) (visible : Bool) : SetM OrientationResult := do
+def dynamicWindowPOS (A b Vobs Ω ε γ : ℝ) (robot : Robot) (posObs vObs : Vec2)
+    (r β : ℝ) (visible : Bool) : SetM OrientationResult := do
   let mut (pos, dir, posObs, speed, ω, r, vObs, β, visible, a) :=
-    (pos, dir, posObs, speed, ω, r, vObs, β, visible, 0)
+    (robot.pos, robot.dir, posObs, robot.speed, robot.ω, r, vObs, β, visible, 0)
   let n ← choose ℕ
   for _ in [:n] do
     vObs ← ctrl_obs Vobs
@@ -418,7 +431,7 @@ def dynamicWindowPOS (A b Vobs Ω ε γ : ℝ) (pos dir posObs vObs : Vec2)
     ((pos, dir, posObs, speed, ω, β), _) ← evolve (orientationODE a r vObs, timeODE)
                                                   (orientationDomain ε)
                                                   ((pos, dir, posObs, speed, ω, β), 0)
-  return { pos, dir, posObs, speed, ω, r, vObs, β, visible }
+  return { robot := { pos, dir, speed, ω }, posObs, vObs, r, β, visible }
 
 /-!
 ## Model 7: Actual Acceleration
@@ -449,9 +462,10 @@ noncomputable def actualMargin (b Vobs ε speed a : ℝ) : ℝ :=
 Passive Safety Model with Actual Acceleration.
 Repeated control and motion using the clearance required by the selected acceleration.
 (see Model 7, Eqs. (41)--(44), and archive Theorem 5)
-See `IJRR17.dynamicWindowPSA_safe` in `CPSLib.Examples.IJRR17.Challenge`.
+
+See `IJRR17.dynamicWindowPSA_safe` in `CPSLib.Examples.IJRR17.Challenge` for its safety claim.
 -/
-def dynamicWindowPSA (A b Vobs Ω ε : ℝ) (pos dir posObs vObs : Vec2) (speed ω r : ℝ) :=
+def dynamicWindowPSA (A b Vobs Ω ε : ℝ) (robot : Robot) (posObs vObs : Vec2) (r : ℝ) :=
   dynamicWindow b Ω ε
     (obstacleControl := ctrl_obs Vobs) -- moving obstacle
     (drive := driveActual A b) -- chosen acceleration
@@ -459,7 +473,7 @@ def dynamicWindowPSA (A b Vobs Ω ε : ℝ) (pos dir posObs vObs : Vec2) (speed 
       actualMargin b Vobs ε speedMeas a < infNorm (posMeas - posObs))
     (sense := fun pos speed => pure (pos, speed)) -- measurement exact
     (actuate := fun a => pure a) -- actuation exact
-    pos dir posObs vObs speed ω r
+    robot posObs vObs r
 
 /-!
 ## Model 8: Location Uncertainty
@@ -480,9 +494,10 @@ def locate (Δp : ℝ) (pos : Vec2) (speed : ℝ) : SetM (Vec2 × ℝ) := do
 Passive Safety Model despite Location Uncertainty.
 Repeated control and motion with measured robot position and an enlarged clearance guard.
 (see Model 8, Eqs. (45)--(47), and archive Theorem 6)
-See `IJRR17.dynamicWindowPSLU_safe` in `CPSLib.Examples.IJRR17.Challenge`.
+
+See `IJRR17.dynamicWindowPSLU_safe` in `CPSLib.Examples.IJRR17.Challenge` for its safety claim.
 -/
-def dynamicWindowPSLU (A b Vobs Ω ε Δp : ℝ) (pos dir posObs vObs : Vec2) (speed ω r : ℝ) :=
+def dynamicWindowPSLU (A b Vobs Ω ε Δp : ℝ) (robot : Robot) (posObs vObs : Vec2) (r : ℝ) :=
   dynamicWindow b Ω ε
     (obstacleControl := ctrl_obs Vobs) -- moving obstacle
     (drive := pure A) -- maximum acceleration for robot
@@ -490,7 +505,7 @@ def dynamicWindowPSLU (A b Vobs Ω ε Δp : ℝ) (pos dir posObs vObs : Vec2) (s
       stoppingMargin A b Vobs ε speedMeas + Δp < infNorm (posMeas - posObs))
     (sense := locate Δp) -- position uncertainty
     (actuate := fun a => pure a) -- actuation exact
-    pos dir posObs vObs speed ω r
+    robot posObs vObs r
 
 /-!
 ## Model 9: Actuator Uncertainty
@@ -512,9 +527,10 @@ def actuate (Δa a : ℝ) : SetM ℝ := do
 Passive Safety Model despite Actuator Perturbation.
 Repeated control and motion with uncertain actuation and reduced guaranteed braking.
 (see Model 9, Eqs. (48)--(50), and archive Theorem 7)
-See `IJRR17.dynamicWindowPSAP_safe` in `CPSLib.Examples.IJRR17.Challenge`.
+
+See `IJRR17.dynamicWindowPSAP_safe` in `CPSLib.Examples.IJRR17.Challenge` for its safety claim.
 -/
-def dynamicWindowPSAP (A b Vobs Ω ε Δa : ℝ) (pos dir posObs vObs : Vec2) (speed ω r : ℝ) :=
+def dynamicWindowPSAP (A b Vobs Ω ε Δa : ℝ) (robot : Robot) (posObs vObs : Vec2) (r : ℝ) :=
   dynamicWindow b Ω ε
     (obstacleControl := ctrl_obs Vobs) -- moving obstacle
     (drive := pure A) -- maximum acceleration for robot
@@ -522,7 +538,7 @@ def dynamicWindowPSAP (A b Vobs Ω ε Δa : ℝ) (pos dir posObs vObs : Vec2) (s
       stoppingMargin A (b * Δa) Vobs ε speedMeas < infNorm (posMeas - posObs))
     (sense := fun pos speed => pure (pos, speed)) -- measurement exact
     (actuate := actuate Δa) -- actuator uncertainty
-    pos dir posObs vObs speed ω r
+    robot posObs vObs r
 
 /-!
 ## Model 10: Velocity Uncertainty
@@ -545,9 +561,10 @@ Passive Safety Model despite Velocity Uncertainty.
 Repeated control and motion using a conservative speed estimate in the clearance guard.
 The test for remaining stopped reads the true speed, as in the paper: it describes
 physics, not a decision of the robot. (see Model 10, Eqs. (51)--(53), and archive Theorem 8)
-See `IJRR17.dynamicWindowPSVU_safe` in `CPSLib.Examples.IJRR17.Challenge`.
+
+See `IJRR17.dynamicWindowPSVU_safe` in `CPSLib.Examples.IJRR17.Challenge` for its safety claim.
 -/
-def dynamicWindowPSVU (A b Vobs Ω ε Δs : ℝ) (pos dir posObs vObs : Vec2) (speed ω r : ℝ) :=
+def dynamicWindowPSVU (A b Vobs Ω ε Δs : ℝ) (robot : Robot) (posObs vObs : Vec2) (r : ℝ) :=
   dynamicWindow b Ω ε
     (obstacleControl := ctrl_obs Vobs) -- moving obstacle
     (drive := pure A) -- maximum acceleration for robot
@@ -555,7 +572,7 @@ def dynamicWindowPSVU (A b Vobs Ω ε Δs : ℝ) (pos dir posObs vObs : Vec2) (s
       stoppingMargin A b Vobs ε speedMeas < infNorm (posMeas - posObs))
     (sense := sense Δs) -- speed uncertainty
     (actuate := fun a => pure a) -- actuation exact
-    pos dir posObs vObs speed ω r
+    robot posObs vObs r
 
 /-!
 ## Model 11: Asynchronous Obstacle Control
@@ -571,12 +588,13 @@ Passive Safety Model with Asynchronous Obstacle Control.
 Each robot-control step starts a fresh clock. The inner loop chooses obstacle
 velocities and evolves joint motion without resetting it, so all inner steps
 together last at most `ε`. (see Model 11, Eq. (54), and archive Theorem 9)
-See `IJRR17.dynamicWindowPSNS_safe` in `CPSLib.Examples.IJRR17.Challenge`.
+
+See `IJRR17.dynamicWindowPSNS_safe` in `CPSLib.Examples.IJRR17.Challenge` for its safety claim.
 -/
-def dynamicWindowPSNS (A b Vobs Ω ε : ℝ) (pos dir posObs vObs : Vec2)
-    (speed ω r : ℝ) : SetM Result := do
+def dynamicWindowPSNS (A b Vobs Ω ε : ℝ) (robot : Robot) (posObs vObs : Vec2)
+    (r : ℝ) : SetM Result := do
   let mut (pos, dir, posObs, speed, ω, r, vObs, a) :=
-    (pos, dir, posObs, speed, ω, r, vObs, 0)
+    (robot.pos, robot.dir, posObs, robot.speed, robot.ω, r, vObs, 0)
   let n ← choose ℕ
   for _ in [:n] do
     (a, ω, r, posObs) ← ctrl_robot b Ω (drive := pure A)
@@ -590,7 +608,7 @@ def dynamicWindowPSNS (A b Vobs Ω ε : ℝ) (pos dir posObs vObs : Vec2)
       ((pos, dir, speed, ω, posObs), t) ← evolve (motionODE a r vObs, timeODE)
                                                  (domain ε)
                                                  ((pos, dir, speed, ω, posObs), t)
-  return { pos, dir, posObs, speed, ω, r, vObs }
+  return { robot := { pos, dir, speed, ω }, posObs, vObs, r }
 
 /-!
 ## Model 12: Multiple Tracked Obstacles
@@ -609,13 +627,10 @@ The robot state and the position and velocity of each obstacle. Only the obstacl
 the program's `obsIds` are tracked; the others keep their values.
 -/
 structure NobsResult where
-  pos : Vec2
-  dir : Vec2
+  robot : Robot
   posObs : Obstacle → Vec2
-  speed : ℝ
-  ω : ℝ
-  r : ℝ
   vObs : Obstacle → Vec2
+  r : ℝ
 
 /--
 Choose a finite sequence of velocity updates for active obstacles.
@@ -676,13 +691,14 @@ Repeat obstacle control, robot control, and joint motion. The robot, active
 obstacles, and clock evolve for the same duration. The result contains
 the robot state and a position and velocity for each obstacle ID. Any finite
 number of iterations, including zero, is allowed. (see Model 12, Eqs. (55)--(58))
-See `IJRR17.Theorem10.dynamicWindowNobs_safe` in `CPSLib.Examples.IJRR17.Challenge`.
+
+See `IJRR17.dynamicWindowNobs_safe` in `CPSLib.Examples.IJRR17.Challenge` for its safety claim.
 -/
 def dynamicWindowNobs (A b Ω ε : ℝ) (obsIds : Set Obstacle) (Vobs : Obstacle → ℝ)
-    (pos dir : Vec2) (posObs vObs : Obstacle → Vec2) (speed ω r : ℝ) :
+    (robot : Robot) (posObs vObs : Obstacle → Vec2) (r : ℝ) :
     SetM NobsResult := do
   let mut (pos, dir, posObs, speed, ω, r, vObs, a) :=
-    (pos, dir, posObs, speed, ω, r, vObs, 0)
+    (robot.pos, robot.dir, posObs, robot.speed, robot.ω, r, vObs, 0)
   let n ← choose ℕ
   for _ in [:n] do
     vObs ← ctrl_obstacles obsIds Vobs vObs
@@ -691,7 +707,7 @@ def dynamicWindowNobs (A b Ω ε : ℝ) (obsIds : Set Obstacle) (Vobs : Obstacle
       evolve (robotMotionODE a r, obstaclesQODE obsIds vObs, timeODE)
              (nobsDomain ε)
              ((pos, dir, speed, ω), posObs, 0)
-  return { pos, dir, posObs, speed, ω, r, vObs }
+  return { robot := { pos, dir, speed, ω }, posObs, vObs, r }
 
 /-!
 ## Model 13: Waypoint Navigation
@@ -722,7 +738,7 @@ def lineDomain (ε : ℝ) : (ℝ × ℝ) × ℝ → Prop :=
 
 /--
 Choose between braking, remaining stopped, accelerating fully, and selecting an
-acceleration for the waypoint approach. (see Eqs. (64)--(67) and archive Theorem 11)
+acceleration for the waypoint approach. (see Eqs. (64)--(67))
 -/
 def waypointControl (A b ε g Δg Vg pos speed : ℝ) : SetM ℝ :=
   -- Brake.
@@ -753,8 +769,10 @@ def waypointControl (A b ε g Δg Vg pos speed : ℝ) : SetM ℝ :=
 Waypoint Navigation Model.
 Repeated waypoint control and straight-line motion, with a fresh clock each step.
 Any finite number of iterations, including zero, is allowed.
-(see Model 13, Eqs. (63)--(68), and archive Theorem 11)
-See `IJRR17.dynamicWindowWP_live` in `CPSLib.Examples.IJRR17.Challenge`.
+(see Model 13, Eqs. (63)--(68))
+
+See `IJRR17.dynamicWindowWP_live` in `CPSLib.Examples.IJRR17.Challenge` for its safety and liveness
+claims.
 -/
 def dynamicWindowWP (A b ε g Δg Vg pos speed : ℝ) : SetM WaypointResult := do
   let mut (pos, speed) := (pos, speed)
@@ -855,8 +873,10 @@ Intersection Navigation Model.
 Repeated obstacle acceleration choices, intersection control, and joint motion.
 Each physical phase starts with clock zero and lasts at most `ε`. Any finite
 number of iterations, including zero, is allowed. The obstacle's acceleration is
-bounded by the robot's `-b` and `A`. (see Model 14, Eqs. (70)--(75), and archive Theorem 12)
-See `IJRR17.dynamicWindowCX_live` in `CPSLib.Examples.IJRR17.Challenge`.
+bounded by the robot's `-b` and `A`. (see Model 14, Eqs. (70)--(75))
+
+See `IJRR17.dynamicWindowCX_live` in `CPSLib.Examples.IJRR17.Challenge` for its safety and liveness
+claims.
 -/
 def dynamicWindowCX (A b Vmin ε pos speed posObs vObs : ℝ) : SetM IntersectionResult := do
   let mut (pos, speed, posObs, vObs) := (pos, speed, posObs, vObs)
@@ -865,7 +885,8 @@ def dynamicWindowCX (A b Vmin ε pos speed posObs vObs : ℝ) : SetM Intersectio
     let aObs ← driveActual A b
     let a ← intersectionControl A b Vmin ε pos speed posObs vObs
     ((pos, speed, posObs, vObs), _) ← evolve (intersectionMotion a aObs, timeODE)
-      (intersectionDomain ε Vmin) ((pos, speed, posObs, vObs), 0)
+                                             (intersectionDomain ε Vmin)
+                                             ((pos, speed, posObs, vObs), 0)
   return { pos, speed, posObs, vObs }
 
 end IJRR17

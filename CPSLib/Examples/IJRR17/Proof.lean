@@ -252,7 +252,7 @@ theorem response_clearance (b ε a r : ℝ) (hb : 0 < b) (ha : a = -b ∨ 0 ≤ 
 noncomputable def dynamicWindowSS' (A b Ω ε : ℝ) (hA : 0 ≤ A) (hb : 0 < b)
     (p d o : Vec2) (s ω r : ℝ) : SetM Result
     requires StaticInv b p d o s
-    ensures res => StaticInv b res.pos res.dir res.posObs res.speed
+    ensures res => StaticInv b res.robot.pos res.robot.dir res.posObs res.robot.speed
     := do
   let mut (p, d, o, s, ω, r, v, a) := (p, d, o, s, ω, r, (0 : Vec2), 0)
   let n ← choose ℕ
@@ -263,19 +263,19 @@ noncomputable def dynamicWindowSS' (A b Ω ε : ℝ) (hA : 0 ≤ A) (hb : 0 < b)
     (a, ω, r, o) ← staticControl A b Ω ε pMeasured d o s sMeasured ω r
     let aActual ← pure a
     ((p, d, s, ω, o), _) ← staticDyn A b ε aActual r v p d o s ω
-  return { pos := p, dir := d, posObs := o, speed := s, ω, r, vObs := v }
+  return { robot := { pos := p, dir := d, speed := s, ω }, posObs := o, r, vObs := v }
 
 theorem dwss_eq (A b Ω ε : ℝ) (hA : 0 ≤ A) (hb : 0 < b)
     (p d o : Vec2) (s ω r : ℝ) :
-    dynamicWindowSS A b Ω ε p d o s ω r = dynamicWindowSS' A b Ω ε hA hb p d o s ω r := by
+    dynamicWindowSS A b Ω ε ⟨p, d, s, ω⟩ o r = dynamicWindowSS' A b Ω ε hA hb p d o s ω r := by
   rfl
 
 /-- Journal Theorem 1 / archive "Theorem 1: Static safety". -/
 theorem dynamicWindowSS_safe_sq :
     ∀ A b Ω ε p d o s ω r,
       Bounds A b 0 ε → InitialSq p d o s →
-        ∀ res ∈ SetM.run (dynamicWindowSS A b Ω ε p d o s ω r),
-          0 < distanceSq res.pos res.posObs := by
+        ∀ res ∈ SetM.run (dynamicWindowSS A b Ω ε ⟨p, d, s, ω⟩ o r),
+          0 < distanceSq res.robot.pos res.posObs := by
   intro A b Ω ε p d o s ω r hbounds hinit res hrun
   rw [dwss_eq A b Ω ε hbounds.1 hbounds.2.1] at hrun
   exact static_separated b hbounds.2.1 _ _ _ _
@@ -483,7 +483,7 @@ theorem passive_separated (b V : ℝ) (hb : 0 < b) (hV : 0 ≤ V)
 noncomputable def dynamicWindowPS' (A b V Ω ε : ℝ) (hA : 0 ≤ A) (hb : 0 < b) (hV : 0 ≤ V)
     (p d o v : Vec2) (s ω r : ℝ) : SetM Result
     requires PassiveInv b V p d o s
-    ensures res => PassiveInv b V res.pos res.dir res.posObs res.speed
+    ensures res => PassiveInv b V res.robot.pos res.robot.dir res.posObs res.robot.speed
     := do
   let mut (p, d, o, s, ω, r, v, a) := (p, d, o, s, ω, r, v, 0)
   let n ← choose ℕ
@@ -494,19 +494,19 @@ noncomputable def dynamicWindowPS' (A b V Ω ε : ℝ) (hA : 0 ≤ A) (hb : 0 < 
     (a, ω, r, o) ← passiveControl A b V Ω ε pMeasured d o s sMeasured ω r
     let aActual ← pure a
     ((p, d, s, ω, o), _) ← passiveDyn A b V ε aActual r v p d o s ω
-  return { pos := p, dir := d, posObs := o, speed := s, ω, r, vObs := v }
+  return { robot := { pos := p, dir := d, speed := s, ω }, posObs := o, r, vObs := v }
 
 theorem dwps_eq (A b V Ω ε : ℝ) (hA : 0 ≤ A) (hb : 0 < b) (hV : 0 ≤ V)
     (p d o v : Vec2) (s ω r : ℝ) :
-    dynamicWindowPS A b V Ω ε p d o v s ω r = dynamicWindowPS' A b V Ω ε hA hb hV p d o v s ω r := by
+    dynamicWindowPS A b V Ω ε ⟨p, d, s, ω⟩ o v r = dynamicWindowPS' A b V Ω ε hA hb hV p d o v s ω r := by
   rfl
 
 /-- Journal Theorem 2 / archive "Theorem 2: Passive safety". -/
 theorem dynamicWindowPS_safe_sq :
     ∀ A b V Ω ε p d o v s ω r,
       Bounds A b V ε → InitialSq p d o s →
-        ∀ res ∈ SetM.run (dynamicWindowPS A b V Ω ε p d o v s ω r),
-          PassiveSafeSq res.pos res.posObs res.speed := by
+        ∀ res ∈ SetM.run (dynamicWindowPS A b V Ω ε ⟨p, d, s, ω⟩ o v r),
+          PassiveSafeSq res.robot.pos res.posObs res.robot.speed := by
   intro A b V Ω ε p d o v s ω r hbounds hinit res hrun
   rw [dwps_eq A b V Ω ε hbounds.1 hbounds.2.1 hbounds.2.2.1] at hrun
   exact passive_separated b V hbounds.2.1 hbounds.2.2.1 _ _ _ _
@@ -563,7 +563,7 @@ noncomputable def locationControl (A b V Ω ε Δp : ℝ) (_p pm _d o : Vec2)
 noncomputable def dynamicWindowPSLU' (A b V Ω ε Δp : ℝ) (hΔ : 0 ≤ Δp) (hA : 0 ≤ A) (hb : 0 < b) (hV : 0 ≤ V)
     (p d o v : Vec2) (s ω r : ℝ) : SetM Result
     requires PassiveInv b V p d o s
-    ensures res => PassiveInv b V res.pos res.dir res.posObs res.speed
+    ensures res => PassiveInv b V res.robot.pos res.robot.dir res.posObs res.robot.speed
     := do
   let mut (p, d, o, s, ω, r, v, a) := (p, d, o, s, ω, r, v, 0)
   let n ← choose ℕ
@@ -574,18 +574,18 @@ noncomputable def dynamicWindowPSLU' (A b V Ω ε Δp : ℝ) (hΔ : 0 ≤ Δp) (
     (a, ω, r, o) ← locationControl A b V Ω ε Δp p pMeasured d o s sMeasured ω r
     let aActual ← pure a
     ((p, d, s, ω, o), _) ← passiveDyn A b V ε aActual r v p d o s ω
-  return { pos := p, dir := d, posObs := o, speed := s, ω, r, vObs := v }
+  return { robot := { pos := p, dir := d, speed := s, ω }, posObs := o, r, vObs := v }
 
 theorem dwpslu_eq (A b V Ω ε Δp : ℝ) (hΔ : 0 ≤ Δp) (hA : 0 ≤ A) (hb : 0 < b) (hV : 0 ≤ V)
     (p d o v : Vec2) (s ω r : ℝ) :
-    dynamicWindowPSLU A b V Ω ε Δp p d o v s ω r = dynamicWindowPSLU' A b V Ω ε Δp hΔ hA hb hV p d o v s ω r := by
+    dynamicWindowPSLU A b V Ω ε Δp ⟨p, d, s, ω⟩ o v r = dynamicWindowPSLU' A b V Ω ε Δp hΔ hA hb hV p d o v s ω r := by
   rfl
 
 theorem dynamicWindowPSLU_safe_sq :
     ∀ A b V Ω ε Δp p d o v s ω r,
       Bounds A b V ε → 0 ≤ Δp → InitialSq p d o s →
-        ∀ res ∈ SetM.run (dynamicWindowPSLU A b V Ω ε Δp p d o v s ω r),
-          PassiveSafeSq res.pos res.posObs res.speed := by
+        ∀ res ∈ SetM.run (dynamicWindowPSLU A b V Ω ε Δp ⟨p, d, s, ω⟩ o v r),
+          PassiveSafeSq res.robot.pos res.posObs res.robot.speed := by
   intro A b V Ω ε Δp p d o v s ω r hbounds hΔ hinit res hrun
   rw [dwpslu_eq A b V Ω ε Δp hΔ hbounds.1 hbounds.2.1 hbounds.2.2.1] at hrun
   exact passive_separated b V hbounds.2.1 hbounds.2.2.1 _ _ _ _
@@ -621,7 +621,7 @@ noncomputable def velocityControl (A b V Ω ε : ℝ) (p _d o : Vec2)
 noncomputable def dynamicWindowPSVU' (A b V Ω ε Δs : ℝ) (hε : 0 ≤ ε) (hA : 0 ≤ A) (hb : 0 < b) (hV : 0 ≤ V)
     (p d o v : Vec2) (s ω r : ℝ) : SetM Result
     requires PassiveInv b V p d o s
-    ensures res => PassiveInv b V res.pos res.dir res.posObs res.speed
+    ensures res => PassiveInv b V res.robot.pos res.robot.dir res.posObs res.robot.speed
     := do
   let mut (p, d, o, s, ω, r, v, a) := (p, d, o, s, ω, r, v, 0)
   let n ← choose ℕ
@@ -632,18 +632,18 @@ noncomputable def dynamicWindowPSVU' (A b V Ω ε Δs : ℝ) (hε : 0 ≤ ε) (h
     (a, ω, r, o) ← velocityControl A b V Ω ε pMeasured d o s sMeasured ω r
     let aActual ← pure a
     ((p, d, s, ω, o), _) ← passiveDyn A b V ε aActual r v p d o s ω
-  return { pos := p, dir := d, posObs := o, speed := s, ω, r, vObs := v }
+  return { robot := { pos := p, dir := d, speed := s, ω }, posObs := o, r, vObs := v }
 
 theorem dwpsvu_eq (A b V Ω ε Δs : ℝ) (hε : 0 ≤ ε) (hA : 0 ≤ A) (hb : 0 < b) (hV : 0 ≤ V)
     (p d o v : Vec2) (s ω r : ℝ) :
-    dynamicWindowPSVU A b V Ω ε Δs p d o v s ω r = dynamicWindowPSVU' A b V Ω ε Δs hε hA hb hV p d o v s ω r := by
+    dynamicWindowPSVU A b V Ω ε Δs ⟨p, d, s, ω⟩ o v r = dynamicWindowPSVU' A b V Ω ε Δs hε hA hb hV p d o v s ω r := by
   rfl
 
 theorem dynamicWindowPSVU_safe_sq :
     ∀ A b V Ω ε Δs p d o v s ω r,
       Bounds A b V ε → 0 ≤ Δs → InitialSq p d o s →
-        ∀ res ∈ SetM.run (dynamicWindowPSVU A b V Ω ε Δs p d o v s ω r),
-          PassiveSafeSq res.pos res.posObs res.speed := by
+        ∀ res ∈ SetM.run (dynamicWindowPSVU A b V Ω ε Δs ⟨p, d, s, ω⟩ o v r),
+          PassiveSafeSq res.robot.pos res.posObs res.robot.speed := by
   intro A b V Ω ε Δs p d o v s ω r hbounds _hΔ hinit res hrun
   rw [dwpsvu_eq A b V Ω ε Δs hbounds.2.2.2.le hbounds.1 hbounds.2.1 hbounds.2.2.1] at hrun
   exact passive_separated b V hbounds.2.1 hbounds.2.2.1 _ _ _ _
@@ -688,7 +688,7 @@ noncomputable def perturbAct (_A _b _V _ε Δa : ℝ) (_p _d _o : Vec2) (_s a : 
 noncomputable def dynamicWindowPSAP' (A b V Ω ε Δa : ℝ) (hΔ : 0 < Δa) (hA : 0 ≤ A) (hb : 0 < b) (hV : 0 ≤ V)
     (p d o v : Vec2) (s ω r : ℝ) : SetM Result
     requires PassiveInv (b * Δa) V p d o s
-    ensures res => PassiveInv (b * Δa) V res.pos res.dir res.posObs res.speed
+    ensures res => PassiveInv (b * Δa) V res.robot.pos res.robot.dir res.posObs res.robot.speed
     := do
   let mut (p, d, o, s, ω, r, v, a) := (p, d, o, s, ω, r, v, 0)
   let n ← choose ℕ
@@ -699,20 +699,20 @@ noncomputable def dynamicWindowPSAP' (A b V Ω ε Δa : ℝ) (hΔ : 0 < Δa) (hA
     (a, ω, r, o) ← perturbControl A b V Ω ε Δa pMeasured d o s sMeasured ω r
     let aActual ← perturbAct A b V ε Δa p d o s a
     ((p, d, s, ω, o), _) ← passiveDyn A (b * Δa) V ε aActual r v p d o s ω
-  return { pos := p, dir := d, posObs := o, speed := s, ω, r, vObs := v }
+  return { robot := { pos := p, dir := d, speed := s, ω }, posObs := o, r, vObs := v }
 where finally
   | spec => all_goals positivity
 
 theorem dwpsap_eq (A b V Ω ε Δa : ℝ) (hΔ : 0 < Δa) (hA : 0 ≤ A) (hb : 0 < b) (hV : 0 ≤ V)
     (p d o v : Vec2) (s ω r : ℝ) :
-    dynamicWindowPSAP A b V Ω ε Δa p d o v s ω r = dynamicWindowPSAP' A b V Ω ε Δa hΔ hA hb hV p d o v s ω r := by
+    dynamicWindowPSAP A b V Ω ε Δa ⟨p, d, s, ω⟩ o v r = dynamicWindowPSAP' A b V Ω ε Δa hΔ hA hb hV p d o v s ω r := by
   rfl
 
 theorem dynamicWindowPSAP_safe_sq :
     ∀ A b V Ω ε Δa p d o v s ω r,
       Bounds A b V ε → 0 < Δa → Δa ≤ 1 → InitialSq p d o s →
-        ∀ res ∈ SetM.run (dynamicWindowPSAP A b V Ω ε Δa p d o v s ω r),
-          PassiveSafeSq res.pos res.posObs res.speed := by
+        ∀ res ∈ SetM.run (dynamicWindowPSAP A b V Ω ε Δa ⟨p, d, s, ω⟩ o v r),
+          PassiveSafeSq res.robot.pos res.posObs res.robot.speed := by
   intro A b V Ω ε Δa p d o v s ω r hbounds hΔ _hΔle hinit res hrun
   rw [dwpsap_eq A b V Ω ε Δa hΔ hbounds.1 hbounds.2.1 hbounds.2.2.1] at hrun
   exact passive_separated (b * Δa) V (mul_pos hbounds.2.1 hΔ) hbounds.2.2.1 _ _ _ _
@@ -865,7 +865,7 @@ noncomputable def actualDyn (_b _V ε a r : ℝ) (v p d o : Vec2) (s ω : ℝ) :
 noncomputable def dynamicWindowPSA' (A b V Ω ε : ℝ) (hε : 0 < ε) (hb : 0 < b) (hV : 0 ≤ V)
     (p d o v : Vec2) (s ω r : ℝ) : SetM Result
     requires PassiveInv b V p d o s
-    ensures res => PassiveInv b V res.pos res.dir res.posObs res.speed
+    ensures res => PassiveInv b V res.robot.pos res.robot.dir res.posObs res.robot.speed
     := do
   let mut (p, d, o, s, ω, r, v, a) := (p, d, o, s, ω, r, v, 0)
   let n ← choose ℕ
@@ -876,18 +876,18 @@ noncomputable def dynamicWindowPSA' (A b V Ω ε : ℝ) (hε : 0 < ε) (hb : 0 <
     (a, ω, r, o) ← actualControl A b V Ω ε pMeasured d o s sMeasured ω r
     let aActual ← pure a
     ((p, d, s, ω, o), _) ← actualDyn b V ε aActual r v p d o s ω
-  return { pos := p, dir := d, posObs := o, speed := s, ω, r, vObs := v }
+  return { robot := { pos := p, dir := d, speed := s, ω }, posObs := o, r, vObs := v }
 
 theorem dwpsa_eq (A b V Ω ε : ℝ) (hε : 0 < ε) (hb : 0 < b) (hV : 0 ≤ V)
     (p d o v : Vec2) (s ω r : ℝ) :
-    dynamicWindowPSA A b V Ω ε p d o v s ω r = dynamicWindowPSA' A b V Ω ε hε hb hV p d o v s ω r := by
+    dynamicWindowPSA A b V Ω ε ⟨p, d, s, ω⟩ o v r = dynamicWindowPSA' A b V Ω ε hε hb hV p d o v s ω r := by
   rfl
 
 theorem dynamicWindowPSA_safe_sq :
     ∀ A b V Ω ε p d o v s ω r,
       Bounds A b V ε → InitialSq p d o s →
-        ∀ res ∈ SetM.run (dynamicWindowPSA A b V Ω ε p d o v s ω r),
-          PassiveSafeSq res.pos res.posObs res.speed := by
+        ∀ res ∈ SetM.run (dynamicWindowPSA A b V Ω ε ⟨p, d, s, ω⟩ o v r),
+          PassiveSafeSq res.robot.pos res.posObs res.robot.speed := by
   intro A b V Ω ε p d o v s ω r hbounds hinit res hrun
   rw [dwpsa_eq A b V Ω ε hbounds.2.2.2 hbounds.2.1 hbounds.2.2.1] at hrun
   exact passive_separated b V hbounds.2.1 hbounds.2.2.1 _ _ _ _
@@ -1039,7 +1039,7 @@ noncomputable def reactionDyn (_A _b _V ε a r : ℝ) (v p d o : Vec2) (s ω t :
 noncomputable def dynamicWindowPSNS' (A b V Ω ε : ℝ) (hA : 0 ≤ A) (hb : 0 < b) (hV : 0 ≤ V)
     (hε : 0 ≤ ε) (p d o v : Vec2) (s ω r : ℝ) : SetM Result
     requires PassiveInv b V p d o s
-    ensures res => PassiveInv b V res.pos res.dir res.posObs res.speed
+    ensures res => PassiveInv b V res.robot.pos res.robot.dir res.posObs res.robot.speed
     := do
   let mut (p, d, o, s, ω, r, v, a) := (p, d, o, s, ω, r, v, 0)
   let n ← choose ℕ
@@ -1052,7 +1052,7 @@ noncomputable def dynamicWindowPSNS' (A b V Ω ε : ℝ) (hA : 0 ≤ A) (hb : 0 
         invariant _pref _suff => ReactionInv A b V ε a p d o s ω t do
       v ← ctrl_obs V
       ((p, d, s, ω, o), t) ← reactionDyn A b V ε a r v p d o s ω t
-  return { pos := p, dir := d, posObs := o, speed := s, ω, r, vObs := v }
+  return { robot := { pos := p, dir := d, speed := s, ω }, posObs := o, r, vObs := v }
 where finally
   | spec =>
     all_goals apply reaction_passive A b V ε _ hA hb hV
@@ -1060,15 +1060,15 @@ where finally
 
 theorem dwpsns_eq (A b V Ω ε : ℝ) (hA : 0 ≤ A) (hb : 0 < b) (hV : 0 ≤ V)
     (hε : 0 ≤ ε) (p d o v : Vec2) (s ω r : ℝ) :
-    dynamicWindowPSNS A b V Ω ε p d o v s ω r = dynamicWindowPSNS' A b V Ω ε hA hb hV hε p d o v s ω r := by
+    dynamicWindowPSNS A b V Ω ε ⟨p, d, s, ω⟩ o v r = dynamicWindowPSNS' A b V Ω ε hA hb hV hε p d o v s ω r := by
   rfl
 
 /-- Journal Theorem 9 / archive "Passive safety for asynchronous controllers". -/
 theorem dynamicWindowPSNS_safe_sq :
     ∀ A b V Ω ε p d o v s ω r,
       Bounds A b V ε → InitialSq p d o s →
-        ∀ res ∈ SetM.run (dynamicWindowPSNS A b V Ω ε p d o v s ω r),
-          PassiveSafeSq res.pos res.posObs res.speed := by
+        ∀ res ∈ SetM.run (dynamicWindowPSNS A b V Ω ε ⟨p, d, s, ω⟩ o v r),
+          PassiveSafeSq res.robot.pos res.posObs res.robot.speed := by
   intro A b V Ω ε p d o v s ω r hbounds hinit res hrun
   rw [dwpsns_eq A b V Ω ε hbounds.1 hbounds.2.1 hbounds.2.2.1 hbounds.2.2.2.le] at hrun
   exact passive_separated b V hbounds.2.1 hbounds.2.2.1 _ _ _ _
@@ -1293,8 +1293,8 @@ noncomputable def dynamicWindowPOS' (A b V Ω ε γ : ℝ) (hA : 0 ≤ A) (hb : 
     (p d o v : Vec2) (s ω r β : ℝ) (visible : Bool) :
     SetM OrientationResult
     requires OrientationInv b V γ p d o s r β visible ∧ (0 < s → ω * r = s)
-    ensures res => OrientationInv b V γ res.pos res.dir res.posObs res.speed res.r res.β res.visible ∧
-      (0 < res.speed → res.ω * res.r = res.speed)
+    ensures res => OrientationInv b V γ res.robot.pos res.robot.dir res.posObs res.robot.speed res.r res.β res.visible ∧
+      (0 < res.robot.speed → res.robot.ω * res.r = res.robot.speed)
     := do
   let mut (p, d, o, s, ω, r, v, β, visible, a) := (p, d, o, s, ω, r, v, β, visible, 0)
   let n ← choose ℕ
@@ -1303,11 +1303,11 @@ noncomputable def dynamicWindowPOS' (A b V Ω ε γ : ℝ) (hA : 0 ≤ A) (hb : 
     v ← ctrl_obs V
     (a, ω, r, o, β, visible) ← orientControl A b V Ω ε γ p d o s ω r β visible
     ((p, d, o, s, ω, β), _) ← orientStep A b V ε γ a r visible v p d o s ω β
-  return { pos := p, dir := d, posObs := o, speed := s, ω, r, vObs := v, β, visible }
+  return { robot := { pos := p, dir := d, speed := s, ω }, posObs := o, r, vObs := v, β, visible }
 
 theorem dwpos_eq (A b V Ω ε γ : ℝ) (hA : 0 ≤ A) (hb : 0 < b) (hV : 0 ≤ V)
     (p d o v : Vec2) (s ω r β : ℝ) (visible : Bool) :
-    dynamicWindowPOS A b V Ω ε γ p d o v s ω r β visible =
+    dynamicWindowPOS A b V Ω ε γ ⟨p, d, s, ω⟩ o v r β visible =
       dynamicWindowPOS' A b V Ω ε γ hA hb hV p d o v s ω r β visible := by rfl
 
 theorem orientation_safe (b V γ : ℝ) (hb : 0 < b) (hV : 0 ≤ V)
@@ -1332,8 +1332,8 @@ theorem dynamicWindowPOS_safe_sq :
     ∀ A b V Ω ε γ p d o v s ω r β visible,
       Bounds A b V ε → 0 < γ →
       (InitialSq p d o s ∧ β = 0 ∧ r ≠ 0) →
-        ∀ res ∈ SetM.run (dynamicWindowPOS A b V Ω ε γ p d o v s ω r β visible),
-          0 < res.speed → 0 < distanceSq res.pos res.posObs ∨
+        ∀ res ∈ SetM.run (dynamicWindowPOS A b V Ω ε γ ⟨p, d, s, ω⟩ o v r β visible),
+          0 < res.robot.speed → 0 < distanceSq res.robot.pos res.posObs ∨
             (res.visible = false ∧ |res.β| < γ) := by
   intro A b V Ω ε γ p d o v s ω r β visible hbounds _hγ hinit res hrun
   rw [dwpos_eq A b V Ω ε γ hbounds.1 hbounds.2.1 hbounds.2.2.1] at hrun
@@ -1458,7 +1458,7 @@ noncomputable def dynamicWindowPFS' (A b bo τ V Ω ε : ℝ) (hA : 0 ≤ A) (hb
     (p d o v : Vec2) (s ω r : ℝ) : SetM Result
     requires FriendlyInv b V (friendlyMargin bo τ V) p d o s ∧ v 0 ^ 2 + v 1 ^ 2 ≤ V ^ 2
     ensures res =>
-      FriendlyInv b V (friendlyMargin bo τ V) res.pos res.dir res.posObs res.speed ∧
+      FriendlyInv b V (friendlyMargin bo τ V) res.robot.pos res.robot.dir res.posObs res.robot.speed ∧
         res.vObs 0 ^ 2 + res.vObs 1 ^ 2 ≤ V ^ 2
     := do
   let mut (p, d, o, s, ω, r, v, a) := (p, d, o, s, ω, r, v, 0)
@@ -1472,11 +1472,11 @@ noncomputable def dynamicWindowPFS' (A b bo τ V Ω ε : ℝ) (hA : 0 ≤ A) (hb
       friendlyControl A b V Ω ε (friendlyMargin bo τ V) pMeasured d o s sMeasured ω r
     let aActual ← pure a
     ((p, d, s, ω, o), _) ← friendlyDyn A b V ε (friendlyMargin bo τ V) aActual r v p d o s ω
-  return { pos := p, dir := d, posObs := o, speed := s, ω, r, vObs := v }
+  return { robot := { pos := p, dir := d, speed := s, ω }, posObs := o, r, vObs := v }
 
 theorem dwpfs_eq (A b bo τ V Ω ε : ℝ) (hA : 0 ≤ A) (hb : 0 < b) (hV : 0 ≤ V)
     (p d o v : Vec2) (s ω r : ℝ) :
-    dynamicWindowPFS A b bo τ V Ω ε p d o v s ω r = dynamicWindowPFS' A b bo τ V Ω ε hA hb hV p d o v s ω r := by
+    dynamicWindowPFS A b bo τ V Ω ε ⟨p, d, s, ω⟩ o v r = dynamicWindowPFS' A b bo τ V Ω ε hA hb hV p d o v s ω r := by
   rfl
 
 /-! Successful finite runs are needed for the archive's diamond modalities.
@@ -1632,8 +1632,8 @@ theorem obstacle_friendly_stop (bo τ V ε : ℝ) (p o v do_ : Vec2) (so : ℝ)
 theorem dynamicWindowPFS_safe_sq :
     ∀ A b bo τ V Ω ε p d o v s ω r,
       Bounds A b V ε → 0 ≤ τ → 0 < bo → FriendlyInitialSq bo τ V p d o v s →
-        ∀ res ∈ SetM.run (dynamicWindowPFS A b bo τ V Ω ε p d o v s ω r),
-          PassiveFriendlySafeSq bo τ V ε res.pos res.posObs res.vObs res.speed := by
+        ∀ res ∈ SetM.run (dynamicWindowPFS A b bo τ V Ω ε ⟨p, d, s, ω⟩ o v r),
+          PassiveFriendlySafeSq bo τ V ε res.robot.pos res.posObs res.vObs res.robot.speed := by
   intro A b bo τ V Ω ε p d o v s ω r hbounds hτ hbo hinit res hrun
   rw [dwpfs_eq A b bo τ V Ω ε hbounds.1 hbounds.2.1 hbounds.2.2.1] at hrun
   have hinv := (dynamicWindowPFS'.spec A b bo τ V Ω ε hbounds.1 hbounds.2.1 hbounds.2.2.1
@@ -1646,7 +1646,7 @@ theorem dynamicWindowPFS_safe_sq :
     apply clearance_sq (friendlyMargin bo τ V) _ _
       (add_nonneg (div_nonneg (sq_nonneg V) (by positivity)) (mul_nonneg hτ hbounds.2.2.1))
     have hclear := hinv.1.2.2 hpos
-    have hstop : 0 ≤ stopDist b res.speed :=
+    have hstop : 0 ≤ stopDist b res.robot.speed :=
       div_nonneg (sq_nonneg _) (mul_nonneg (by norm_num) hbounds.2.1.le)
     have hmove := div_nonneg (mul_nonneg hbounds.2.2.1 hinv.1.1) hbounds.2.1.le
     linarith
@@ -2485,7 +2485,7 @@ noncomputable def dynamicWindowNobs' (A b Ω ε : ℝ) (obsIds : Set Obstacle) (
     (hb : 0 < b) (hε : 0 < ε) (hV : ∀ i ∈ obsIds, 0 ≤ Vobs i) :
     SetM NobsResult
     requires PhysicalInv b obsIds Vobs pos dir posObs speed ∧ VelocityBounds obsIds Vobs vObs
-    ensures res => PhysicalInv b obsIds Vobs res.pos res.dir res.posObs res.speed ∧ VelocityBounds obsIds Vobs res.vObs
+    ensures res => PhysicalInv b obsIds Vobs res.robot.pos res.robot.dir res.posObs res.robot.speed ∧ VelocityBounds obsIds Vobs res.vObs
     := do
   let mut (pos, dir, posObs, speed, ω, r, vObs, a) := (pos, dir, posObs, speed, ω, r, vObs, 0)
   let n ← choose ℕ
@@ -2494,12 +2494,12 @@ noncomputable def dynamicWindowNobs' (A b Ω ε : ℝ) (obsIds : Set Obstacle) (
     vObs ← ctrl_obstacles obsIds Vobs vObs
     (a, ω, r) ← robotControl A b Ω ε obsIds Vobs pos dir posObs speed ω r
     ((pos, dir, speed, ω), posObs, _) ← dynamics b ε a r obsIds Vobs vObs pos dir posObs speed ω
-  return { pos := pos, dir := dir, posObs := posObs, speed := speed, ω, r, vObs := vObs }
+  return { robot := { pos, dir, speed, ω }, posObs, vObs, r }
 
 theorem dynamicWindowNobs_eq (A b Ω ε : ℝ) (obsIds : Set Obstacle) (Vobs : Obstacle → ℝ)
     (pos dir : Vec2) (posObs vObs : Obstacle → Vec2) (speed ω r : ℝ)
     (hb : 0 < b) (hε : 0 < ε) (hV : ∀ i ∈ obsIds, 0 ≤ Vobs i) :
-    dynamicWindowNobs A b Ω ε obsIds Vobs pos dir posObs vObs speed ω r = dynamicWindowNobs' A b Ω ε obsIds Vobs pos dir posObs vObs speed ω r hb hε hV := by rfl
+    dynamicWindowNobs A b Ω ε obsIds Vobs ⟨pos, dir, speed, ω⟩ posObs vObs r = dynamicWindowNobs' A b Ω ε obsIds Vobs pos dir posObs vObs speed ω r hb hε hV := by rfl
 
 /-- Journal Theorem 10, with initial bounds on the tracked obstacles' velocities. -/
 theorem dynamicWindowNobs_safe_sq :
@@ -2507,8 +2507,8 @@ theorem dynamicWindowNobs_safe_sq :
       (pos dir : Vec2) (posObs vObs : Obstacle → Vec2) speed ω r,
       (0 ≤ A ∧ 0 < b ∧ 0 ≤ Ω ∧ 0 < ε) → (∀ i ∈ obsIds, 0 ≤ Vobs i) →
       (speed = 0 ∧ r ≠ 0 ∧ UnitDirectionSq dir) → (∀ i ∈ obsIds, ‖vObs i‖ ≤ Vobs i) →
-        ∀ res ∈ SetM.run (dynamicWindowNobs A b Ω ε obsIds Vobs pos dir posObs vObs speed ω r),
-          res.speed ≠ 0 → ∀ i ∈ obsIds, 0 < infNorm (res.pos - res.posObs i) := by
+        ∀ res ∈ SetM.run (dynamicWindowNobs A b Ω ε obsIds Vobs ⟨pos, dir, speed, ω⟩ posObs vObs r),
+          res.robot.speed ≠ 0 → ∀ i ∈ obsIds, 0 < infNorm (res.robot.pos - res.posObs i) := by
   intro A b Ω ε obsIds Vobs pos dir posObs vObs speed ω r hbounds hV hinit hv res hrun hspeed i hi
   rw [dynamicWindowNobs_eq A b Ω ε obsIds Vobs pos dir posObs vObs speed ω r hbounds.2.1 hbounds.2.2.2 hV] at hrun
   have hstart : PhysicalInv b obsIds Vobs pos dir posObs speed ∧ VelocityBounds obsIds Vobs vObs := by
@@ -2516,9 +2516,9 @@ theorem dynamicWindowNobs_safe_sq :
     exact ⟨⟨le_rfl, hd, by simp⟩, hv⟩
   have hinv := (dynamicWindowNobs'.spec A b Ω ε obsIds Vobs pos dir posObs vObs speed ω r hbounds.2.1 hbounds.2.2.2 hV).le_wp
     hstart res hrun
-  have hpos : 0 < res.speed := lt_of_le_of_ne hinv.1.1 hspeed.symm
+  have hpos : 0 < res.robot.speed := lt_of_le_of_ne hinv.1.1 hspeed.symm
   have hclear := hinv.1.2.2 i hi hpos
-  have hstop : 0 ≤ stopDist b res.speed :=
+  have hstop : 0 ≤ stopDist b res.robot.speed :=
     div_nonneg (sq_nonneg _) (mul_nonneg (by norm_num) hbounds.2.1.le)
   have hmove := div_nonneg (mul_nonneg (hV i hi) hinv.1.1) hbounds.2.1.le
   linarith
@@ -2537,32 +2537,33 @@ def UnitDirection (dir : Vec2) : Prop := ‖dir‖ = 1
 /-- The robot is stopped, apart from the obstacle, with a unit heading: the initial state of
 archive Theorems 1, 2 and 5--9. -/
 @[reducible]
-def Initial (pos dir posObs : Vec2) (speed : ℝ) : Prop :=
-  speed = 0 ∧ 0 < ‖pos - posObs‖ ∧ UnitDirection dir
+def Initial (robot : Robot) (posObs : Vec2) : Prop :=
+  robot.speed = 0 ∧ 0 < ‖robot.pos - posObs‖ ∧ UnitDirection robot.dir
 
 /-- Passive safety, journal (26): no collision while the robot drives. -/
 @[reducible]
-def PassiveSafe (pos posObs : Vec2) (speed : ℝ) : Prop := 0 < speed → 0 < ‖pos - posObs‖
+def PassiveSafe (robot : Robot) (posObs : Vec2) : Prop :=
+  0 < robot.speed → 0 < ‖robot.pos - posObs‖
 
 /-- The initial state of archive Theorem 3: the robot is stopped with a unit heading, the
 obstacle is beyond its stopping distance `η_obs`, and its velocity is bounded. -/
 @[reducible]
-def FriendlyInitial (bObs τ Vobs : ℝ) (pos dir posObs vObs : Vec2) (speed : ℝ) : Prop :=
-  speed = 0 ∧ friendlyMargin bObs τ Vobs < infNorm (pos - posObs) ∧
-    ‖vObs‖ ≤ Vobs ∧ UnitDirection dir
+def FriendlyInitial (bObs τ Vobs : ℝ) (robot : Robot) (posObs vObs : Vec2) : Prop :=
+  robot.speed = 0 ∧ friendlyMargin bObs τ Vobs < infNorm (robot.pos - posObs) ∧
+    ‖vObs‖ ≤ Vobs ∧ UnitDirection robot.dir
 
 /-- Passive-friendly safety, journal `ψ_pfs`. While driving, the robot keeps the obstacle's
 stopping distance `η_obs`. From such a clearance, the refined obstacle of Model 5, moving with
 the speed and direction of its current velocity, can come to a stop without a collision
 (journal (35)); the robot does not move in that program. -/
 @[reducible]
-def PassiveFriendlySafe (bObs τ Vobs ε : ℝ) (pos posObs vObs : Vec2) (speed : ℝ) : Prop :=
-  (0 < speed → friendlyMargin bObs τ Vobs < ‖pos - posObs‖) ∧
+def PassiveFriendlySafe (bObs τ Vobs ε : ℝ) (robot : Robot) (posObs vObs : Vec2) : Prop :=
+  (0 < robot.speed → friendlyMargin bObs τ Vobs < ‖robot.pos - posObs‖) ∧
   (∀ (speedObs : ℝ) (dirObs : Vec2),
     speedObs = ‖vObs‖ → speedObs • dirObs = vObs →
-      friendlyMargin bObs τ Vobs < ‖pos - posObs‖ →
+      friendlyMargin bObs τ Vobs < ‖robot.pos - posObs‖ →
       ∃ res ∈ SetM.run (obstacleProg bObs Vobs ε dirObs posObs speedObs),
-        0 < ‖pos - res.1‖ ∧ res.2 = 0)
+        0 < ‖robot.pos - res.1‖ ∧ res.2 = 0)
 
 theorem norm_sq_vec2 (v : Vec2) : ‖v‖ ^ 2 = v 0 ^ 2 + v 1 ^ 2 := by
   simp [EuclideanSpace.real_norm_sq_eq, Fin.sum_univ_two]
@@ -2585,128 +2586,128 @@ theorem unitDirection_iff (d : Vec2) : UnitDirection d ↔ UnitDirectionSq d := 
   exact ⟨fun h => by rw [h]; norm_num,
     fun h => (pow_eq_one_iff_of_nonneg (norm_nonneg d) two_ne_zero).mp h⟩
 
-theorem initial_sq {p d o : Vec2} {s : ℝ} (h : Initial p d o s) : InitialSq p d o s :=
-  ⟨h.1, (norm_sub_pos_iff p o).mp h.2.1, (unitDirection_iff d).mp h.2.2⟩
+theorem initial_sq {robot : Robot} {o : Vec2} (h : Initial robot o) :
+    InitialSq robot.pos robot.dir o robot.speed :=
+  ⟨h.1, (norm_sub_pos_iff _ o).mp h.2.1, (unitDirection_iff _).mp h.2.2⟩
 
-theorem passiveSafe_of_sq {p o : Vec2} {s : ℝ} (h : PassiveSafeSq p o s) : PassiveSafe p o s :=
-  fun hs => (norm_sub_pos_iff p o).mpr (h hs)
+theorem passiveSafe_of_sq {robot : Robot} {o : Vec2}
+    (h : PassiveSafeSq robot.pos o robot.speed) : PassiveSafe robot o :=
+  fun hs => (norm_sub_pos_iff _ o).mpr (h hs)
 
 theorem friendlyMargin_nonneg {bo τ V : ℝ} (hbo : 0 < bo) (hτ : 0 ≤ τ) (hV : 0 ≤ V) :
     0 ≤ friendlyMargin bo τ V :=
   add_nonneg (div_nonneg (sq_nonneg _) (by linarith)) (mul_nonneg hτ hV)
 
-theorem friendlyInitial_sq {bo τ V : ℝ} {p d o v : Vec2} {s : ℝ}
-    (h : FriendlyInitial bo τ V p d o v s) : FriendlyInitialSq bo τ V p d o v s :=
+theorem friendlyInitial_sq {bo τ V : ℝ} {robot : Robot} {o v : Vec2}
+    (h : FriendlyInitial bo τ V robot o v) :
+    FriendlyInitialSq bo τ V robot.pos robot.dir o v robot.speed :=
   ⟨h.1, h.2.1, by rw [← norm_sq_vec2]; exact pow_le_pow_left₀ (norm_nonneg _) h.2.2.1 2,
-    (unitDirection_iff d).mp h.2.2.2⟩
+    (unitDirection_iff _).mp h.2.2.2⟩
 
 theorem passiveFriendlySafe_of_sq {bo τ V ε : ℝ} (hfm : 0 ≤ friendlyMargin bo τ V)
-    {p o v : Vec2} {s : ℝ} (h : PassiveFriendlySafeSq bo τ V ε p o v s) :
-    PassiveFriendlySafe bo τ V ε p o v s := by
-  refine ⟨fun hs => (lt_norm_sub_iff hfm p o).mpr (h.1 hs), ?_⟩
+    {robot : Robot} {o v : Vec2} (h : PassiveFriendlySafeSq bo τ V ε robot.pos o v robot.speed) :
+    PassiveFriendlySafe bo τ V ε robot o v := by
+  refine ⟨fun hs => (lt_norm_sub_iff hfm _ o).mpr (h.1 hs), ?_⟩
   intro so do_ hso hdir hclear
   obtain ⟨res, hres, hsep, hstop⟩ := h.2 so do_
-    ⟨hso ▸ norm_nonneg _, by rw [hso, norm_sq_vec2], hdir, (lt_norm_sub_iff hfm p o).mp hclear⟩
-  exact ⟨res, hres, (norm_sub_pos_iff p res.1).mpr hsep, hstop⟩
+    ⟨hso ▸ norm_nonneg _, by rw [hso, norm_sq_vec2], hdir, (lt_norm_sub_iff hfm _ o).mp hclear⟩
+  exact ⟨res, hres, (norm_sub_pos_iff _ res.1).mpr hsep, hstop⟩
 
 theorem dynamicWindowSS_safe :
-    ∀ A b Ω ε pos dir posObs speed ω r,
-      Bounds A b 0 ε → Initial pos dir posObs speed →
-        ∀ res ∈ SetM.run (dynamicWindowSS A b Ω ε pos dir posObs speed ω r),
-          0 < ‖res.pos - res.posObs‖ := by
-  intro A b Ω ε p d o s ω r hB hI res hres
+    ∀ A b Ω ε robot posObs r,
+      Bounds A b 0 ε → Initial robot posObs →
+        ∀ res ∈ SetM.run (dynamicWindowSS A b Ω ε robot posObs r),
+          0 < ‖res.robot.pos - res.posObs‖ := by
+  intro A b Ω ε ⟨p, d, s, ω⟩ o r hB hI res hres
   exact (norm_sub_pos_iff _ _).mpr
     (dynamicWindowSS_safe_sq A b Ω ε p d o s ω r hB (initial_sq hI) res hres)
 
 theorem dynamicWindowPS_safe :
-    ∀ A b Vobs Ω ε pos dir posObs vObs speed ω r,
-      Bounds A b Vobs ε → Initial pos dir posObs speed →
-        ∀ res ∈ SetM.run (dynamicWindowPS A b Vobs Ω ε pos dir posObs vObs speed ω r),
-          PassiveSafe res.pos res.posObs res.speed := by
-  intro A b V Ω ε p d o v s ω r hB hI res hres
+    ∀ A b Vobs Ω ε robot posObs vObs r,
+      Bounds A b Vobs ε → Initial robot posObs →
+        ∀ res ∈ SetM.run (dynamicWindowPS A b Vobs Ω ε robot posObs vObs r),
+          PassiveSafe res.robot res.posObs := by
+  intro A b V Ω ε ⟨p, d, s, ω⟩ o v r hB hI res hres
   exact passiveSafe_of_sq
     (dynamicWindowPS_safe_sq A b V Ω ε p d o v s ω r hB (initial_sq hI) res hres)
 
 theorem dynamicWindowPFS_safe :
-    ∀ A b bObs τ Vobs Ω ε pos dir posObs vObs speed ω r,
-      Bounds A b Vobs ε → 0 ≤ τ → 0 < bObs → FriendlyInitial bObs τ Vobs pos dir posObs vObs speed →
-        ∀ res ∈ SetM.run (dynamicWindowPFS A b bObs τ Vobs Ω ε pos dir posObs vObs speed ω r),
-          PassiveFriendlySafe bObs τ Vobs ε res.pos res.posObs res.vObs res.speed := by
-  intro A b bo τ V Ω ε p d o v s ω r hB hτ hbo hI res hres
+    ∀ A b bObs τ Vobs Ω ε robot posObs vObs r,
+      Bounds A b Vobs ε → 0 ≤ τ → 0 < bObs → FriendlyInitial bObs τ Vobs robot posObs vObs →
+        ∀ res ∈ SetM.run (dynamicWindowPFS A b bObs τ Vobs Ω ε robot posObs vObs r),
+          PassiveFriendlySafe bObs τ Vobs ε res.robot res.posObs res.vObs := by
+  intro A b bo τ V Ω ε ⟨p, d, s, ω⟩ o v r hB hτ hbo hI res hres
   exact passiveFriendlySafe_of_sq (friendlyMargin_nonneg hbo hτ hB.2.2.1)
     (dynamicWindowPFS_safe_sq A b bo τ V Ω ε p d o v s ω r hB hτ hbo (friendlyInitial_sq hI)
       res hres)
 
 theorem dynamicWindowPOS_safe :
-    ∀ A b Vobs Ω ε γ pos dir posObs vObs speed ω r β visible,
+    ∀ A b Vobs Ω ε γ robot posObs vObs r β visible,
       Bounds A b Vobs ε → 0 < γ →
-      (Initial pos dir posObs speed ∧ β = 0 ∧ r ≠ 0) →
-        ∀ res ∈ SetM.run (dynamicWindowPOS A b Vobs Ω ε γ pos dir posObs vObs speed ω r β visible),
-          0 < res.speed → 0 < ‖res.pos - res.posObs‖ ∨
+      (Initial robot posObs ∧ β = 0 ∧ r ≠ 0) →
+        ∀ res ∈ SetM.run (dynamicWindowPOS A b Vobs Ω ε γ robot posObs vObs r β visible),
+          0 < res.robot.speed → 0 < ‖res.robot.pos - res.posObs‖ ∨
             (res.visible = false ∧ |res.β| < γ) := by
-  intro A b V Ω ε γ p d o v s ω r β vis hB hγ hI res hres hs
+  intro A b V Ω ε γ ⟨p, d, s, ω⟩ o v r β vis hB hγ hI res hres hs
   exact (dynamicWindowPOS_safe_sq A b V Ω ε γ p d o v s ω r β vis hB hγ
     ⟨initial_sq hI.1, hI.2⟩ res hres hs).imp_left (norm_sub_pos_iff _ _).mpr
 
 theorem dynamicWindowPSA_safe :
-    ∀ A b Vobs Ω ε pos dir posObs vObs speed ω r,
-      Bounds A b Vobs ε → Initial pos dir posObs speed →
-        ∀ res ∈ SetM.run (dynamicWindowPSA A b Vobs Ω ε pos dir posObs vObs speed ω r),
-          PassiveSafe res.pos res.posObs res.speed := by
-  intro A b V Ω ε p d o v s ω r hB hI res hres
+    ∀ A b Vobs Ω ε robot posObs vObs r,
+      Bounds A b Vobs ε → Initial robot posObs →
+        ∀ res ∈ SetM.run (dynamicWindowPSA A b Vobs Ω ε robot posObs vObs r),
+          PassiveSafe res.robot res.posObs := by
+  intro A b V Ω ε ⟨p, d, s, ω⟩ o v r hB hI res hres
   exact passiveSafe_of_sq
     (dynamicWindowPSA_safe_sq A b V Ω ε p d o v s ω r hB (initial_sq hI) res hres)
 
 theorem dynamicWindowPSLU_safe :
-    ∀ A b Vobs Ω ε Δp pos dir posObs vObs speed ω r,
-      Bounds A b Vobs ε → 0 ≤ Δp → Initial pos dir posObs speed →
-        ∀ res ∈ SetM.run (dynamicWindowPSLU A b Vobs Ω ε Δp pos dir posObs vObs speed ω r),
-          PassiveSafe res.pos res.posObs res.speed := by
-  intro A b V Ω ε Δp p d o v s ω r hB hΔ hI res hres
+    ∀ A b Vobs Ω ε Δp robot posObs vObs r,
+      Bounds A b Vobs ε → 0 ≤ Δp → Initial robot posObs →
+        ∀ res ∈ SetM.run (dynamicWindowPSLU A b Vobs Ω ε Δp robot posObs vObs r),
+          PassiveSafe res.robot res.posObs := by
+  intro A b V Ω ε Δp ⟨p, d, s, ω⟩ o v r hB hΔ hI res hres
   exact passiveSafe_of_sq
     (dynamicWindowPSLU_safe_sq A b V Ω ε Δp p d o v s ω r hB hΔ (initial_sq hI) res hres)
 
 theorem dynamicWindowPSAP_safe :
-    ∀ A b Vobs Ω ε Δa pos dir posObs vObs speed ω r,
-      Bounds A b Vobs ε → 0 < Δa → Δa ≤ 1 → Initial pos dir posObs speed →
-        ∀ res ∈ SetM.run (dynamicWindowPSAP A b Vobs Ω ε Δa pos dir posObs vObs speed ω r),
-          PassiveSafe res.pos res.posObs res.speed := by
-  intro A b V Ω ε Δa p d o v s ω r hB hΔ hΔ1 hI res hres
+    ∀ A b Vobs Ω ε Δa robot posObs vObs r,
+      Bounds A b Vobs ε → 0 < Δa → Δa ≤ 1 → Initial robot posObs →
+        ∀ res ∈ SetM.run (dynamicWindowPSAP A b Vobs Ω ε Δa robot posObs vObs r),
+          PassiveSafe res.robot res.posObs := by
+  intro A b V Ω ε Δa ⟨p, d, s, ω⟩ o v r hB hΔ hΔ1 hI res hres
   exact passiveSafe_of_sq
     (dynamicWindowPSAP_safe_sq A b V Ω ε Δa p d o v s ω r hB hΔ hΔ1 (initial_sq hI) res hres)
 
 theorem dynamicWindowPSVU_safe :
-    ∀ A b Vobs Ω ε Δs pos dir posObs vObs speed ω r,
-      Bounds A b Vobs ε → 0 ≤ Δs → Initial pos dir posObs speed →
-        ∀ res ∈ SetM.run (dynamicWindowPSVU A b Vobs Ω ε Δs pos dir posObs vObs speed ω r),
-          PassiveSafe res.pos res.posObs res.speed := by
-  intro A b V Ω ε Δs p d o v s ω r hB hΔ hI res hres
+    ∀ A b Vobs Ω ε Δs robot posObs vObs r,
+      Bounds A b Vobs ε → 0 ≤ Δs → Initial robot posObs →
+        ∀ res ∈ SetM.run (dynamicWindowPSVU A b Vobs Ω ε Δs robot posObs vObs r),
+          PassiveSafe res.robot res.posObs := by
+  intro A b V Ω ε Δs ⟨p, d, s, ω⟩ o v r hB hΔ hI res hres
   exact passiveSafe_of_sq
     (dynamicWindowPSVU_safe_sq A b V Ω ε Δs p d o v s ω r hB hΔ (initial_sq hI) res hres)
 
 theorem dynamicWindowPSNS_safe :
-    ∀ A b Vobs Ω ε pos dir posObs vObs speed ω r,
-      Bounds A b Vobs ε → Initial pos dir posObs speed →
-        ∀ res ∈ SetM.run (dynamicWindowPSNS A b Vobs Ω ε pos dir posObs vObs speed ω r),
-          PassiveSafe res.pos res.posObs res.speed := by
-  intro A b V Ω ε p d o v s ω r hB hI res hres
+    ∀ A b Vobs Ω ε robot posObs vObs r,
+      Bounds A b Vobs ε → Initial robot posObs →
+        ∀ res ∈ SetM.run (dynamicWindowPSNS A b Vobs Ω ε robot posObs vObs r),
+          PassiveSafe res.robot res.posObs := by
+  intro A b V Ω ε ⟨p, d, s, ω⟩ o v r hB hI res hres
   exact passiveSafe_of_sq
     (dynamicWindowPSNS_safe_sq A b V Ω ε p d o v s ω r hB (initial_sq hI) res hres)
-
-namespace Theorem10
 
 /-- Journal Theorem 10, with initial bounds on the tracked obstacles' velocities. -/
 theorem dynamicWindowNobs_safe :
     ∀ A b Ω ε (obsIds : Set Obstacle) (Vobs : Obstacle → ℝ)
-      (pos dir : Vec2) (posObs vObs : Obstacle → Vec2) speed ω r,
+      (robot : Robot) (posObs vObs : Obstacle → Vec2) r,
       (0 ≤ A ∧ 0 < b ∧ 0 ≤ Ω ∧ 0 < ε) → (∀ i ∈ obsIds, 0 ≤ Vobs i) →
-      (speed = 0 ∧ r ≠ 0 ∧ UnitDirection dir) → (∀ i ∈ obsIds, ‖vObs i‖ ≤ Vobs i) →
-        ∀ res ∈ SetM.run (dynamicWindowNobs A b Ω ε obsIds Vobs pos dir posObs vObs speed ω r),
-          res.speed ≠ 0 → ∀ i ∈ obsIds, 0 < infNorm (res.pos - res.posObs i) := by
-  intro A b Ω ε obsIds Vobs pos dir posObs vObs speed ω r hB hV hI
-  exact dynamicWindowNobs_safe_sq A b Ω ε obsIds Vobs pos dir posObs vObs speed ω r hB hV
-    ⟨hI.1, hI.2.1, (unitDirection_iff dir).mp hI.2.2⟩
-
-end Theorem10
+      (robot.speed = 0 ∧ r ≠ 0 ∧ UnitDirection robot.dir) →
+      (∀ i ∈ obsIds, ‖vObs i‖ ≤ Vobs i) →
+        ∀ res ∈ SetM.run (dynamicWindowNobs A b Ω ε obsIds Vobs robot posObs vObs r),
+          res.robot.speed ≠ 0 → ∀ i ∈ obsIds, 0 < infNorm (res.robot.pos - res.posObs i) := by
+  intro A b Ω ε obsIds Vobs ⟨pos, dir, speed, ω⟩ posObs vObs r hB hV hI
+  exact Theorem10.dynamicWindowNobs_safe_sq A b Ω ε obsIds Vobs pos dir posObs vObs speed ω r
+    hB hV ⟨hI.1, hI.2.1, (unitDirection_iff dir).mp hI.2.2⟩
 
 end IJRR17
