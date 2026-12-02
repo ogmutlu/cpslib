@@ -14,11 +14,13 @@ independently. The conservative proof follows the braking-margin invariant in
 distance in both buildup branches, including their common boundary, and treats
 saturated braking separately. Finite-loop invariants compose those analytic steps.
 
-The literal signed differential quantifiers imply zero track-change bounds and
-constant slope and curve maps. These consequences simplify the refined estimates;
-the proofs still establish safety of the continuous evolutions. The Taylor proof
-uses a scalar comparison argument and decreasing Davis resistance. The freight
-corollary specializes the resulting abstract Taylor theorem.
+The track-aware proofs follow the artifacts' differential cuts for free driving: speed
+first stays below the conservative bound `baseUpperVelocity`, so slope and curve rise by
+at most `hmax` and `ccft` times that speed per unit time (`LimitedTrackChange` at the
+train's nonnegative speed). They therefore stay below `upperSlope` and `upperCurve`,
+which bounds the acceleration by `upperAcceleration`. The Taylor proof additionally
+uses that Davis resistance decreases with speed. The freight corollary specializes the
+abstract Taylor theorem.
 -/
 
 open CPSLib
@@ -33,8 +35,11 @@ set_option experimental.intrinsic true
 noncomputable section
 
 /--
-Common constant and track-map assumptions, Eq. (6) and `conditionsOnConsts`.
-Smoothness makes dL's interpretation of uninterpreted function symbols explicit.
+Assumptions on the constants and track maps shared by all controllers: the locomotive
+can accelerate, the brakes overcome the steepest downhill slope `ms`, Davis resistance
+decelerates, air brakes decelerate and build up, slope is bounded by `ms`, and curves
+only decelerate. Smoothness makes dL's interpretation of the uninterpreted track maps
+explicit. (see Eq. (6))
 -/
 @[reducible]
 def Bounds (params : Parameters) (track : Track) : Prop :=
@@ -44,20 +49,23 @@ def Bounds (params : Parameters) (track : Track) : Prop :=
     (∀ p, |track.slope p| ≤ params.ms) ∧ (∀ p, track.curve p ≤ 0) ∧ track.Smooth
 
 /--
-The artifact's `limitedTrackChange`, preserving both unrestricted real quantifiers.
-For a smooth unary map, the differential term `(slope(x))'` evaluates to
-`deriv slope x * x'`, and likewise for curvature. No sign restriction is added
-to `x'`, and the right-hand side retains signed `x'` rather than its absolute value.
+Track changes are gradual: while the train moves at speed `x' ≥ 0`, slope and curve change
+at a rate of at most `hmax * x'` and `ccft * x'`. (see Eq. (9))
+
+The paper and the artifact quantify over all `x'`, including negative ones. That forces
+`hmax = ccft = 0` and constant track maps. The artifact's proof only uses the premise with
+`x'` the train's speed, which is nonnegative, so `0 ≤ x'` is added here. In dL, the
+differential `(slope(x))'` of a smooth map is `deriv slope x * x'`.
 -/
 @[reducible]
 def LimitedTrackChange (params : Parameters) (track : Track) : Prop :=
-  (∀ x' x : ℝ, |deriv track.slope x * x'| ≤ params.hmax * x') ∧
-    (∀ x' x : ℝ, |deriv track.curve x * x'| ≤ params.ccft * x')
+  (∀ x' x : ℝ, 0 ≤ x' → |deriv track.slope x * x'| ≤ params.hmax * x') ∧
+    (∀ x' x : ℝ, 0 ≤ x' → |deriv track.curve x * x'| ≤ params.ccft * x')
 
 /--
-Track-aware assumptions of `conditionsOnConsts` and `limitedTrackChange` in the
-slope, air-brake, and Taylor artifacts. The signed differential-symbol quantifiers
-are preserved through `LimitedTrackChange`, without replacing the artifact's premise.
+The assumptions of the track-aware controllers: in addition to `Bounds`, the locomotive
+overcomes the steepest uphill slope and curve, curve acceleration is bounded below by
+`mc`, and track changes are gradual. (see Eq. (9))
 -/
 @[reducible]
 def TrackBounds (params : Parameters) (track : Track) : Prop :=
@@ -66,12 +74,15 @@ def TrackBounds (params : Parameters) (track : Track) : Prop :=
     0 ≤ params.hmax ∧ params.mc ≤ 0 ∧ 0 ≤ params.ccft ∧
     (∀ p, params.mc ≤ track.curve p) ∧ LimitedTrackChange params track
 
-/-- Initial nonnegative speed, released air brakes, and strict immediate braking margin. -/
+/--
+The train initially moves forward with released air brakes, and could stop before `e`
+by braking immediately, according to the braking distance `brakeDist`. (see Eq. (6))
+-/
 @[reducible]
 def Initial (brakeDist : ℝ → ℝ) (e : ℝ) (train : Train) : Prop :=
   0 ≤ train.v ∧ train.ab = 0 ∧ train.mb = 0 ∧ brakeDist train.v < e - train.p
 
-/-- The safety postcondition in all five paper claims. -/
+/-- The train is strictly before the end of its movement authority. -/
 @[reducible]
 def WithinAuthority (e : ℝ) (train : Train) : Prop := 0 < e - train.p
 
@@ -80,10 +91,10 @@ namespace Braking
 private theorem ramp_facts (params : Parameters) (v ab : ℝ)
     (hb : 0 < params.bmax - params.ms) (hm : params.mp < 0)
     (hv : 0 ≤ v) (ha : ab ≤ 0) :
-    0 ≤ rampStoppingTime params v ab ∧
-      v - (params.bmax - params.ms - ab) * rampStoppingTime params v ab +
-        params.mp / 2 * rampStoppingTime params v ab ^ 2 = 0 ∧
-      0 < params.bmax - params.ms - ab - params.mp * rampStoppingTime params v ab := by
+    0 ≤ buildupStoppingTime params v ab ∧
+      v - (params.bmax - params.ms - ab) * buildupStoppingTime params v ab +
+        params.mp / 2 * buildupStoppingTime params v ab ^ 2 = 0 ∧
+      0 < params.bmax - params.ms - ab - params.mp * buildupStoppingTime params v ab := by
   set b := params.bmax - params.ms - ab
   have hb' : 0 < b := by dsimp [b]; linarith
   have hd : 0 < b ^ 2 - 2 * params.mp * v := by
@@ -91,12 +102,12 @@ private theorem ramp_facts (params : Parameters) (v ab : ℝ)
   have hs := Real.sq_sqrt hd.le
   have hz := Real.sqrt_nonneg (b ^ 2 - 2 * params.mp * v)
   have hbz : b ≤ Real.sqrt (b ^ 2 - 2 * params.mp * v) := by nlinarith
-  have hr : params.mp * rampStoppingTime params v ab =
+  have hr : params.mp * buildupStoppingTime params v ab =
       b - Real.sqrt (b ^ 2 - 2 * params.mp * v) := by
-    simp [rampStoppingTime, b, abs_of_nonneg hz, hm.ne, mul_div_cancel₀]
-  have hr0 : 0 ≤ rampStoppingTime params v ab := by nlinarith
+    simp [buildupStoppingTime, b, abs_of_nonneg hz, hm.ne, mul_div_cancel₀]
+  have hr0 : 0 ≤ buildupStoppingTime params v ab := by nlinarith
   refine ⟨hr0, ?_, ?_⟩
-  · nlinarith [sq_nonneg (params.mp * rampStoppingTime params v ab - b)]
+  · nlinarith [sq_nonneg (params.mp * buildupStoppingTime params v ab - b)]
   · nlinarith
 
 private def airFormula (params : Parameters) (v ab t : ℝ) : ℝ :=
@@ -147,18 +158,18 @@ private theorem air_deriv (params : Parameters)
     (fun y => (params.bmax - params.ms - ab y -
       Real.sqrt ((params.bmax - params.ms - ab y) ^ 2 - 2 * params.mp * v y)) /
         params.mp) _ s x at hr
-  have hrfun : (fun y => rampStoppingTime params (v y) (ab y)) =
+  have hrfun : (fun y => buildupStoppingTime params (v y) (ab y)) =
       (fun y => (params.bmax - params.ms - ab y -
         Real.sqrt ((params.bmax - params.ms - ab y) ^ 2 - 2 * params.mp * v y)) /
           params.mp) := by
     funext y
-    simp only [rampStoppingTime, abs_of_nonneg (Real.sqrt_nonneg _)]
+    simp only [buildupStoppingTime, abs_of_nonneg (Real.sqrt_nonneg _)]
   rw [← hrfun] at hr
   have ht := ((hasDerivWithinAt_const x s params.abmax).sub ha).div_const params.mp
   change HasDerivWithinAt (fun y => saturationTime params (ab y)) _ s x at ht
   change HasDerivWithinAt
     (fun y => airFormula params (v y) (ab y)
-      (min (saturationTime params (ab y)) (rampStoppingTime params (v y) (ab y)))) _ s x
+      (min (saturationTime params (ab y)) (buildupStoppingTime params (v y) (ab y)))) _ s x
   apply min_comp_deriv ht.continuousWithinAt hr.continuousWithinAt
   · intro hle
     simp only [buildupTime, min_eq_left hle]
@@ -205,15 +216,15 @@ private theorem air_facts (params : Parameters) (v ab : ℝ)
   let B := params.bmax - params.ms - params.abmax
   let vf := v - b * t + params.mp / 2 * t ^ 2
   have ht₀ : 0 ≤ t := le_min hs₀ hr₀
-  have htr : t ≤ rampStoppingTime params v ab := min_le_right _ _
+  have htr : t ≤ buildupStoppingTime params v ab := min_le_right _ _
   have hb₀ : 0 < b := by dsimp [b]; linarith
   have hB₀ : 0 < B := by dsimp [B]; linarith
   have hvf : 0 ≤ vf := by
-    have hdiff : 0 ≤ rampStoppingTime params v ab - t := by linarith
-    have hfactor : 0 ≤ b - params.mp / 2 * (rampStoppingTime params v ab + t) := by
+    have hdiff : 0 ≤ buildupStoppingTime params v ab - t := by linarith
+    have hfactor : 0 ≤ b - params.mp / 2 * (buildupStoppingTime params v ab + t) := by
       nlinarith [mul_nonpos_of_nonpos_of_nonneg hm.le (add_nonneg hr₀ ht₀)]
-    have heq : vf = (rampStoppingTime params v ab - t) *
-        (b - params.mp / 2 * (rampStoppingTime params v ab + t)) := by
+    have heq : vf = (buildupStoppingTime params v ab - t) *
+        (b - params.mp / 2 * (buildupStoppingTime params v ab + t)) := by
       dsimp [vf]
       nlinarith [hre]
     rw [heq]
@@ -232,7 +243,7 @@ private theorem air_facts (params : Parameters) (v ab : ℝ)
     change 0 ≤ t + vf / B
     positivity
   have hcancel : vf * (1 + (-b + params.mp * t) / B) = 0 := by
-    by_cases h : saturationTime params ab ≤ rampStoppingTime params v ab
+    by_cases h : saturationTime params ab ≤ buildupStoppingTime params v ab
     · have ht : t = saturationTime params ab := min_eq_left h
       have heq : 1 + (-b + params.mp * t) / B = 0 := by
         rw [ht, hsat]
@@ -240,7 +251,7 @@ private theorem air_facts (params : Parameters) (v ab : ℝ)
         field_simp [show params.bmax - params.ms - params.abmax ≠ 0 from hB₀.ne']
         ring
       rw [heq, mul_zero]
-    · have ht : t = rampStoppingTime params v ab := min_eq_right (le_of_not_ge h)
+    · have ht : t = buildupStoppingTime params v ab := min_eq_right (le_of_not_ge h)
       have heq : vf = 0 := by dsimp [vf]; rw [ht]; exact hre
       rw [heq, zero_mul]
   refine ⟨hnonneg, hgrad, ?_⟩
@@ -290,13 +301,10 @@ private theorem acceleration_base_le (params : Parameters) (track : Track)
 private def AirInvariant (params : Parameters) (e : ℝ) (s : Train) : Prop :=
   0 ≤ s.v ∧ s.ab ≤ 0 ∧ brakeDistAir params s.v (max s.ab params.abmax) + s.p - e < 0
 
-private def rampBrakingODE (params : Parameters) (track : Track) : MotionState → MotionState
-  | (p, v, ab, _t) => (v, acceleration params track (-params.bmax + ab) p v, params.mp, 1)
-
 private theorem air_ramp_braking (params : Parameters) (track : Track) (e : ℝ)
     (domain : MotionState → Prop) (hB : Bounds params track)
     (hdom : ∀ st, domain st → 0 ≤ st.2.1 ∧ params.abmax ≤ st.2.2.1) :
-    Ensures (evolve (rampBrakingODE params track) domain)
+    Ensures (evolve (motionODE params track (-params.bmax) params.mp) domain)
       (fun st : MotionState => st.2.2.1 ≤ 0 ∧
         brakeDistAir params st.2.1 (max st.2.2.1 params.abmax) + st.1 - e < 0)
       (fun st : MotionState => 0 ≤ st.2.1 ∧ st.2.2.1 ≤ 0 ∧
@@ -306,7 +314,7 @@ private theorem air_ramp_braking (params : Parameters) (track : Track) (e : ℝ)
   have hmax := hB.2.2.2.2.2.2.2.1
   apply dC (cut := fun st : MotionState => st.2.2.1 ≤ 0)
   · apply dIle (fun st : MotionState => st.2.2.1) (fun _ => params.mp)
-    · ode_deriv [rampBrakingODE]
+    · ode_deriv
     · intro st hst; exact hst.1
     · intro st _; exact hm.le
   · apply dC (cut := fun st : MotionState =>
@@ -315,7 +323,7 @@ private theorem air_ramp_braking (params : Parameters) (track : Track) (e : ℝ)
         (fun st : MotionState => brakeDistAir params st.2.1 (max st.2.2.1 params.abmax) +
           st.1 - e)
         (fun st : MotionState => Braking.speedGradient params st.2.1 st.2.2.1 *
-          acceleration params track (-params.bmax + st.2.2.1) st.1 st.2.1 +
+          acceleration params track (-params.bmax + max st.2.2.1 params.abmax) st.1 st.2.1 +
           Braking.airGradient params st.2.1 st.2.2.1 * params.mp + st.2.1)
       · intro path interval hODE hDomain t ht
         have hp := OdeDeriv.hasDerivWithinAt_fst (hODE t ht)
@@ -333,8 +341,10 @@ private theorem air_ramp_braking (params : Parameters) (track : Track) (e : ℝ)
         · exact ht
       · intro st hst; exact hst.2
       · intro st hst
+        have hab := (hdom st hst.1).2
+        rw [max_eq_left hab]
         have hf := Braking.air_facts params st.2.1 st.2.2.1 hb hm hmax
-          (hdom st hst.1).1 hst.2 (hdom st hst.1).2
+          (hdom st hst.1).1 hst.2 hab
         have ha := acceleration_base_le params track hB (-params.bmax + st.2.2.1)
           st.1 st.2.1 (hdom st hst.1).1
         nlinarith [mul_nonneg hf.2.1 (show 0 ≤
@@ -344,14 +354,10 @@ private theorem air_ramp_braking (params : Parameters) (track : Track) (e : ℝ)
       intro st hst
       exact ⟨(hdom st hst.1.1).1, hst.1.2, hst.2⟩
 
-private def saturatedBrakingODE (params : Parameters) (track : Track) : MotionState → MotionState
-  | (p, v, _ab, _t) =>
-    (v, acceleration params track (-params.bmax + params.abmax) p v, params.mp, 1)
-
 private theorem air_saturated_braking (params : Parameters) (track : Track) (e : ℝ)
     (domain : MotionState → Prop) (hB : Bounds params track)
     (hdom : ∀ st, domain st → 0 ≤ st.2.1 ∧ st.2.2.1 ≤ params.abmax) :
-    Ensures (evolve (saturatedBrakingODE params track) domain)
+    Ensures (evolve (motionODE params track (-params.bmax) params.mp) domain)
       (fun st : MotionState => st.2.2.1 ≤ 0 ∧
         brakeDistAir params st.2.1 (max st.2.2.1 params.abmax) + st.1 - e < 0)
       (fun st : MotionState => 0 ≤ st.2.1 ∧ st.2.2.1 ≤ 0 ∧
@@ -366,7 +372,7 @@ private theorem air_saturated_braking (params : Parameters) (track : Track) (e :
       (fun st : MotionState => brakeDistAir params st.2.1 (max st.2.2.1 params.abmax) +
         st.1 - e)
       (fun st : MotionState => 2 * st.2.1 *
-        acceleration params track (-params.bmax + params.abmax) st.1 st.2.1 /
+        acceleration params track (-params.bmax + max st.2.2.1 params.abmax) st.1 st.2.1 /
           (2 * (params.bmax - params.ms - params.abmax)) + st.2.1)
     · intro path interval hODE hDomain t ht
       have hp := OdeDeriv.hasDerivWithinAt_fst (hODE t ht)
@@ -374,7 +380,7 @@ private theorem air_saturated_braking (params : Parameters) (track : Track) (e :
         (OdeDeriv.hasDerivWithinAt_snd (hODE t ht))
       have hd := (((hv.pow 2).div_const
         (2 * (params.bmax - params.ms - params.abmax))).add hp).sub_const e
-      simp only [saturatedBrakingODE, Nat.cast_ofNat, Nat.reduceSub, pow_one] at hd
+      simp only [Nat.cast_ofNat, Nat.reduceSub, pow_one] at hd
       apply hd.congr_of_mem
       · intro u hu
         dsimp only
@@ -385,6 +391,7 @@ private theorem air_saturated_braking (params : Parameters) (track : Track) (e :
     · intro st hst; exact hst.2
     · intro st hst
       have hv := (hdom st hst).1
+      rw [max_eq_right (hdom st hst).2]
       have ha := acceleration_base_le params track hB (-params.bmax + params.abmax)
         st.1 st.2.1 hv
       have hdiv := (div_le_iff₀
@@ -474,71 +481,212 @@ private theorem evolve_speed_bound (ode : MotionState → MotionState)
   simp only [sub_zero] at htime
   nlinarith
 
-private def FreeBounds (c q p₀ v₀ : ℝ) (st : MotionState) : Prop :=
-  st.2.2.1 = 0 ∧ 0 ≤ st.2.2.2 ∧ st.2.1 ≤ v₀ + q * st.2.2.2 ∧
+private theorem acceleration_le (params : Parameters) (track : Track)
+    (hB : Bounds params track) (al p v ab : ℝ) (hv : 0 ≤ v) (ha : ab ≤ 0) :
+    acceleration params track (al + max ab params.abmax) p v ≤ al + params.ms := by
+  rcases hB with ⟨_, _, h1, h2, _, _, _, hab, _, hs, hc, _⟩
+  have hmax := max_le ha hab.le
+  have hs' := (abs_le.mp (hs p)).2
+  have hr1 := mul_nonpos_of_nonpos_of_nonneg h1.le hv
+  have hr2 := mul_nonpos_of_nonpos_of_nonneg h2.le (sq_nonneg v)
+  dsimp [acceleration, resistance]
+  linarith [hc p]
+
+/-- Along a motion, a differentiable track map changes at its derivative times the speed. -/
+private theorem hasPrime_track (params : Parameters) (track : Track) (al mb : ℝ)
+    (domain : MotionState → Prop) (g : ℝ → ℝ) (hg : Differentiable ℝ g) (c₀ k : ℝ) :
+    HasPrime (Evolvable.denotation (motionODE params track al mb)) domain
+      (fun st : MotionState => g st.1 - c₀ - k * st.2.2.2)
+      (fun st : MotionState => deriv g st.1 * st.2.1 - k) := by
+  intro path interval hODE _ t ht
+  have hp := OdeDeriv.hasDerivWithinAt_fst (hODE t ht)
+  have hc := OdeDeriv.hasDerivWithinAt_snd (OdeDeriv.hasDerivWithinAt_snd
+    (OdeDeriv.hasDerivWithinAt_snd (hODE t ht)))
+  have h := (((hg (path t).1).hasDerivAt.comp_hasDerivWithinAt t hp).sub_const c₀).sub
+    (hc.const_mul k)
+  convert h using 1
+  · funext u; simp
+  · obtain ⟨p, v, ab, τ⟩ := path t
+    simp [motionODE]
+
+/--
+What free driving keeps, starting at `(p₀, v₀)` with released air brakes: the clock runs,
+speed stays below the conservative bound, slope and curve rise by at most `hmax` and
+`ccft` times the conservative speed bound `baseUpperVelocity` per unit time, and speed
+and position stay below the bounds for acceleration `q` and `c`.
+-/
+private def TrackFree (params : Parameters) (track : Track) (q c p₀ v₀ : ℝ)
+    (st : MotionState) : Prop :=
+  st.2.2.1 = 0 ∧ 0 ≤ st.2.2.2 ∧
+    st.2.1 ≤ v₀ + (params.amax + params.ms) * st.2.2.2 ∧
+    track.slope st.1 ≤
+      track.slope p₀ + params.hmax * baseUpperVelocity params v₀ * st.2.2.2 ∧
+    track.curve st.1 ≤
+      track.curve p₀ + params.ccft * baseUpperVelocity params v₀ * st.2.2.2 ∧
+    st.2.1 ≤ v₀ + q * st.2.2.2 ∧
     st.1 ≤ p₀ + v₀ * st.2.2.2 + c / 2 * st.2.2.2 ^ 2
 
-private theorem free_mode_bounds (params : Parameters) (track : Track)
-    (al c q p₀ v₀ : ℝ) (mode : AirBrakeMode) (hmax : params.abmax < 0)
-    (hq : 0 ≤ q) (hqc : q ≤ c)
-    (hbound : ∀ p v, v₀ ≤ v → acceleration params track al p v ≤ q) :
-    Ensures (evolve (modeODE params track al 0 mode) (modeDomain params mode))
-      (FreeBounds c q p₀ v₀)
-      (fun st : MotionState => FreeBounds c q p₀ v₀ st ∧
-        0 ≤ st.2.1 ∧ st.2.2.2 ≤ params.T) := by
+private theorem trackFree_start (params : Parameters) (track : Track) (q c p v : ℝ) :
+    TrackFree params track q c p v (p, v, 0, 0) := by
+  simp [TrackFree]
+
+/-- A slope that has risen by at most `hmax * u * t` within one period is below `upperSlope`. -/
+private theorem slope_le_upper (params : Parameters) (track : Track) (hB : Bounds params track)
+    (p₀ v₀ p t : ℝ) (hk : 0 ≤ params.hmax * baseUpperVelocity params v₀)
+    (ht : t ≤ params.T)
+    (hs : track.slope p ≤
+      track.slope p₀ + params.hmax * baseUpperVelocity params v₀ * t) :
+    track.slope p ≤ upperSlope params track p₀ v₀ := by
+  apply le_min
+  · nlinarith [mul_nonneg hk (sub_nonneg.mpr ht)]
+  · exact (abs_le.mp (hB.2.2.2.2.2.2.2.2.2.1 p)).2
+
+/-- A curve acceleration that has risen by at most `ccft * u * t` is below `upperCurve`. -/
+private theorem curve_le_upper (params : Parameters) (track : Track) (hB : Bounds params track)
+    (p₀ v₀ p t : ℝ) (hk : 0 ≤ params.ccft * baseUpperVelocity params v₀)
+    (ht : t ≤ params.T)
+    (hc : track.curve p ≤
+      track.curve p₀ + params.ccft * baseUpperVelocity params v₀ * t) :
+    track.curve p ≤ upperCurve params track p₀ v₀ := by
+  apply le_min
+  · nlinarith [mul_nonneg hk (sub_nonneg.mpr ht)]
+  · exact hB.2.2.2.2.2.2.2.2.2.2.1 p
+
+/--
+Free driving with locomotive acceleration `al ≤ amax` keeps `TrackFree`, provided the
+acceleration is at most `q` whenever speed is at least `v₀` and slope and curve are below
+their bounds `upperSlope` and `upperCurve`. This is the artifacts' chain of differential
+cuts: the conservative speed bound, then slope and curve, then speed and position.
+-/
+private theorem track_free (params : Parameters) (track : Track)
+    (hT : TrackBounds params track) (al q c p₀ v₀ : ℝ) (domain : MotionState → Prop)
+    (hdom : ∀ st, domain st → st.2.2.2 ≤ params.T ∧ 0 ≤ st.2.1)
+    (hv₀ : 0 ≤ v₀) (hal : al ≤ params.amax) (hq : 0 ≤ q) (hqc : q ≤ c)
+    (hacc : ∀ p v, v₀ ≤ v → track.slope p ≤ upperSlope params track p₀ v₀ →
+      track.curve p ≤ upperCurve params track p₀ v₀ →
+        acceleration params track al p v ≤ q) :
+    Ensures (evolve (motionODE params track al 0) domain)
+      (TrackFree params track q c p₀ v₀)
+      (fun st => TrackFree params track q c p₀ v₀ st ∧ 0 ≤ st.2.1 ∧
+        st.2.2.2 ≤ params.T) := by
+  obtain ⟨hB, -, -, hh, -, hcc, -, hslope, hcurve⟩ := hT
+  have hamax := hB.1
+  have hms := hB.2.2.2.2.1
+  have hTpos := hB.2.2.2.2.2.1
+  have hmax := hB.2.2.2.2.2.2.2.1
+  have hsmooth := hB.2.2.2.2.2.2.2.2.2.2.2
+  have hK : 0 ≤ params.amax + params.ms := by linarith
+  have hu : 0 ≤ baseUpperVelocity params v₀ := by
+    dsimp [baseUpperVelocity]; positivity
+  -- Speed below `v₀ + (amax + ms) t ≤ baseUpperVelocity` within one period.
+  have hspeed : ∀ v t, v ≤ v₀ + (params.amax + params.ms) * t → t ≤ params.T →
+      v ≤ baseUpperVelocity params v₀ := by
+    intro v t hv ht
+    dsimp [baseUpperVelocity]
+    nlinarith [mul_le_mul_of_nonneg_left ht hK]
   apply dC (cut := fun st : MotionState => st.2.2.1 = 0)
   · apply dIeq (fun st : MotionState => st.2.2.1) (fun _ => 0)
     · ode_deriv
     · intro st hst; exact hst.1
     · intros; rfl
-  · apply dC (cut := fun st : MotionState => 0 ≤ st.2.2.2)
-    · apply dIge (fun st : MotionState => st.2.2.2) (fun _ => 1)
-      · ode_deriv
-      · intro st hst; exact hst.2.1
-      · intros; norm_num
-    · apply dC (cut := fun st : MotionState => st.2.1 ≤ v₀ + q * st.2.2.2)
-      · intro st hst
-        apply evolve_speed_bound _ _ v₀ q hq
-          (fun _ => rfl) ?_ st ⟨hst.2.1, hst.2.2.1⟩
-        intro state hstate hle
-        have hab := hstate.1.2
-        cases mode with
-        | saturated =>
-          have hs := hstate.1.1.2
-          dsimp [modeDomain] at hs
-          linarith
-        | saturationFirst =>
-          simpa [modeODE, AirBrakeMode.airAcceleration, hab] using hbound state.1 state.2.1 hle
-        | stopFirst =>
-          simpa [modeODE, AirBrakeMode.airAcceleration, hab] using hbound state.1 state.2.1 hle
-      · apply dC (cut := fun st : MotionState =>
-          st.1 - p₀ - v₀ * st.2.2.2 - c / 2 * st.2.2.2 ^ 2 ≤ 0)
-        · apply dIle
-            (fun st : MotionState => st.1 - p₀ - v₀ * st.2.2.2 - c / 2 * st.2.2.2 ^ 2)
-            (fun st : MotionState => st.2.1 - v₀ - c * st.2.2.2)
-          · ode_deriv
-          · intro st hst; have h := hst.2.2.2; linarith
-          · intro st hst
-            nlinarith [mul_nonneg (sub_nonneg.mpr hqc) hst.1.2]
-        · apply dW
-          intro st hst
-          exact ⟨⟨hst.1.1.1.2, hst.1.1.2, hst.1.2, by linarith [hst.2]⟩,
-            hst.1.1.1.1.1.2, hst.1.1.1.1.1.1⟩
+  apply dC (cut := fun st : MotionState => 0 ≤ st.2.2.2)
+  · apply dIge (fun st : MotionState => st.2.2.2) (fun _ => 1)
+    · ode_deriv
+    · intro st hst; exact hst.2.1
+    · intros; norm_num
+  apply dC (cut := fun st : MotionState =>
+    st.2.1 ≤ v₀ + (params.amax + params.ms) * st.2.2.2)
+  · intro st hst
+    apply evolve_speed_bound _ _ v₀ _ hK (fun _ => rfl) ?_ st ⟨hst.2.1, hst.2.2.1⟩
+    rintro ⟨p, v, ab, t⟩ hstate -
+    have hab : ab = 0 := hstate.1.2
+    have hv : 0 ≤ v := (hdom _ hstate.1.1).2
+    have h := acceleration_le params track hB al p v ab hv hab.le
+    simp only [motionODE]
+    linarith
+  apply dC (cut := fun st : MotionState =>
+    track.slope st.1 - track.slope p₀ -
+      params.hmax * baseUpperVelocity params v₀ * st.2.2.2 ≤ 0)
+  · apply dIle _ _ (hasPrime_track params track al 0 _ track.slope
+      (hsmooth.1.differentiable (by simp)) (track.slope p₀)
+      (params.hmax * baseUpperVelocity params v₀))
+    · intro st hst; have := hst.2.2.2.1; linarith
+    · rintro ⟨p, v, ab, t⟩ ⟨⟨⟨hd, -⟩, -⟩, hvt⟩
+      obtain ⟨ht, hv⟩ := hdom _ hd
+      have habs := (abs_le.mp (hslope v p hv)).2
+      have hvu := hspeed v t hvt ht
+      dsimp only
+      nlinarith [mul_le_mul_of_nonneg_left hvu hh]
+  apply dC (cut := fun st : MotionState =>
+    track.curve st.1 - track.curve p₀ -
+      params.ccft * baseUpperVelocity params v₀ * st.2.2.2 ≤ 0)
+  · apply dIle _ _ (hasPrime_track params track al 0 _ track.curve
+      (hsmooth.2.differentiable (by simp)) (track.curve p₀)
+      (params.ccft * baseUpperVelocity params v₀))
+    · intro st hst; have := hst.2.2.2.2.1; linarith
+    · rintro ⟨p, v, ab, t⟩ ⟨⟨⟨⟨hd, -⟩, -⟩, hvt⟩, -⟩
+      obtain ⟨ht, hv⟩ := hdom _ hd
+      have habs := (abs_le.mp (hcurve v p hv)).2
+      have hvu := hspeed v t hvt ht
+      dsimp only
+      nlinarith [mul_le_mul_of_nonneg_left hvu hcc]
+  apply dC (cut := fun st : MotionState => st.2.1 ≤ v₀ + q * st.2.2.2)
+  · intro st hst
+    apply evolve_speed_bound _ _ v₀ q hq (fun _ => rfl) ?_ st
+      ⟨hst.2.1, hst.2.2.2.2.2.1⟩
+    rintro ⟨p, v, ab, t⟩ ⟨⟨⟨⟨⟨hd, hab⟩, -⟩, -⟩, hs⟩, hc⟩ hle
+    obtain ⟨ht, -⟩ := hdom _ hd
+    dsimp only at hab hs hc
+    have hs' := slope_le_upper params track hB p₀ v₀ p t (mul_nonneg hh hu) ht (by linarith)
+    have hc' := curve_le_upper params track hB p₀ v₀ p t (mul_nonneg hcc hu) ht (by linarith)
+    have h := hacc p v hle hs' hc'
+    simp only [motionODE, hab, max_eq_left hmax.le, add_zero]
+    exact h
+  apply dC (cut := fun st : MotionState =>
+    st.1 - p₀ - v₀ * st.2.2.2 - c / 2 * st.2.2.2 ^ 2 ≤ 0)
+  · apply dIle
+      (fun st : MotionState => st.1 - p₀ - v₀ * st.2.2.2 - c / 2 * st.2.2.2 ^ 2)
+      (fun st : MotionState => st.2.1 - v₀ - c * st.2.2.2)
+    · ode_deriv
+    · intro st hst; have h := hst.2.2.2.2.2.2; linarith
+    · rintro ⟨p, v, ab, t⟩ ⟨⟨⟨⟨⟨⟨-, -⟩, ht⟩, -⟩, -⟩, -⟩, hvq⟩
+      dsimp only at ht hvq ⊢
+      nlinarith [mul_le_mul_of_nonneg_right hqc ht]
+  apply dW
+  rintro ⟨p, v, ab, t⟩
+    ⟨⟨⟨⟨⟨⟨⟨hd, hab⟩, ht⟩, hvK⟩, hs⟩, hc⟩, hvq⟩, hpos⟩
+  obtain ⟨hT', hv⟩ := hdom _ hd
+  dsimp only at *
+  exact ⟨⟨hab, ht, hvK, by linarith, by linarith, hvq, by linarith⟩, hv, hT'⟩
+
+/-- Mode domains contain the common clock and speed bounds. -/
+private theorem modeDomain_motion (params : Parameters) (mode : AirBrakeMode)
+    (st : MotionState) (h : modeDomain params mode st) :
+    st.2.2.2 ≤ params.T ∧ 0 ≤ st.2.1 := by
+  obtain ⟨p, v, ab, t⟩ := st
+  exact h.1
+
+/-- The motion domain contains the clock and speed bounds. -/
+private theorem motionDomain_facts (params : Parameters)
+    (st : MotionState) (h : motionDomain params st) :
+    st.2.2.2 ≤ params.T ∧ 0 ≤ st.2.1 := by
+  obtain ⟨p, v, ab, t⟩ := st
+  exact h
 
 private theorem air_mode_braking (params : Parameters) (track : Track) (e : ℝ)
     (mode : AirBrakeMode) (hB : Bounds params track) :
-    Ensures (evolve (modeODE params track (-params.bmax) params.mp mode) (modeDomain params mode))
+    Ensures (evolve (motionODE params track (-params.bmax) params.mp) (modeDomain params mode))
       (fun st : MotionState => st.2.2.1 ≤ 0 ∧
         brakeDistAir params st.2.1 (max st.2.2.1 params.abmax) + st.1 - e < 0)
       (fun st : MotionState => 0 ≤ st.2.1 ∧ st.2.2.1 ≤ 0 ∧
         brakeDistAir params st.2.1 (max st.2.2.1 params.abmax) + st.1 - e < 0) := by
   cases mode with
   | saturated =>
-    exact air_saturated_braking params track e _ hB (fun st h => ⟨h.1.2, h.2⟩)
+    exact air_saturated_braking params track e _ hB (fun ⟨_, _, _, _⟩ h => ⟨h.1.2, h.2⟩)
   | saturationFirst =>
-    exact air_ramp_braking params track e _ hB (fun st h => ⟨h.1.2, h.2.1⟩)
+    exact air_ramp_braking params track e _ hB (fun ⟨_, _, _, _⟩ h => ⟨h.1.2, h.2.1⟩)
   | stopFirst =>
-    exact air_ramp_braking params track e _ hB (fun st h => ⟨h.1.2, h.2.1⟩)
+    exact air_ramp_braking params track e _ hB (fun ⟨_, _, _, _⟩ h => ⟨h.1.2, h.2.1⟩)
 
 private theorem split_braking (params : Parameters) (track : Track) (e : ℝ)
     (hB : Bounds params track) (train : Train) (hal : train.al = -params.bmax)
@@ -549,39 +697,42 @@ private theorem split_braking (params : Parameters) (track : Track) (e : ℝ)
   unfold splitDynamics
   vcgen (errorOnMissingSpec := false) invariants
   | inv1 => fun _ _ s => s.al = -params.bmax ∧ s.mb = params.mp ∧ AirInvariant params e s
-  all_goals try simp_all only [SetM.wp_pure, binderNameHint, true_and, and_true]
+  all_goals simp_all only [SetM.wp_pure, binderNameHint, true_and]
   rename_i state hstate
   exact air_mode_braking params track e mode hB _ ⟨hstate.2.2.2.1, hstate.2.2.2.2⟩
 
 private theorem split_free_bounds (params : Parameters) (track : Track)
-    (c q : ℝ) (train : Train) (hmax : params.abmax < 0) (hT : 0 ≤ params.T)
+    (hT : TrackBounds params track) (c q : ℝ) (train : Train) (hal : train.al ≤ params.amax)
     (hq : 0 ≤ q) (hqc : q ≤ c) (hab : train.ab = 0) (hmb : train.mb = 0)
     (ht : train.t = 0) (hv : 0 ≤ train.v)
-    (hbound : ∀ p v, train.v ≤ v → acceleration params track train.al p v ≤ q) :
+    (hacc : ∀ p v, train.v ≤ v → track.slope p ≤ upperSlope params track train.p train.v →
+      track.curve p ≤ upperCurve params track train.p train.v →
+        acceleration params track train.al p v ≤ q) :
     ∀ res ∈ SetM.run (splitDynamics params track train),
       res.ab = 0 ∧ 0 ≤ res.v ∧ res.v ≤ train.v + q * params.T ∧
         res.p ≤ train.p + train.v * params.T + c / 2 * params.T ^ 2 := by
+  have hT0 : 0 ≤ params.T := hT.1.2.2.2.2.2.1.le
   intro res hres
   apply SetM.of_wp_run_mem hres
   unfold splitDynamics
   vcgen (errorOnMissingSpec := false) invariants
   | inv1 => fun _ _ s => s.al = train.al ∧ s.mb = 0 ∧
-      FreeBounds c q train.p train.v (s.p, s.v, s.ab, s.t) ∧ 0 ≤ s.v ∧ s.t ≤ params.T
-  all_goals try simp_all only [SetM.wp_pure, binderNameHint, true_and, and_true]
-  · simp [FreeBounds]
+      TrackFree params track q c train.p train.v (s.p, s.v, s.ab, s.t) ∧ 0 ≤ s.v ∧
+        s.t ≤ params.T
+  all_goals try simp_all only [SetM.wp_pure, binderNameHint, true_and]
+  · exact ⟨by simp, by simp⟩
   · rename_i hstate
-    obtain ⟨ha, -⟩ := hstate.2.2.1
-    exact ha
+    exact hstate.2.2.1.1
   · rename_i hstate
-    obtain ⟨-, -, hvel, -⟩ := hstate.2.2.1
+    obtain ⟨-, -, -, -, -, hvel, -⟩ := hstate.2.2.1
     exact hvel.trans (by gcongr; exact hstate.2.2.2.2)
   · rename_i hstate
-    obtain ⟨-, ht₀, -, hpos⟩ := hstate.2.2.1
+    obtain ⟨-, ht₀, -, -, -, -, hpos⟩ := hstate.2.2.1
     have hc : 0 ≤ c := hq.trans hqc
     exact hpos.trans (by gcongr <;> exact hstate.2.2.2.2)
   · rename_i state hstate
-    exact free_mode_bounds params track train.al c q train.p train.v mode hmax hq hqc hbound
-      _ hstate.2.2.1
+    exact track_free params track hT train.al q c train.p train.v (modeDomain params mode)
+      (modeDomain_motion params mode) hv hal hq hqc hacc _ hstate.2.2.1
 
 private theorem free_evolve_bounds (params : Parameters) (track : Track)
     (al c p₀ v₀ : ℝ) (habmax : params.abmax ≤ 0)
@@ -621,17 +772,6 @@ private theorem free_evolve_bounds (params : Parameters) (track : Track)
           intro st hst
           rcases hst with ⟨⟨⟨⟨hdom, hab⟩, ht⟩, hv⟩, hp⟩
           exact ⟨hab, ht, hdom.1, hdom.2, by linarith, by linarith⟩
-
-private theorem acceleration_le (params : Parameters) (track : Track)
-    (hB : Bounds params track) (al p v ab : ℝ) (hv : 0 ≤ v) (ha : ab ≤ 0) :
-    acceleration params track (al + max ab params.abmax) p v ≤ al + params.ms := by
-  rcases hB with ⟨_, _, h1, h2, _, _, _, hab, _, hs, hc, _⟩
-  have hmax := max_le ha hab.le
-  have hs' := (abs_le.mp (hs p)).2
-  have hr1 := mul_nonpos_of_nonpos_of_nonneg h1.le hv
-  have hr2 := mul_nonpos_of_nonpos_of_nonneg h2.le (sq_nonneg v)
-  dsimp [acceleration, resistance]
-  linarith [hc p]
 
 private def ConservativeInvariant (params : Parameters) (e : ℝ) (s : Train) : Prop :=
   0 ≤ s.v ∧ s.ab ≤ 0 ∧ s.v ^ 2 + 2 * (params.bmax - params.ms) * (s.p - e) < 0
@@ -699,110 +839,6 @@ private theorem conservative_free (params : Parameters) (track : Track)
     linarith)
   exact ⟨hv, ha.le, by nlinarith⟩
 
-private theorem trainProg_invariant (params : Parameters) (guard : Train → Prop)
-    (dyn : Train → SetM Train) (inv : Train → Prop)
-    (hstep : ∀ train, inv train → ∀ controlled ∈ SetM.run (control params guard train),
-      ∀ res ∈ SetM.run (dyn controlled), inv res) :
-    ∀ train, inv train → ∀ res ∈ SetM.run (trainProg params guard dyn train), inv res := by
-  intro train hinit res hres
-  apply SetM.of_wp_run_mem hres
-  unfold trainProg
-  vcgen (errorOnMissingSpec := false) invariants
-  | inv1 => fun _ _ train => inv train
-  all_goals simp_all only [binderNameHint]
-  rename_i state hinv
-  intro controlled hcontrolled
-  vcgen (errorOnMissingSpec := false)
-  simp only [SetM.wp_pure, binderNameHint]
-  change ∀ final ∈ SetM.run (dyn controlled), inv final
-  exact hstep state hinv controlled hcontrolled
-
-private theorem conservative_step (params : Parameters) (track : Track) (e c : ℝ)
-    (guard : Train → Prop) (hB : Bounds params track) (hc : 0 ≤ c)
-    (hbound : ∀ al, al < params.amax → ∀ p v, 0 ≤ v → acceleration params track al p v ≤ c)
-    (hguard : ∀ s, guard s → s.v * params.T + c / 2 * params.T ^ 2 +
-      brakeDistConservative params (s.v + c * params.T) < e - s.p)
-    (train : Train) (hinv : ConservativeInvariant params e train) :
-    ∀ controlled ∈ SetM.run (control params guard train),
-      ∀ res ∈ SetM.run (dynamics params track controlled), ConservativeInvariant params e res := by
-  intro controlled hcontrolled
-  apply SetM.of_wp_run_mem hcontrolled
-  unfold control
-  vcgen (errorOnMissingSpec := false)
-  · rename_i initial hfree htest hchoice final hrun
-    apply SetM.of_wp_run_mem hrun
-    unfold dynamics
-    vcgen (errorOnMissingSpec := false)
-    simp only [SetM.wp_pure, binderNameHint]
-    exact conservative_free params track e al c initial.p initial.v hB hinv.1 hc
-      (hbound al hchoice.2) (hguard train htest) _ rfl
-  · rename_i initial hfree final hrun
-    apply SetM.of_wp_run_mem hrun
-    unfold dynamics
-    vcgen (errorOnMissingSpec := false)
-    simp only [SetM.wp_pure, binderNameHint]
-    exact conservative_braking params track e hB _ ⟨hinv.2.1, hinv.2.2⟩
-
-/-- The literal signed differential quantifiers force constant track maps. -/
-private theorem track_constant (params : Parameters) (track : Track)
-    (hT : TrackBounds params track) :
-    params.hmax = 0 ∧ params.ccft = 0 ∧
-      (∀ p, track.slope p = track.slope 0) ∧ (∀ p, track.curve p = track.curve 0) := by
-  rcases hT with ⟨hB, _, _, hh, _, hc, _, hlimited⟩
-  have hh₀ : params.hmax = 0 := by
-    have h := hlimited.1 (-1) 0
-    nlinarith [abs_nonneg (deriv track.slope 0 * (-1))]
-  have hc₀ : params.ccft = 0 := by
-    have h := hlimited.2 (-1) 0
-    nlinarith [abs_nonneg (deriv track.curve 0 * (-1))]
-  have hsmooth := hB.2.2.2.2.2.2.2.2.2.2.2
-  refine ⟨hh₀, hc₀, ?_, ?_⟩
-  · have hd : ∀ p, deriv track.slope p = 0 := by
-      intro p
-      have h := hlimited.1 1 p
-      simpa [hh₀] using h
-    exact fun p => is_const_of_deriv_eq_zero (hsmooth.1.differentiable (by simp)) hd p 0
-  · have hd : ∀ p, deriv track.curve p = 0 := by
-      intro p
-      have h := hlimited.2 1 p
-      simpa [hc₀] using h
-    exact fun p => is_const_of_deriv_eq_zero (hsmooth.2.differentiable (by simp)) hd p 0
-
-private theorem air_step (params : Parameters) (track : Track) (e : ℝ)
-    (guard : Train → Prop) (bookkeeping : Train → ℝ) (hB : Bounds params track)
-    (hfree : ∀ s, 0 ≤ s.v → guard s → ∃ c q : ℝ, 0 ≤ q ∧ q ≤ c ∧
-      (∀ al, al < params.amax → ∀ p v, s.v ≤ v → acceleration params track al p v ≤ q) ∧
-      s.v * params.T + c / 2 * params.T ^ 2 + brakeDistAir params (s.v + q * params.T) 0 <
-        e - s.p)
-    (train : Train) (hinv : AirInvariant params e train) :
-    ∀ controlled ∈ SetM.run (control params guard train),
-      ∀ res ∈ SetM.run (splitDynamics params track
-        { controlled with ab0 := bookkeeping controlled }), AirInvariant params e res := by
-  intro controlled hcontrolled
-  apply SetM.of_wp_run_mem hcontrolled
-  unfold control
-  vcgen (errorOnMissingSpec := false)
-  · rename_i initial hchoice htest hal final hrun
-    obtain ⟨c, q, hq, hqc, hacc, hmargin⟩ := hfree train hinv.1 htest
-    have hb := hB.2.2.2.2.2.2.1
-    have hm := hB.2.2.2.2.2.2.2.2.1
-    have hmax := hB.2.2.2.2.2.2.2.1
-    have hT := hB.2.2.2.2.2.1.le
-    let driving : Train := { train with al, ab := 0, mb := 0 }
-    obtain ⟨hab, hv, hvel, hpos⟩ := split_free_bounds params track c q
-      { driving with ab0 := bookkeeping driving } hmax hT hq hqc
-      rfl rfl rfl hinv.1 (hacc al hal.2) final hrun
-    have hupper : 0 ≤ initial.v + q * params.T := add_nonneg hinv.1 (mul_nonneg hq hT)
-    have hD := Braking.air_mono params hb hm hmax hv hupper hvel
-    refine ⟨hv, hab.le, ?_⟩
-    rw [hab, max_eq_left hmax.le]
-    dsimp only at hmargin hpos hD
-    linarith
-  · rename_i initial hchoice final hrun
-    let braking : Train := { train with al := -params.bmax, mb := params.mp }
-    exact split_braking params track e hB { braking with ab0 := bookkeeping braking }
-      rfl rfl hinv final hrun
-
 private theorem air_invariant_initial (params : Parameters) (track : Track) (e : ℝ)
     (train : Train) (hB : Bounds params track)
     (hinit : Initial (fun v => brakeDistAir params v 0) e train) : AirInvariant params e train := by
@@ -822,79 +858,278 @@ private theorem air_invariant_safe (params : Parameters) (track : Track) (e : �
   dsimp [WithinAuthority]
   linarith
 
-private theorem track_estimates (params : Parameters) (track : Track)
-    (hT : TrackBounds params track) :
-    let c := params.amax + track.slope 0 + track.curve 0
-    0 < c ∧ (∀ p v, upperAcceleration params track p v = c) ∧
-      (∀ p v, acceleration params track params.amax p v = c + resistance params v) := by
-  obtain ⟨hh, hc, hs, hcurve⟩ := track_constant params track hT
-  have hB := hT.1
-  refine ⟨?_, ?_, ?_⟩
-  · have hsl := (abs_le.mp (hB.2.2.2.2.2.2.2.2.2.1 0)).1
-    have hcv := hT.2.2.2.2.2.2.1 0
-    have hacc := hT.2.2.1
-    linarith
-  · intro p v
-    simp [upperAcceleration, upperSlope, upperCurve, hh, hc, hs p, hcurve p,
-      min_eq_left (abs_le.mp (hB.2.2.2.2.2.2.2.2.2.1 0)).2,
-      min_eq_left (hB.2.2.2.2.2.2.2.2.2.2.1 0)]
-  · intro p v
-    dsimp [acceleration]
-    rw [hs p, hcurve p]
-    ring
+private theorem trainProg_invariant (params : Parameters) (stopDist : Train → ℝ) (e : ℝ)
+    (dyn : Train → SetM Train) (inv : Train → Prop)
+    (hstep : ∀ train, inv train → ∀ controlled ∈ SetM.run (control params stopDist e train),
+      ∀ res ∈ SetM.run (dyn controlled), inv res) :
+    ∀ train, inv train →
+      ∀ res ∈ SetM.run (trainProg params stopDist e dyn train), inv res := by
+  intro train hinit res hres
+  apply SetM.of_wp_run_mem hres
+  unfold trainProg
+  vcgen (errorOnMissingSpec := false) invariants
+  | inv1 => fun _ _ train => inv train
+  all_goals simp_all only [binderNameHint]
+  rename_i state hinv
+  intro controlled hcontrolled
+  vcgen (errorOnMissingSpec := false)
+  simp only [SetM.wp_pure, binderNameHint]
+  change ∀ final ∈ SetM.run (dyn controlled), inv final
+  exact hstep state hinv controlled hcontrolled
 
+/--
+One control cycle has two outcomes: free driving from a state that passes the stopping
+test, with released air brakes, clock zero and an acceleration in `[-bmax, amax)`; or
+braking.
+-/
+private theorem control_cases (params : Parameters) (stopDist : Train → ℝ) (e : ℝ)
+    (train controlled : Train)
+    (h : controlled ∈ SetM.run (control params stopDist e train)) :
+    (stopDist { train with t := 0 } < e - train.p ∧ controlled.p = train.p ∧
+        controlled.v = train.v ∧ controlled.ab = 0 ∧ controlled.mb = 0 ∧ controlled.t = 0 ∧
+        -params.bmax ≤ controlled.al ∧ controlled.al < params.amax ∧
+        controlled.ab0 = train.ab0) ∨
+      controlled = { train with t := 0, al := -params.bmax, mb := params.mp } := by
+  simp only [control, mem_run_bind, mem_run_choose, true_and] at h
+  obtain ⟨free, hfree⟩ := h
+  cases free with
+  | false => right; simpa using hfree
+  | true =>
+    left
+    by_cases htest : stopDist { train with t := 0 } < e - train.p
+    · simp only [↓reduceIte, htest, bind_pure_comp, mem_run_bind, mem_run_choose,
+        true_and] at hfree
+      obtain ⟨al, hal⟩ := hfree
+      by_cases hrange : -params.bmax ≤ al ∧ al < params.amax
+      · simp only [hrange, and_self, ↓reduceIte, mem_run_pure] at hal
+        subst hal
+        exact ⟨htest, rfl, rfl, rfl, rfl, rfl, hrange.1, hrange.2, rfl⟩
+      · simp only [hrange, ↓reduceIte] at hal
+        exact absurd hal (by simp [SetM.run, Functor.map, abort])
+    · simp [htest] at hfree
+
+/-- A run of the Model 2 dynamics is an evolution of the motion ODE from the train's state. -/
+private theorem mem_dynamics (params : Parameters) (track : Track) (train res : Train)
+    (h : res ∈ SetM.run (dynamics params track train)) :
+    ∃ st ∈ SetM.run (evolve (motionODE params track train.al train.mb) (motionDomain params)
+        (train.p, train.v, train.ab, train.t)),
+      res.p = st.1 ∧ res.v = st.2.1 ∧ res.ab = st.2.2.1 := by
+  simp only [dynamics, mem_run_bind, mem_run_pure] at h
+  obtain ⟨⟨p, v, ab, t⟩, hst, rfl⟩ := h
+  exact ⟨_, hst, rfl, rfl, rfl⟩
+
+private theorem conservative_step (params : Parameters) (track : Track) (e : ℝ)
+    (stopDist : Train → ℝ) (hB : Bounds params track)
+    (hfree : ∀ s : Train, 0 ≤ s.v → stopDist s < e - s.p → ∀ al, al < params.amax →
+      Ensures (evolve (motionODE params track al 0) (motionDomain params))
+        (fun st : MotionState => st = (s.p, s.v, 0, 0))
+        (fun st : MotionState => 0 ≤ st.2.1 ∧ st.2.2.1 ≤ 0 ∧
+          st.2.1 ^ 2 + 2 * (params.bmax - params.ms) * (st.1 - e) < 0))
+    (train : Train) (hinv : ConservativeInvariant params e train) :
+    ∀ controlled ∈ SetM.run (control params stopDist e train),
+      ∀ res ∈ SetM.run (dynamics params track controlled),
+        ConservativeInvariant params e res := by
+  intro controlled hcontrolled res hres
+  obtain ⟨st, hst, hp, hv, hab⟩ := mem_dynamics params track controlled res hres
+  rcases control_cases params stopDist e train controlled hcontrolled with
+    ⟨htest, hcp, hcv, hcab, hcmb, hct, -, hal, -⟩ | rfl
+  · rw [hcp, hcv, hcab, hcmb, hct] at hst
+    obtain ⟨h1, h2, h3⟩ :=
+      hfree { train with t := 0 } hinv.1 htest controlled.al hal _ rfl st hst
+    exact ⟨hv ▸ h1, hab ▸ h2, by rw [hv, hp]; exact h3⟩
+  · obtain ⟨h1, h2, h3⟩ :=
+      conservative_braking params track e hB _ ⟨hinv.2.1, hinv.2.2⟩ st hst
+    exact ⟨hv ▸ h1, hab ▸ h2, by rw [hv, hp]; exact h3⟩
+
+/--
+From a state that passes the free-driving test, the acceleration is at most `q` while the
+speed is at least the current one and slope and curve stay below `upperSlope` and
+`upperCurve`, and the margin covers driving with `q` and `c`, then braking with air brakes.
+-/
 private def FreeChoice (params : Parameters) (track : Track) (e : ℝ) (s : Train) : Prop :=
   ∃ c q : ℝ, 0 ≤ q ∧ q ≤ c ∧
-    (∀ al, al < params.amax → ∀ p v, s.v ≤ v → acceleration params track al p v ≤ q) ∧
-    s.v * params.T + c / 2 * params.T ^ 2 + brakeDistAir params (s.v + q * params.T) 0 < e - s.p
+    (∀ al, al ≤ params.amax → ∀ p v, s.v ≤ v →
+      track.slope p ≤ upperSlope params track s.p s.v →
+      track.curve p ≤ upperCurve params track s.p s.v →
+        acceleration params track al p v ≤ q) ∧
+    s.v * params.T + c / 2 * params.T ^ 2 + brakeDistAir params (s.v + q * params.T) 0 <
+      e - s.p
+
+private theorem air_step (params : Parameters) (track : Track) (e : ℝ)
+    (stopDist : Train → ℝ) (bookkeeping : Train → ℝ) (hT : TrackBounds params track)
+    (hfree : ∀ s : Train, 0 ≤ s.v → stopDist s < e - s.p → FreeChoice params track e s)
+    (train : Train) (hinv : AirInvariant params e train) :
+    ∀ controlled ∈ SetM.run (control params stopDist e train),
+      ∀ res ∈ SetM.run (splitDynamics params track
+        { controlled with ab0 := bookkeeping controlled }), AirInvariant params e res := by
+  have hB := hT.1
+  intro controlled hcontrolled res hres
+  rcases control_cases params stopDist e train controlled hcontrolled with
+    ⟨htest, hcp, hcv, hcab, hcmb, hct, -, hal, -⟩ | rfl
+  · obtain ⟨c, q, hq, hqc, hacc, hmargin⟩ := hfree { train with t := 0 } hinv.1 htest
+    have hb := hB.2.2.2.2.2.2.1
+    have hm := hB.2.2.2.2.2.2.2.2.1
+    have hmax := hB.2.2.2.2.2.2.2.1
+    have hT0 := hB.2.2.2.2.2.1.le
+    obtain ⟨hab, hv, hvel, hpos⟩ := split_free_bounds params track hT c q
+      { controlled with ab0 := bookkeeping controlled } hal.le hq hqc hcab hcmb hct
+      (by dsimp only; rw [hcv]; exact hinv.1)
+      (by
+        intro p v hle hs hc
+        dsimp only at hle hs hc ⊢
+        rw [hcv] at hle
+        rw [hcv, hcp] at hs hc
+        exact hacc controlled.al hal.le p v hle hs hc)
+      res hres
+    dsimp only at hvel hpos
+    rw [hcv] at hvel
+    rw [hcv, hcp] at hpos
+    have hupper : 0 ≤ train.v + q * params.T := add_nonneg hinv.1 (mul_nonneg hq hT0)
+    have hD := Braking.air_mono params hb hm hmax hv hupper hvel
+    refine ⟨hv, hab.le, ?_⟩
+    rw [hab, max_eq_left hmax.le]
+    dsimp only at hmargin hD
+    linarith
+  · let braking : Train := { train with t := 0, al := -params.bmax, mb := params.mp }
+    exact split_braking params track e hB { braking with ab0 := bookkeeping braking }
+      rfl rfl hinv res hres
 
 private theorem resistance_nonpos (params : Parameters) (track : Track)
     (hB : Bounds params track) (v : ℝ) (hv : 0 ≤ v) : resistance params v ≤ 0 := by
   exact add_nonpos (mul_nonpos_of_nonpos_of_nonneg hB.2.2.1.le hv)
     (mul_nonpos_of_nonpos_of_nonneg hB.2.2.2.1.le (sq_nonneg v))
 
+/-- Below `upperSlope` and `upperCurve`, the acceleration is at most `upperAcceleration`
+plus the resistance. -/
+private theorem acceleration_le_upper (params : Parameters) (track : Track)
+    (al p₀ v₀ p v : ℝ) (hal : al ≤ params.amax)
+    (hs : track.slope p ≤ upperSlope params track p₀ v₀)
+    (hc : track.curve p ≤ upperCurve params track p₀ v₀) :
+    acceleration params track al p v ≤
+      upperAcceleration params track p₀ v₀ + resistance params v := by
+  dsimp only [acceleration, upperAcceleration]
+  linarith
+
+/-- The current slope and curve lie below `upperSlope` and `upperCurve`. -/
+private theorem current_le_upper (params : Parameters) (track : Track)
+    (hT : TrackBounds params track) (p₀ v₀ : ℝ) (hv₀ : 0 ≤ v₀) :
+    track.slope p₀ ≤ upperSlope params track p₀ v₀ ∧
+      track.curve p₀ ≤ upperCurve params track p₀ v₀ := by
+  obtain ⟨hB, -, -, hh, -, hcc, -, -⟩ := hT
+  have hu : 0 ≤ baseUpperVelocity params v₀ := by
+    have := hB.1; have := hB.2.2.2.2.1; have := hB.2.2.2.2.2.1
+    dsimp [baseUpperVelocity]; positivity
+  have hT0 := hB.2.2.2.2.2.1.le
+  constructor
+  · exact le_min (by nlinarith [mul_nonneg (mul_nonneg hu hh) hT0])
+      (abs_le.mp (hB.2.2.2.2.2.2.2.2.2.1 p₀)).2
+  · exact le_min (by nlinarith [mul_nonneg (mul_nonneg hu hcc) hT0])
+      (hB.2.2.2.2.2.2.2.2.2.2.1 p₀)
+
+/-- `upperAcceleration` is positive: the locomotive beats the steepest slope and curve. -/
+private theorem upperAcceleration_pos (params : Parameters) (track : Track)
+    (hT : TrackBounds params track) (p₀ v₀ : ℝ) (hv₀ : 0 ≤ v₀) :
+    0 < upperAcceleration params track p₀ v₀ := by
+  obtain ⟨hB, -, hamc, hh, hmc, hcc, hcurve, -⟩ := hT
+  have hms := hB.2.2.2.2.1
+  have hu : 0 ≤ baseUpperVelocity params v₀ := by
+    have := hB.1; have := hB.2.2.2.2.2.1
+    dsimp [baseUpperVelocity]; positivity
+  have hT0 := hB.2.2.2.2.2.1.le
+  have hs : -params.ms ≤ upperSlope params track p₀ v₀ :=
+    le_min (by nlinarith [mul_nonneg (mul_nonneg hu hh) hT0,
+      (abs_le.mp (hB.2.2.2.2.2.2.2.2.2.1 p₀)).1]) (by linarith)
+  have hc : params.mc ≤ upperCurve params track p₀ v₀ :=
+    le_min (by nlinarith [mul_nonneg (mul_nonneg hu hcc) hT0, hcurve p₀]) hmc
+  dsimp only [upperAcceleration]
+  linarith
+
 private theorem air_free_choice (params : Parameters) (track : Track) (e : ℝ)
     (hT : TrackBounds params track) (s : Train) (hv : 0 ≤ s.v)
     (hsafe : stopDistAir params track s.p s.v < e - s.p) : FreeChoice params track e s := by
-  obtain ⟨hc, hupper, hacc⟩ := track_estimates params track hT
-  let c := params.amax + track.slope 0 + track.curve 0
-  refine ⟨c, c, hc.le, le_rfl, ?_, ?_⟩
-  · intro al hal p v hle
+  have hc := upperAcceleration_pos params track hT s.p s.v hv
+  refine ⟨upperAcceleration params track s.p s.v, upperAcceleration params track s.p s.v,
+    hc.le, le_rfl, ?_, ?_⟩
+  · intro al hal p v hle hs hcv
+    have h := acceleration_le_upper params track al s.p s.v p v hal hs hcv
     have hR := resistance_nonpos params track hT.1 v (hv.trans hle)
-    have hA := hacc p v
-    have heq : acceleration params track al p v =
-        acceleration params track params.amax p v + al - params.amax := by
-      dsimp [acceleration]; ring
-    rw [heq, hA]
-    dsimp [c]
     linarith
-  · simpa only [stopDistAir, upperDistance, upperVelocity, hupper] using hsafe
+  · simpa only [stopDistAir, upperDistance, upperVelocity] using hsafe
 
 private theorem taylor_free_choice (params : Parameters) (track : Track) (e : ℝ)
     (hT : TrackBounds params track) (s : Train) (hv : 0 ≤ s.v)
-    (hsafe : TaylorSafe params track e s) : FreeChoice params track e s := by
-  rcases hsafe with hsafe | ⟨hpositive, hsafe⟩
+    (hsafe : stopDistGuardedTaylor params track s.p s.v < e - s.p) :
+    FreeChoice params track e s := by
+  unfold stopDistGuardedTaylor at hsafe
+  split_ifs at hsafe with hpositive
+  · rcases min_lt_iff.mp hsafe with hair | htaylor
+    · exact air_free_choice params track e hT s hv hair
+    · let c := upperAcceleration params track s.p s.v
+      let q := c + resistance params s.v
+      obtain ⟨hs₀, hc₀⟩ := current_le_upper params track hT s.p s.v hv
+      have hq : 0 ≤ q := by
+        have h := acceleration_le_upper params track params.amax s.p s.v s.p s.v le_rfl hs₀ hc₀
+        dsimp only [q, c]
+        linarith
+      have hqc : q ≤ c := by
+        have hR := resistance_nonpos params track hT.1 s.v hv
+        dsimp only [q]; linarith
+      refine ⟨c, q, hq, hqc, ?_, ?_⟩
+      · intro al hal p v hle hs hcv
+        have hsq : s.v ^ 2 ≤ v ^ 2 := by nlinarith
+        have hR : resistance params v ≤ resistance params s.v :=
+          add_le_add (mul_le_mul_of_nonpos_left hle hT.1.2.2.1.le)
+            (mul_le_mul_of_nonpos_left hsq hT.1.2.2.2.1.le)
+        have h := acceleration_le_upper params track al s.p s.v p v hal hs hcv
+        dsimp only [q, c]
+        linarith
+      · simpa only [stopDistTaylor, upperDistance, taylorVelocity] using htaylor
   · exact air_free_choice params track e hT s hv hsafe
-  · obtain ⟨hc, hupper, hacc⟩ := track_estimates params track hT
-    let c := params.amax + track.slope 0 + track.curve 0
-    let q := c + resistance params s.v
-    have hq : 0 ≤ q := by rw [hacc] at hpositive; exact hpositive.le
-    have hqc : q ≤ c := by
-      have hR := resistance_nonpos params track hT.1 s.v hv
-      dsimp [q]; linarith
-    refine ⟨c, q, hq, hqc, ?_, ?_⟩
-    · intro al hal p v hle
-      have hsq : s.v ^ 2 ≤ v ^ 2 := by nlinarith
-      have hR : resistance params v ≤ resistance params s.v := by
-        exact add_le_add (mul_le_mul_of_nonpos_left hle hT.1.2.2.1.le)
-          (mul_le_mul_of_nonpos_left hsq hT.1.2.2.2.1.le)
-      have heq : acceleration params track al p v =
-          acceleration params track params.amax p v + al - params.amax := by
-        dsimp [acceleration]; ring
-      rw [heq, hacc]
-      dsimp [q, c]
-      linarith
-    · simpa only [stopDistTaylor, upperDistance, taylorVelocity, hupper] using hsafe
+
+/--
+Free driving under the slope-and-curve test keeps the conservative braking margin: the
+motion stays within `upperDistance`, and its speed within `upperVelocity`.
+-/
+private theorem slope_free (params : Parameters) (track : Track) (e : ℝ)
+    (hT : TrackBounds params track) (al p₀ v₀ : ℝ) (hal : al ≤ params.amax)
+    (hv₀ : 0 ≤ v₀)
+    (hguard : stopDistSlope params track p₀ v₀ < e - p₀) :
+    Ensures (evolve (motionODE params track al 0) (motionDomain params))
+      (fun st : MotionState => st = (p₀, v₀, 0, 0))
+      (fun st : MotionState => 0 ≤ st.2.1 ∧ st.2.2.1 ≤ 0 ∧
+        st.2.1 ^ 2 + 2 * (params.bmax - params.ms) * (st.1 - e) < 0) := by
+  intro st hst final hfinal
+  subst hst
+  have hB := hT.1
+  have hb := hB.2.2.2.2.2.2.1
+  set c := upperAcceleration params track p₀ v₀ with hc_def
+  have hc := upperAcceleration_pos params track hT p₀ v₀ hv₀
+  obtain ⟨⟨ha, ht, -, -, -, hvel, hpos⟩, hv, hTle⟩ :=
+    track_free params track hT al c c p₀ v₀ (motionDomain params)
+      (motionDomain_facts params) hv₀ hal hc.le le_rfl
+      (by
+        intro p v hle hs hcv
+        have h := acceleration_le_upper params track al p₀ v₀ p v hal hs hcv
+        have hR := resistance_nonpos params track hB v (hv₀.trans hle)
+        linarith)
+      _ (trackFree_start params track c c p₀ v₀) final hfinal
+  have hp : final.1 ≤ p₀ + v₀ * params.T + c / 2 * params.T ^ 2 := by
+    calc
+      final.1 ≤ p₀ + v₀ * final.2.2.2 + c / 2 * final.2.2.2 ^ 2 := hpos
+      _ ≤ p₀ + v₀ * params.T + c / 2 * params.T ^ 2 := by gcongr
+  have hv' : final.2.1 ≤ v₀ + c * params.T := by
+    calc
+      final.2.1 ≤ v₀ + c * final.2.2.2 := hvel
+      _ ≤ v₀ + c * params.T := by gcongr
+  have hsq : final.2.1 ^ 2 ≤ (v₀ + c * params.T) ^ 2 := by nlinarith
+  have hd : 0 < 2 * (params.bmax - params.ms) := by positivity
+  have hg := (div_lt_iff₀ hd).mp (show
+      (v₀ + c * params.T) ^ 2 / (2 * (params.bmax - params.ms)) <
+        e - p₀ - (v₀ * params.T + c / 2 * params.T ^ 2) by
+    simp only [stopDistSlope, upperDistance, upperVelocity, brakeDistConservative,
+      ← hc_def] at hguard
+    linarith)
+  exact ⟨hv, ha.le, by nlinarith⟩
 
 /-!
 ## Conservative controller
@@ -918,16 +1153,18 @@ theorem conservative_safe :
     have hm := (div_lt_iff₀ hd).mp hmargin
     exact ⟨hv, ha.le, by nlinarith⟩
   have hfinal := trainProg_invariant params
-    (fun s => stopDistConservative params s.v < e - s.p) (dynamics params track)
+    (fun train => stopDistConservative params train.v) e (dynamics params track)
     (ConservativeInvariant params e)
-    (conservative_step params track e (params.amax + params.ms) _ hB hc
-      (by
-        intro al hal p v hv
-        have ha := acceleration_le params track hB al p v 0 hv le_rfl
-        have hmax : max (0 : ℝ) params.abmax = 0 := max_eq_left hB.2.2.2.2.2.2.2.1.le
-        simp only [hmax, add_zero] at ha
-        linarith)
-      (by intro s hs; exact hs)) train hinv res hrun
+    (conservative_step params track e _ hB
+      (fun s hv htest al hal => conservative_free params track e al
+        (params.amax + params.ms) s.p s.v hB hv hc
+        (by
+          intro p v hv
+          have ha := acceleration_le params track hB al p v 0 hv le_rfl
+          have hmax : max (0 : ℝ) params.abmax = 0 := max_eq_left hB.2.2.2.2.2.2.2.1.le
+          simp only [hmax, add_zero] at ha
+          linarith)
+        htest)) train hinv res hrun
   dsimp [ConservativeInvariant] at hfinal
   dsimp [WithinAuthority]
   nlinarith [sq_nonneg res.v]
@@ -945,36 +1182,17 @@ theorem slope_safe :
   intro params track e train hT hinit res hrun
   have hB := hT.1
   have hb := hB.2.2.2.2.2.2.1
-  obtain ⟨hh, hc, hs, hcurve⟩ := track_constant params track hT
-  let c := params.amax + track.slope 0 + track.curve 0
-  have hc₀ : 0 ≤ c := by
-    have hsl := (abs_le.mp (hB.2.2.2.2.2.2.2.2.2.1 0)).1
-    have hcv := hT.2.2.2.2.2.2.1 0
-    have hacc := hT.2.2.1
-    dsimp [c]
-    linarith
   have hinv : ConservativeInvariant params e train := by
     rcases hinit with ⟨hv, ha, _, hmargin⟩
     have hd : 0 < 2 * (params.bmax - params.ms) := by positivity
     have hm := (div_lt_iff₀ hd).mp hmargin
     exact ⟨hv, ha.le, by nlinarith⟩
   have hfinal := trainProg_invariant params
-    (fun s => stopDistSlope params track s.p s.v < e - s.p) (dynamics params track)
+    (fun train => stopDistSlope params track train.p train.v) e (dynamics params track)
     (ConservativeInvariant params e)
-    (conservative_step params track e c _ hB hc₀
-      (by
-        intro al hal p v hv
-        have hr₁ := mul_nonpos_of_nonpos_of_nonneg hB.2.2.1.le hv
-        have hr₂ := mul_nonpos_of_nonpos_of_nonneg hB.2.2.2.1.le (sq_nonneg v)
-        dsimp [acceleration, resistance, c]
-        rw [hs p, hcurve p]
-        linarith)
-      (by
-        intro s hguard
-        simpa [stopDistSlope, upperDistance, upperVelocity, upperAcceleration, upperSlope,
-          upperCurve, hh, hc, hs s.p, hcurve s.p, c,
-          min_eq_left (abs_le.mp (hB.2.2.2.2.2.2.2.2.2.1 0)).2,
-          min_eq_left (hB.2.2.2.2.2.2.2.2.2.2.1 0)] using hguard)) train hinv res hrun
+    (conservative_step params track e _ hB
+      (fun s hv htest al hal => slope_free params track e hT al s.p s.v hal.le hv htest))
+    train hinv res hrun
   dsimp [ConservativeInvariant] at hfinal
   dsimp [WithinAuthority]
   nlinarith [sq_nonneg res.v]
@@ -995,11 +1213,11 @@ theorem air_brake_safe :
   intro params track e train hT hinit res hrun
   apply air_invariant_safe params track e hT.1 res
   exact trainProg_invariant params
-    (fun s => stopDistAir params track s.p s.v < e - s.p)
-    (fun s => splitDynamics params track { s with ab0 := s.ab })
+    (fun train => stopDistAir params track train.p train.v) e
+    (fun train => splitDynamics params track { train with ab0 := train.ab })
     (AirInvariant params e)
-    (air_step params track e _ (fun s => s.ab) hT.1
-      (air_free_choice params track e hT))
+    (air_step params track e _ (fun train => train.ab) hT
+      (fun s hv htest => air_free_choice params track e hT s hv htest))
     train (air_invariant_initial params track e train hT.1 hinit) res hrun
 
 /-!
@@ -1014,11 +1232,12 @@ theorem taylor_safe :
           WithinAuthority e res := by
   intro params track e train hT hinit res hrun
   apply air_invariant_safe params track e hT.1 res
-  exact trainProg_invariant params (TaylorSafe params track e)
-    (fun s => splitDynamics params track { s with ab0 := s.ab0 })
+  exact trainProg_invariant params
+    (fun train => stopDistGuardedTaylor params track train.p train.v) e
+    (fun train => splitDynamics params track { train with ab0 := train.ab0 })
     (AirInvariant params e)
-    (air_step params track e _ (fun s => s.ab0) hT.1
-      (taylor_free_choice params track e hT))
+    (air_step params track e _ (fun train => train.ab0) hT
+      (fun s hv htest => taylor_free_choice params track e hT s hv htest))
     train (air_invariant_initial params track e train hT.1 hinit) res hrun
 
 /--

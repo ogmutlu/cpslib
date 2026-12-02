@@ -4,16 +4,27 @@ import Mathlib.Analysis.Calculus.ContDiff.Defs
 /-!
 # Verified Train Controllers (EMSOFT22)
 
-A freight train must stop strictly before the end of its movement authority.
-The controller alternates free driving or braking with continuous motion for at
-most `T` time units. Motion includes slope, curve resistance, Davis resistance,
-and gradually building air brakes, even when the controller's distance estimate
-ignores some of those effects.
+A freight train runs along a track towards the end of its *movement authority* `e`,
+the point beyond which it might collide with other trains. Overshooting `e` is a
+safety violation, while stopping far short of it is inefficient. A train controller
+must therefore decide when to start braking, accounting for everything that affects
+the train's motion: track slope and curvature, resistance from the Davis equation,
+and air brakes whose force builds up gradually as pressure propagates along the train.
 
-The four controllers successively exploit more of this physics. Definitions follow
-the paper's Models 1--4 and the published KeYmaera X artifacts saved under
-`keymaera/EMSOFT22/`. Where printed equations disagree with the artifacts, the
-artifacts take precedence; see that directory's README for the precise differences.
+The case study EMSOFT22 describes the train's motion at three levels:
+- *physical*: the FRA equations, an ODE with all these forces,
+- *abstract*: the same ODE with symbolic parameters and unspecified but bounded
+  track maps, and
+- *estimated*: simpler stopping-distance formulas that a controller can compute.
+
+Each controller decides with an estimate, which may ignore some forces. The train,
+however, always moves according to the abstract ODE with all forces. The safety
+theorems are about this full motion.
+
+The physical FRA equations are then an instance of the abstract ODE: its symbolic
+accelerations are replaced by physical forces divided by the train's mass.
+
+The file starts with the abstract train dynamics shared by all controllers.
 -/
 
 open CPSLib
@@ -25,20 +36,21 @@ open scoped ContDiff
 noncomputable section
 
 /-!
-## Train, track, and parameters
-
-All accelerations are signed: slope may accelerate or decelerate, while curve
-resistance, Davis resistance, and engaged air brakes decelerate a forward train.
-The magnitude `bmax` of service braking is positive; `abmax` and `mp` are negative.
+## The Abstract Train Dynamics
 -/
 
 /--
-Symbolic parameters of the abstract train model.
-`amax` and `bmax` bound locomotive acceleration and service braking;
-`a1` and `a2` are the Davis resistance coefficients; `ms` bounds slope acceleration;
-`T` is the maximum control period; `abmax` is saturated air-brake acceleration;
-`mp` is its buildup rate. The refined controllers also use the spatial slope-change
-bound `hmax`, curve acceleration lower bound `mc`, and curve-change bound `ccft`.
+Symbolic parameters of the abstract train dynamics. They are left symbolic so that safety
+holds for every railroad that instantiates them.
+- `amax`, `bmax`: locomotive acceleration and service braking bounds.
+- `a1`, `a2`: linear and quadratic Davis resistance coefficients.
+- `ms`: bound on the magnitude of slope acceleration (steepest permitted slope).
+- `T`: maximum control period.
+- `abmax`: saturated air-brake acceleration.
+- `mp`: air-brake buildup rate.
+- `hmax`, `mc`, `ccft`: used only by the refined controllers. They bound the change of
+  slope per unit length, the curve acceleration from below, and the change of curve
+  acceleration per unit length.
 -/
 structure Parameters where
   amax : ℝ
@@ -53,23 +65,36 @@ structure Parameters where
   mc : ℝ
   ccft : ℝ
 
-/-- Position-dependent accelerations from track grade and curvature. -/
+/--
+The track, given by two maps from a position on the track to an acceleration of the train.
+These maps are unknown when proving safety; only bounds on them are assumed.
+- `slope p`: acceleration due to the track's grade at position `p` (`aₛ(p)` in the paper).
+  Positive on a downhill slope, negative uphill.
+- `curve p`: acceleration due to the track's curvature at position `p` (`a꜀(p)` in the
+  paper). Curves only slow the train, so it is assumed to be at most zero.
+-/
 structure Track where
-  slope : ℝ → ℝ
-  curve : ℝ → ℝ
+  slope : (p : ℝ) → ℝ
+  curve : (p : ℝ) → ℝ
 
-/-- Smooth interpretations of the artifact's two uninterpreted track functions. -/
+/--
+The two track maps are smooth. This makes explicit how dL interprets the artifact's
+two uninterpreted track functions.
+-/
 @[reducible]
 def Track.Smooth (track : Track) : Prop :=
   ContDiff ℝ ∞ track.slope ∧ ContDiff ℝ ∞ track.curve
 
 /--
-Train position `p`, forward velocity `v`, unsaturated air-brake acceleration `ab`,
-chosen locomotive acceleration `al`, air-brake buildup rate `mb`, and cycle clock `t`.
-The physical air-brake acceleration is `max ab abmax`. The unsaturated `ab` keeps
-decreasing even after saturation. Each control cycle resets `t`, but not each mode.
-`ab0` retains the artifact's `airBrake0` bookkeeping variable, assigned before
-the air-brake controller's inner mode loop and otherwise unchanged.
+The train state.
+- `p`, `v`: position and forward velocity.
+- `ab`: unsaturated air-brake acceleration. The physical air-brake acceleration is
+  `max ab abmax`; `ab` keeps decreasing even after saturation.
+- `al`: locomotive acceleration chosen by the controller.
+- `mb`: air-brake buildup rate chosen by the controller.
+- `t`: cycle clock, reset by each control cycle (not by each mode of Model 3).
+- `ab0`: the artifact's `airBrake0` bookkeeping variable. It is assigned before the
+  air-brake controller's inner mode loop and otherwise unchanged.
 -/
 structure Train where
   p : ℝ
@@ -80,253 +105,447 @@ structure Train where
   t : ℝ
   ab0 : ℝ := 0
 
-/-- Velocity-dependent resistance from the Davis equation, Section III-C. -/
+/--
+Velocity-dependent resistance from the Davis equation, `a1 * v + a2 * v ^ 2`.
+With `a1, a2 < 0` it decelerates a forward-moving train. (see Section III-B/C)
+-/
 def resistance (params : Parameters) (v : ℝ) : ℝ := params.a1 * v + params.a2 * v ^ 2
 
-/-- Total acceleration with a specified locomotive-plus-air-brake acceleration. -/
+/--
+The train's total acceleration at position `p` and velocity `v`, where `al` combines
+locomotive and air-brake acceleration. (see Eq. (2))
+-/
 def acceleration (params : Parameters) (track : Track) (al p v : ℝ) : ℝ :=
   al + track.slope p + resistance params v + track.curve p
 
 /-!
-## Conservative and track-aware stopping estimates
+## Model 1: The Control Loop
 
-A braking distance assumes braking starts immediately. A stopping distance allows
-one more control period of free driving before braking. These are controller
-estimates; the actual train always follows the full dynamics.
+The controller runs at least once every `T` time units. Each cycle it resets its timer
+and checks whether free driving is still safe: if it accelerated for one more period
+and then braked until it stopped, would the train stop before `e`? If so, it may drive
+freely with any locomotive acceleration in `[-bmax, amax)`, releasing the air brakes.
+Braking is always available: it applies service braking and builds up air brakes.
+
+All controllers share this loop and differ only in their stopping-distance estimate
+`stopDist`: free driving requires `stopDist < e - p`. The loop therefore takes `stopDist`
+as a parameter, which the later controllers instantiate.
+(see Section IV-A, Model 1, `α(stopDist)`)
 -/
-
-/-- Conservative braking distance, Eq. (5), ignoring helpful air brakes and resistance. -/
-def brakeDistConservative (params : Parameters) (v : ℝ) : ℝ :=
-  v ^ 2 / (2 * (params.bmax - params.ms))
-
-/-- Velocity bound independent of the current track, Eq. (3). -/
-def baseUpperVelocity (params : Parameters) (v : ℝ) : ℝ :=
-  v + (params.amax + params.ms) * params.T
-
-/-- Conservative stopping distance, Eq. (4). -/
-def stopDistConservative (params : Parameters) (v : ℝ) : ℝ :=
-  v * params.T + (params.amax + params.ms) / 2 * params.T ^ 2 +
-    brakeDistConservative params (baseUpperVelocity params v)
-
-/-- Slope acceleration upper bound over the next control period, Section V-C. -/
-def upperSlope (params : Parameters) (track : Track) (p v : ℝ) : ℝ :=
-  min (track.slope p + baseUpperVelocity params v * params.hmax * params.T) params.ms
-
-/-- Curve acceleration upper bound over the next control period, Section V-C. -/
-def upperCurve (params : Parameters) (track : Track) (p v : ℝ) : ℝ :=
-  min (track.curve p + baseUpperVelocity params v * params.ccft * params.T) 0
-
-/-- Acceleration bound using the train's current track information. -/
-def upperAcceleration (params : Parameters) (track : Track) (p v : ℝ) : ℝ :=
-  params.amax + upperSlope params track p v + upperCurve params track p v
-
-/-- Track-aware velocity estimate at the end of a control period, Eq. (7). -/
-def upperVelocity (params : Parameters) (track : Track) (p v : ℝ) : ℝ :=
-  v + upperAcceleration params track p v * params.T
-
-/-- Track-aware distance estimate during one control period. -/
-def upperDistance (params : Parameters) (track : Track) (p v : ℝ) : ℝ :=
-  v * params.T + upperAcceleration params track p v / 2 * params.T ^ 2
 
 /--
-Slope-and-curve stopping distance, Eq. (8), using the artifact's addition of the
-braking distance. The printed equation has a minus sign at that position.
+One control cycle of Model 1, parameterized by the stopping-distance estimate `stopDist`.
+Free driving requires the estimate to fit before the end of movement authority `e`.
+A failed test rejects only the free-driving branch.
 -/
-def stopDistSlope (params : Parameters) (track : Track) (p v : ℝ) : ℝ :=
-  upperDistance params track p v + brakeDistConservative params (upperVelocity params track p v)
+def control (params : Parameters) (stopDist : Train → ℝ) (e : ℝ) (train : Train) :
+    SetM Train := do
+  -- Reset the cycle timer.
+  let train := { train with t := 0 }
+  let free ← choose Bool
+  if free then
+    -- Free driving: any acceleration in `[-bmax, amax)`, with released air brakes.
+    unless stopDist train < e - train.p do abort
+    let al ← choose ℝ
+    unless -params.bmax ≤ al ∧ al < params.amax do abort
+    return { train with al, ab := 0, mb := 0 }
+  else
+    -- Braking: full service braking, and air brakes start building up.
+    return { train with al := -params.bmax, mb := params.mp }
+
+/--
+Repeat a control cycle followed by the dynamics `dyn` any finite number of times,
+including zero. The dynamics will be Model 2 or its mode-split version Model 3.
+Returns all possible final train states.
+-/
+def trainProg (params : Parameters) (stopDist : Train → ℝ) (e : ℝ)
+    (dyn : Train → SetM Train) (train : Train) : SetM Train := do
+  let mut train := train
+  let n ← choose ℕ
+  for _ in [:n] do
+    train ← control params stopDist e train
+    train ← dyn train
+  return train
 
 /-!
-## Air-brake and Taylor estimates
+## Model 2: Train Dynamics
 
-During buildup, the pessimistic braking acceleration is `-(bmax - ms - ab)`.
-The buildup phase ends when the air brakes saturate or the train stops, whichever
-happens first. The estimate integrates that phase and then the saturated phase.
--/
-
-/-- Time to saturation from the current unsaturated air-brake acceleration. -/
-def saturationTime (params : Parameters) (ab : ℝ) : ℝ :=
-  (params.abmax - ab) / params.mp
-
-/--
-Stopping time if air brakes could build indefinitely. Follows `prStoppingTime`
-in the artifacts: a square root and `bmax - ms - ab`, rather than printed Eq. (11).
--/
-def rampStoppingTime (params : Parameters) (v ab : ℝ) : ℝ :=
-  let b := params.bmax - params.ms - ab
-  (b - |Real.sqrt (b ^ 2 - 2 * params.mp * v)|) / params.mp
-
-/-- Duration of buildup before saturation or stopping (`buildupT` in the artifacts). -/
-def buildupTime (params : Parameters) (v ab : ℝ) : ℝ :=
-  min (saturationTime params ab) (rampStoppingTime params v ab)
-
-/--
-Air-brake-aware braking distance, Eq. (12) with the artifact's signs.
-The argument `ab` is the effective (saturated) acceleration when used as an invariant.
--/
-def brakeDistAir (params : Parameters) (v ab : ℝ) : ℝ :=
-  let tb := buildupTime params v ab
-  let b := params.bmax - params.ms - ab
-  let vf := v - b * tb + params.mp / 2 * tb ^ 2
-  v * tb - b / 2 * tb ^ 2 + params.mp / 6 * tb ^ 3 +
-    vf ^ 2 / (2 * (params.bmax - params.ms - params.abmax))
-
-/-- Air-brake-aware stopping distance, Eq. (12). Free driving releases the air brakes. -/
-def stopDistAir (params : Parameters) (track : Track) (p v : ℝ) : ℝ :=
-  upperDistance params track p v + brakeDistAir params (upperVelocity params track p v) 0
-
-/-- First-order Taylor velocity estimate including Davis resistance, Section V-E. -/
-def taylorVelocity (params : Parameters) (track : Track) (p v : ℝ) : ℝ :=
-  v + (upperAcceleration params track p v + resistance params v) * params.T
-
-/-- Taylor stopping distance, Eq. (13), applicable only with its acceleration guard. -/
-def stopDistTaylor (params : Parameters) (track : Track) (p v : ℝ) : ℝ :=
-  upperDistance params track p v + brakeDistAir params (taylorVelocity params track p v) 0
-
-/--
-Free-driving test in `V_III_taylor.kyx`. Its fallback is `stopDistAir`, and its
-Taylor branch requires strictly positive actual acceleration at full throttle.
-The paper's Eqs. (14)--(15) use a different guard and fallback; see the source guide.
--/
-def TaylorSafe (params : Parameters) (track : Track) (e : ℝ) (train : Train) : Prop :=
-  stopDistAir params track train.p train.v < e - train.p ∨
-    (0 < acceleration params track params.amax train.p train.v ∧
-      stopDistTaylor params track train.p train.v < e - train.p)
-
-/-!
-## Continuous dynamics
-
-Model 2 follows `p' = v`, `v' = al + max(ab, abmax) + slope(p) + resistance(v)
-+ curve(p)`, `ab' = mb`, and `t' = 1`, subject to `t <= T` and `v >= 0`.
-Tuple coordinates give the vector field a native real normed-space representation.
+The train follows Eq. (2), together with the cycle clock: position changes with
+velocity, velocity with total acceleration, the unsaturated air brakes with their
+buildup rate, and the clock at rate one. Evolution stops at the latest when the clock
+reaches `T`, and the train never moves backwards. (see Section IV-A, Model 2)
 -/
 
 /-- Coordinates `(p, v, ab, t)` that evolve; the controls `al` and `mb` stay fixed. -/
 abbrev MotionState := ℝ × ℝ × ℝ × ℝ
 
-/-- Full train vector field from Model 2. -/
+/--
+The full train ODE: `p' = v`, `ab' = mb`, `t' = 1`,
+`v' = al + max(ab, abmax) + slope(p) + resistance(v) + curve(p)`. (see Model 2)
+-/
 def motionODE (params : Parameters) (track : Track) (al mb : ℝ) :
     MotionState → MotionState
   | (p, v, ab, _t) =>
     (v, acceleration params track (al + max ab params.abmax) p v, mb, 1)
 
-/-- Evolution domain shared by all motion modes. -/
+/-- The evolution domain `t ≤ T ∧ v ≥ 0`, shared by all motion modes. (see Model 2) -/
 def motionDomain (params : Parameters) : MotionState → Prop
   | (_p, v, _ab, t) => t ≤ params.T ∧ 0 ≤ v
 
-/-- Follow the full dynamics for an arbitrary permitted duration. -/
+/-- Follow the full train dynamics for any duration permitted by `motionDomain`. -/
 def dynamics (params : Parameters) (track : Track) (train : Train) : SetM Train := do
   let (p, v, ab, t) ← evolve (motionODE params track train.al train.mb)
-    (motionDomain params) (train.p, train.v, train.ab, train.t)
+                             (motionDomain params)
+                             (train.p, train.v, train.ab, train.t)
   return { train with p, v, ab, t }
 
-/-- The three evolution branches of Model 3. -/
+/-!
+## Theorem IV.1: The Conservative Controller
+
+The exact stopping distance of Model 2 has no polynomial closed form: even without air
+brakes, the Davis resistance leads to trigonometric solutions. The controller instead
+uses a polynomial upper bound, obtained from an upper bound on the acceleration.
+
+The controller bounds each term of the acceleration by its worst case. The track maps
+are unknown, so slope is taken to be the steepest downhill slope `ms` everywhere.
+Curves, Davis resistance and air brakes can only slow the train, so they are taken to
+be zero. Then the train speeds up by at most `amax + ms` while driving, and slows down
+by at least `bmax - ms` while braking. (see Section IV-B)
+-/
+
+/--
+Upper bound on velocity after one control period of driving with acceleration at most
+`amax + ms`. (see Eq. (3), at `t = T`)
+-/
+def baseUpperVelocity (params : Parameters) (v : ℝ) : ℝ :=
+  v + (params.amax + params.ms) * params.T
+
+/--
+Conservative braking distance: the distance to stop from velocity `v` when braking
+starts immediately, with deceleration at least `bmax - ms`. It ignores the helpful air
+brakes and resistance. (see Eq. (5))
+-/
+def brakeDistConservative (params : Parameters) (v : ℝ) : ℝ :=
+  v ^ 2 / (2 * (params.bmax - params.ms))
+
+/--
+Conservative stopping distance: the distance covered while driving for one more control
+period, plus the braking distance from the velocity reached. (see Eq. (4))
+-/
+def stopDistConservative (params : Parameters) (v : ℝ) : ℝ :=
+  v * params.T + (params.amax + params.ms) / 2 * params.T ^ 2 +
+    brakeDistConservative params (baseUpperVelocity params v)
+
+/--
+Program for the conservative controller: Model 1 with the stopping distance of Eq. (4),
+followed by the full Model 2 dynamics. (see Theorem IV.1 and `IV_I_conservative.kyx`)
+
+See `EMSOFT22.conservative_safe` in `CPSLib.Examples.EMSOFT22.Challenge` for its
+safety claim.
+-/
+def conservativeProg (params : Parameters) (track : Track) (e : ℝ) (train : Train) :
+    SetM Train :=
+  trainProg
+    (params := params)
+    (stopDist := fun train => stopDistConservative params train.v)
+    (e := e)
+    (dyn := dynamics params track)
+    (train := train)
+
+/-!
+## Theorem V.1: Exploiting Track Slope and Curve
+
+At runtime, the controller knows the slope and curve at its current position. Track
+changes are gradual: slope changes by at most `hmax` and curve acceleration by at most
+`ccft` per unit length. If `u` bounds the velocity during the next control period, the
+train travels at most `u * T`, so slope rises by at most `u * hmax * T`, and curve by
+at most `u * ccft * T`. Both also stay below their global bounds `ms` and `0`.
+(see Sections V-A and V-B and V-C)
+-/
+
+/--
+Upper bound on the slope acceleration during the next control period, `āₛ(p)`: the
+tighter of
+- the slope here plus its largest possible rise within one period, and
+- the global bound `ms`. (see Section V-C)
+-/
+def upperSlope (params : Parameters) (track : Track) (p v : ℝ) : ℝ :=
+  min (track.slope p + baseUpperVelocity params v * params.hmax * params.T) params.ms
+
+/--
+Upper bound on the curve acceleration during the next control period, `ā꜀(p)`: the
+tighter of
+- the curve acceleration here plus its largest possible rise within one period, and
+- the global bound `0`. (see Section V-C)
+-/
+def upperCurve (params : Parameters) (track : Track) (p v : ℝ) : ℝ :=
+  min (track.curve p + baseUpperVelocity params v * params.ccft * params.T) 0
+
+/-- Upper bound on the acceleration while driving, using the refined track bounds. -/
+def upperAcceleration (params : Parameters) (track : Track) (p v : ℝ) : ℝ :=
+  params.amax + upperSlope params track p v + upperCurve params track p v
+
+/-- Track-aware velocity bound at the end of a control period. (see Eq. (7)) -/
+def upperVelocity (params : Parameters) (track : Track) (p v : ℝ) : ℝ :=
+  v + upperAcceleration params track p v * params.T
+
+/-- Track-aware bound on the distance covered while driving for one control period. -/
+def upperDistance (params : Parameters) (track : Track) (p v : ℝ) : ℝ :=
+  v * params.T + upperAcceleration params track p v / 2 * params.T ^ 2
+
+/--
+Slope-and-curve stopping distance: how far the train gets if it drives for one more
+control period and then brakes to a stop. It is the sum of
+- `upperDistance`: the distance covered while driving, using the current slope and curve;
+- `brakeDistConservative` from `upperVelocity`: the distance to brake from the speed
+  reached. Braking still assumes the steepest slope `ms`.
+(see Eq. (8))
+-/
+def stopDistSlope (params : Parameters) (track : Track) (p v : ℝ) : ℝ :=
+  upperDistance params track p v + brakeDistConservative params (upperVelocity params track p v)
+
+/--
+Program for the slope-and-curve controller: Model 1 with the stopping distance of
+Eq. (8), followed by the full Model 2 dynamics. (see Theorem V.1 and `V_I_slopecurve.kyx`)
+
+See `EMSOFT22.slope_safe` in `CPSLib.Examples.EMSOFT22.Challenge` for its safety claim.
+-/
+def slopeProg (params : Parameters) (track : Track) (e : ℝ) (train : Train) : SetM Train :=
+  trainProg
+    (params := params)
+    (stopDist := fun train => stopDistSlope params track train.p train.v)
+    (e := e)
+    (dyn := dynamics params track)
+    (train := train)
+
+/-!
+## Model 3 and Theorem V.2: Exploiting Air Brakes
+
+So far, braking distances counted only the service braking `bmax`, which acts at once,
+and ignored the air brakes, which build up on top of it. Once braking starts, the
+air-brake acceleration `ab` becomes more negative at rate `mp`, so the air brakes get
+stronger, until it saturates at `abmax`. With the slope bounded pessimistically by
+`ms`, and curve and resistance by zero, the deceleration during this buildup is
+`bmax - ms - ab`: service braking, minus the worst-case slope, plus the air brakes.
+It grows as `ab` decreases.
+
+Braking therefore has two phases. The buildup phase ends when the air brakes saturate
+or when the train stops, whichever happens first. If the train is still moving, it then
+brakes with constant deceleration `bmax - ms - abmax`. The air-brake-aware braking
+distance integrates both phases. (see Section V-D)
+-/
+
+/-- Time until the air brakes saturate, starting from `ab`. (`ta` in Model 3) -/
+def saturationTime (params : Parameters) (ab : ℝ) : ℝ :=
+  (params.abmax - ab) / params.mp
+
+/--
+Time until the train stops, pretending the air brakes never saturate and keep getting
+stronger. With `b = bmax - ms - ab`, the speed during buildup is
+`v - b * t + mp / 2 * t ^ 2` (Eq. (10)). This is the time `t` at which that speed
+reaches zero, by the quadratic formula. (`tp` in Model 3)
+
+Follows the artifacts: it uses a square root and `bmax - ms - ab`,
+rather than the paper's Eq. (11).
+-/
+def buildupStoppingTime (params : Parameters) (v ab : ℝ) : ℝ :=
+  let b := params.bmax - params.ms - ab
+  (b - |Real.sqrt (b ^ 2 - 2 * params.mp * v)|) / params.mp
+
+/--
+Duration of the buildup phase, ending when the air brakes saturate or the train stops.
+(`tb` in Eq. (11))
+-/
+def buildupTime (params : Parameters) (v ab : ℝ) : ℝ :=
+  min (saturationTime params ab) (buildupStoppingTime params v ab)
+
+/--
+Air-brake-aware braking distance from velocity `v` and air-brake acceleration `ab`: the
+distance `buildupDist` covered during buildup, plus the distance `saturatedDist` to stop
+from the velocity `vf` at its end with saturated air brakes. If the train stops during
+buildup, `vf` is zero. (see Eq. (12), with the artifact's signs)
+-/
+def brakeDistAir (params : Parameters) (v ab : ℝ) : ℝ :=
+  let tb := buildupTime params v ab
+  let b := params.bmax - params.ms - ab
+  let vf := v - b * tb + params.mp / 2 * tb ^ 2
+  let buildupDist := v * tb - b / 2 * tb ^ 2 + params.mp / 6 * tb ^ 3
+  let saturatedDist := vf ^ 2 / (2 * (params.bmax - params.ms - params.abmax))
+  buildupDist + saturatedDist
+
+/--
+Air-brake-aware stopping distance: the track-aware driving distance, plus the
+air-brake-aware braking distance from the track-aware velocity bound. Free driving
+releases the air brakes, so braking starts with `ab = 0`. (see Eq. (12))
+-/
+def stopDistAir (params : Parameters) (track : Track) (p v : ℝ) : ℝ :=
+  upperDistance params track p v + brakeDistAir params (upperVelocity params track p v) 0
+
+/-!
+### Mode-split dynamics
+
+Reasoning about `brakeDistAir` along the dynamics requires knowing which branches of
+`max ab abmax` and of `buildupTime` apply. Model 3 therefore splits Model 2 into three
+modes. Each mode follows the same ODE as Model 2, inside an evolution domain that fixes
+those branches:
+1. the air brakes are saturated,
+2. the air brakes are building up, and will saturate before the train stops, or
+3. the air brakes are building up, and the train will stop before they saturate.
+
+A loop chooses among the modes, so the dynamics may switch between them freely. This
+does not change the train's behavior: physically, at most one switch happens, from
+mode 2 to mode 1 or from mode 2 to mode 3. (see Section V-D, Model 3)
+-/
+
+/-- The three evolution modes of Model 3. -/
 inductive AirBrakeMode where
   | saturated
   | saturationFirst
   | stopFirst
 deriving DecidableEq, Repr
 
-/-- Mode-specific air-brake acceleration; raw buildup continues after saturation. -/
-def AirBrakeMode.airAcceleration (mode : AirBrakeMode) (params : Parameters) (ab : ℝ) : ℝ :=
-  match mode with
-  | .saturated => params.abmax
-  | .saturationFirst | .stopFirst => ab
-
-/-- Model 3's vector fields use the appropriate branch of `max ab abmax`. -/
-def modeODE (params : Parameters) (track : Track) (al mb : ℝ) (mode : AirBrakeMode) :
-    MotionState → MotionState
-  | (p, v, ab, _t) =>
-    (v, acceleration params track (al + mode.airAcceleration params ab) p v, mb, 1)
-
-/-- Model 3's mode constraints, in addition to the common clock and speed bounds. -/
-def modeDomain (params : Parameters) (mode : AirBrakeMode) (st : MotionState) : Prop :=
-  motionDomain params st ∧
-    match mode with
-    | .saturated => st.2.2.1 ≤ params.abmax
-    | .saturationFirst => params.abmax ≤ st.2.2.1 ∧
-        saturationTime params st.2.2.1 ≤ rampStoppingTime params st.2.1 st.2.2.1
-    | .stopFirst => params.abmax ≤ st.2.2.1 ∧
-        rampStoppingTime params st.2.1 st.2.2.1 ≤ saturationTime params st.2.2.1
+/--
+The evolution domain of each mode: Model 2's clock and speed bounds, together with the
+mode's condition on the air brakes and on which of saturation and stopping comes first.
+(see Model 3)
+-/
+def modeDomain (params : Parameters) (mode : AirBrakeMode) : MotionState → Prop
+  | (p, v, ab, t) =>
+    motionDomain params (p, v, ab, t) ∧
+      match mode with
+      | .saturated => ab ≤ params.abmax
+      | .saturationFirst => params.abmax ≤ ab ∧
+          saturationTime params ab ≤ buildupStoppingTime params v ab
+      | .stopFirst => params.abmax ≤ ab ∧
+          buildupStoppingTime params v ab ≤ saturationTime params ab
 
 /--
-Any finite sequence of motion modes, including zero, as in Model 3's inner loop.
-The clock is carried between modes, so the entire sequence lasts at most `T`
-when it contains a continuous segment. It is reset by the outer controller only.
+Model 3: follow any finite sequence of motion modes, including none. Every mode follows
+the ODE of Model 2 and differs only in its evolution domain.
+The clock is carried between modes, so the whole sequence lasts at most `T`;
+only the outer controller resets it.
 -/
 def splitDynamics (params : Parameters) (track : Track) (train : Train) : SetM Train := do
   let mut train := train
   let n ← choose ℕ
   for _ in [:n] do
     let mode ← choose AirBrakeMode
-    let (p, v, ab, t) ← evolve (modeODE params track train.al train.mb mode)
-      (modeDomain params mode) (train.p, train.v, train.ab, train.t)
+    let (p, v, ab, t) ← evolve (motionODE params track train.al train.mb)
+                               (modeDomain params mode)
+                               (train.p, train.v, train.ab, train.t)
     train := { train with p, v, ab, t }
   return train
 
-/-!
-## Control programs
-
-Each iteration resets the timer and either chooses free driving after its stopping
-test, or commands service and air braking. Free driving permits any locomotive
-acceleration in `[-bmax, amax)` and resets air-brake buildup to zero. Braking is
-always an available choice; a failed stopping test rejects only the free-driving
-branch. A natural-number choice represents arbitrary finite loop repetition.
--/
-
-/-- Discrete control from Model 1, parameterized by the free-driving test. -/
-def control (params : Parameters) (freeDriving : Train → Prop) (train : Train) : SetM Train := do
-  let train := { train with t := 0 }
-  let free ← choose Bool
-  if free then
-    ensure (freeDriving train)
-    let al ← choose ℝ
-    ensure (-params.bmax ≤ al ∧ al < params.amax)
-    return { train with al, ab := 0, mb := 0 }
-  else
-    return { train with al := -params.bmax, mb := params.mp }
-
-/-- Repeat discrete control and the selected dynamics any finite number of times. -/
-def trainProg (params : Parameters) (freeDriving : Train → Prop)
-    (dyn : Train → SetM Train) (train : Train) : SetM Train := do
-  let mut train := train
-  let n ← choose ℕ
-  for _ in [:n] do
-    train ← control params freeDriving train
-    train ← dyn train
-  return train
-
-/-- Conservative controller, Theorem IV.1: Model 1 with Eq. (4), followed by Model 2. -/
-def conservativeProg (params : Parameters) (track : Track) (e : ℝ) (train : Train) :
-    SetM Train :=
-  trainProg params (fun s => stopDistConservative params s.v < e - s.p)
-    (dynamics params track) train
-
-/-- Slope-and-curve controller, Theorem V.1: Eq. (8) with full Model 2 dynamics. -/
-def slopeProg (params : Parameters) (track : Track) (e : ℝ) (train : Train) : SetM Train :=
-  trainProg params (fun s => stopDistSlope params track s.p s.v < e - s.p)
-    (dynamics params track) train
-
 /--
-Air-brake controller, Theorem V.2: Eq. (12) with mode-split Model 3 dynamics.
-As in `V_II_airbrakes.kyx`, save the initial air-brake value before each inner loop.
+Program for the air-brake controller: Model 1 with the stopping distance of Eq. (12),
+followed by the mode-split Model 3 dynamics. As in `V_II_airbrakes.kyx`, it records the
+initial air-brake value in `ab0` before each inner loop. (see Theorem V.2)
+
+See `EMSOFT22.air_brake_safe` in `CPSLib.Examples.EMSOFT22.Challenge` for its safety
+claim.
 -/
 def airBrakeProg (params : Parameters) (track : Track) (e : ℝ) (train : Train) : SetM Train :=
-  trainProg params (fun s => stopDistAir params track s.p s.v < e - s.p)
-    (fun s => splitDynamics params track { s with ab0 := s.ab }) train
-
-/-- Taylor controller, Theorem V.3: Model 4, following the artifact's stopping test. -/
-def taylorProg (params : Parameters) (track : Track) (e : ℝ) (train : Train) : SetM Train :=
-  trainProg params (TaylorSafe params track e) (splitDynamics params track) train
+  trainProg
+    (params := params)
+    (stopDist := fun train => stopDistAir params track train.p train.v)
+    (e := e)
+    (dyn := fun train => splitDynamics params track { train with ab0 := train.ab })
+    (train := train)
 
 /-!
-## FRA freight-train instantiation
+## Model 4 and Theorem V.3: Exploiting Resistance
 
-The paper obtains Model 5 by uniform substitution. Here the same substitution is
-an ordinary Lean definition. The archived freight model uses feet and seconds,
-converts Davis speed coefficients from miles per hour, and computes weight in tons.
+The earlier controllers ignore the Davis resistance, although it slows a fast train
+considerably. Using it exactly is not possible in a formula: with resistance, the speed
+over time has no polynomial solution. The Taylor controller approximates instead. It
+assumes that the resistance keeps its current value for the whole control period, and
+adds that value to the acceleration bound. This gives a lower estimate of the speed at
+the end of the period, and so a shorter braking distance.
+
+The estimate is safe only while the train speeds up. Its speed then rises, the real
+resistance becomes stronger than the assumed one, and the train ends up slower than
+estimated. While the train slows down, the opposite holds: the real resistance becomes
+weaker, and the train ends up faster than estimated. The Taylor estimate is therefore
+used only if the train accelerates at full throttle. Otherwise the controller falls
+back to the air-brake-aware estimate, which ignores resistance. (see Section V-E)
+
+In the paper's proof, the real train is compared with a "ghost" train that always
+experiences the worst-case slope and curve.
 -/
 
-/-- Physical constants and track maps named as in the FRA model and freight artifact. -/
+/--
+First-order Taylor bound on the velocity at the end of a control period, including the
+Davis resistance at the current velocity. (see Section V-E)
+-/
+def taylorVelocity (params : Parameters) (track : Track) (p v : ℝ) : ℝ :=
+  v + (upperAcceleration params track p v + resistance params v) * params.T
+
+/--
+Taylor stopping distance: as `stopDistAir`, but braking starts from the Taylor velocity
+bound. It is an upper bound only while the train accelerates; see
+`stopDistGuardedTaylor`. (see Eq. (13))
+-/
+def stopDistTaylor (params : Parameters) (track : Track) (p v : ℝ) : ℝ :=
+  upperDistance params track p v + brakeDistAir params (taylorVelocity params track p v) 0
+
+/--
+The stopping distance of the Taylor controller. If the train accelerates at full
+throttle, the Taylor estimate applies, and the controller uses the smaller of it and the
+air-brake-aware estimate. Otherwise it falls back to the air-brake-aware estimate.
+
+The paper and `V_III_taylor.kyx` state the free-driving test as a formula instead:
+`stopDistAir < e - p    ∨   (0 < acceleration ∧ stopDistTaylor < e - p)`. Testing
+`stopDistGuardedTaylor < e - p` is equivalent, since `min a b < x` holds exactly when
+`a < x` or `b < x`. (see Eqs. (14)--(15))
+
+Follows `V_III_taylor.kyx`, which differs from the paper: its fallback is `stopDistAir`
+rather than `stopDistSlope`, and its guard requires strictly positive actual
+acceleration at full throttle, rather than nonnegative acceleration with the upper
+slope and curve bounds.
+-/
+def stopDistGuardedTaylor (params : Parameters) (track : Track) (p v : ℝ) : ℝ :=
+  if 0 < acceleration params track params.amax p v
+  then min (stopDistAir params track p v) (stopDistTaylor params track p v)
+  else stopDistAir params track p v
+
+/--
+Program for the Taylor controller, Model 4: Model 1 with the guarded Taylor stopping
+distance, followed by the mode-split Model 3 dynamics.
+(see Theorem V.3 and `V_III_taylor.kyx`)
+
+See `EMSOFT22.taylor_safe` in `CPSLib.Examples.EMSOFT22.Challenge` for its safety claim.
+-/
+def taylorProg (params : Parameters) (track : Track) (e : ℝ) (train : Train) : SetM Train :=
+  trainProg
+    (params := params)
+    (stopDist := fun train => stopDistGuardedTaylor params track train.p train.v)
+    (e := e)
+    (dyn := splitDynamics params track)
+    (train := train)
+
+/-!
+## Model 5 and Corollary VI.1: The FRA Freight Train
+
+The last model is the physical FRA model. The forces acting on the train are
+`-F_G - F_C - F_B + F_L - F_R = m_T * a`, with grade force `F_G = A_G * w * grade(p)`,
+curve force `F_C = A_C * w * curve(p)`, and Davis resistance
+`F_R = A_R * w + B_R * n + C_R * w * v + D_R * v ^ 2`. (see Section III-B, Eq. (1))
+
+The paper obtains Model 5 from Model 4 by uniform substitution, replacing the abstract
+accelerations by these forces divided by the train mass. Here, the same substitution is
+an ordinary Lean definition. The archived freight model uses feet and seconds,
+converts the Davis speed coefficients from miles per hour, and computes weight in tons.
+(see Section VI, Model 5)
+-/
+
+/--
+Physical constants and track maps, named as in the FRA model and the freight artifact.
+- `AR`, `BR`, `CR`, `DR`: Davis resistance coefficients.
+- `AG`, `AC`: grade and curve force coefficients.
+- `locomotiveForce`, `brakeForce`: locomotive tractive effort and brake force.
+- `axles`, `mass`, `gravity`: number of axles, train mass, and gravity.
+- `grade`, `curve`: average track grade and curvature at each position.
+-/
 structure Freight where
   AR : ℝ
   BR : ℝ
@@ -342,7 +561,7 @@ structure Freight where
   grade : ℝ → ℝ
   curve : ℝ → ℝ
 
-/-- Smooth interpretations of the freight artifact's grade and curve functions. -/
+/-- The freight artifact's grade and curve functions are smooth, as in `Track.Smooth`. -/
 @[reducible]
 def Freight.Smooth (freight : Freight) : Prop :=
   ContDiff ℝ ∞ freight.grade ∧ ContDiff ℝ ∞ freight.curve
@@ -351,8 +570,10 @@ def Freight.Smooth (freight : Freight) : Prop :=
 def Freight.weight (freight : Freight) : ℝ := freight.mass * freight.gravity / 2000
 
 /--
-Substitute physical force coefficients for the abstract locomotive and Davis
-coefficients. The other parameters (track bounds, period, and air brakes) remain symbolic.
+Substitute the physical forces for the abstract locomotive, braking, and Davis
+coefficients. The constant Davis terms reduce the locomotive acceleration and add to
+the braking. The other parameters (track bounds, period, and air brakes) remain
+symbolic. (see Corollary VI.1)
 -/
 def Freight.parameters (freight : Freight) (params : Parameters) : Parameters :=
   let w := freight.weight
@@ -363,14 +584,23 @@ def Freight.parameters (freight : Freight) (params : Parameters) : Parameters :=
     a1 := -(3600 / 5280) * (freight.CR * w) / freight.mass
     a2 := -(3600 / 5280 : ℝ) ^ 2 * freight.DR / freight.mass }
 
-/-- Substitute grade and curvature forces divided by mass for the abstract track maps. -/
+/-- Substitute grade and curve forces, divided by mass, for the abstract track maps. -/
 def Freight.track (freight : Freight) : Track :=
   { slope := fun p => -freight.AG * freight.weight * freight.grade p / freight.mass
     curve := fun p => -freight.AC * freight.weight * freight.curve p / freight.mass }
 
-/-- FRA Taylor controller, Model 5 / Corollary VI.1, with the freight artifact's units. -/
+/--
+Program for the FRA freight train, Model 5: the Taylor controller with the physical
+parameters and track. (see Corollary VI.1 and `VI_I_taylor_freight.kyx`)
+
+See `EMSOFT22.freight_safe` in `CPSLib.Examples.EMSOFT22.Challenge` for its safety claim.
+-/
 def freightProg (freight : Freight) (params : Parameters) (e : ℝ) (train : Train) : SetM Train :=
-  taylorProg (freight.parameters params) freight.track e train
+  taylorProg
+    (params := freight.parameters params)
+    (track := freight.track)
+    (e := e)
+    (train := train)
 
 end
 
