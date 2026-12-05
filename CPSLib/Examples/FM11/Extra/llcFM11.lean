@@ -26,8 +26,8 @@ The proofs follow, in `CPSLib.LlcFM11.Proofs`:
   of `FM11.llc` iff some run of the model from the same start ends with positions `x'` and
   velocities `v'`.
 - `llc_verified`: the model is verified with safe following as precondition and postcondition,
-  assembled field by field from `llc_safe`, `llc_ready`, `llc_runs_diverge`,
-  `following_satisfiable` and `following_falsifiable`.
+  assembled field by field from `llc_safe`, `llc_continues`, `following_satisfiable` and
+  `following_falsifiable`.
 -/
 
 noncomputable section
@@ -603,15 +603,18 @@ theorem llc_ready (A b B : ℝ) (ε : PosReal) (hA : 0 ≤ A) (hb : 0 < b) (hbB 
   fun x hx y hy _ _ _ _ => ((llc A b B ε hA hb hbB f l).flow_nonempty_iff _ _ _).mpr
     ((following_iff hfl y).mp (llc_safe A b B ε hA hb hbB f l x hx y hy)).2
 
-/-- Diverges: from every configuration a run from safe following reaches, time can still get
-anywhere. -/
-theorem llc_runs_diverge (A b B : ℝ) (ε : PosReal) (hA : 0 ≤ A) (hb : 0 < b) (hbB : b ≤ B)
+/-- Continues: on every run from safe following, whatever is decided, the run can go on past
+every time. Every decision can be carried out (`llc_ready`), its flow ends in the plant's domain,
+and from there time diverges (`llc_diverges`). -/
+theorem llc_continues (A b B : ℝ) (ε : PosReal) (hA : 0 ≤ A) (hb : 0 < b) (hbB : b ≤ B)
     {f l : Car} (hfl : f ≠ l) :
     ∀ x, Following b B f l x →
       ∀ y ∈ SetM.run ((llc A b B ε hA hb hbB f l).program x),
-        (llc A b B ε hA hb hbB f l).Diverges y :=
-  fun x hx y hy => llc_diverges A b B ε hA hb hbB hfl y
-    ((following_iff hfl y).mp (llc_safe A b B ε hA hb hbB f l x hx y hy)).2
+        (llc A b B ε hA hb hbB f l).Continues y :=
+  fun x hx y hy => (llc A b B ε hA hb hbB f l).continues_of_ready
+    (llc_ready A b B ε hA hb hbB hfl x hx y hy)
+    fun z hz => llc_diverges A b B ε hA hb hbB hfl z
+      ((llc A b B ε hA hb hbB f l).step_domain y z hz)
 
 /-- Safe following is satisfiable: a stopped follower one unit behind a stopped leader. -/
 theorem following_satisfiable {b B : ℝ} {f l : Car} (hfl : f ≠ l) :
@@ -638,18 +641,19 @@ theorem following_falsifiable {b B : ℝ} {f l : Car} (hfl : f ≠ l) :
 
 /-- FM11's local lane control, verified with safe following as precondition and postcondition:
 - `safe`: every run from safe following keeps it (`llc_safe`);
-- `ready`: every decision on such a run can be carried out (`llc_ready`);
-- `diverges`: time can still get anywhere from every configuration it reaches
-  (`llc_runs_diverge`);
-- `pre_satisfiable`, `post_falsifiable`: safe following can hold and can fail. -/
+- `continues`: whatever is decided on such a run, it can go on past every time
+  (`llc_continues`);
+- `nontrivial`: safe following can hold (`following_satisfiable`) and can fail
+  (`following_falsifiable`). -/
 theorem llc_verified (A b B : ℝ) (ε : PosReal) (hA : 0 ≤ A) (hb : 0 < b) (hbB : b ≤ B)
     {f l : Car} (hfl : f ≠ l) :
     (llc A b B ε hA hb hbB f l).Verified (Following b B f l) (Following b B f l) where
   safe := llc_safe A b B ε hA hb hbB f l
-  ready := llc_ready A b B ε hA hb hbB hfl
-  diverges := llc_runs_diverge A b B ε hA hb hbB hfl
-  pre_satisfiable := following_satisfiable hfl
-  post_falsifiable := following_falsifiable hfl
+  continues := llc_continues A b B ε hA hb hbB hfl
+  nontrivial :=
+    let ⟨x, hx⟩ := following_satisfiable (b := b) (B := B) hfl
+    let ⟨y, hy⟩ := following_falsifiable (b := b) (B := B) hfl
+    ⟨x, y, hx, hy⟩
 
 end Proofs
 

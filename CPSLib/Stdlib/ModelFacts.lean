@@ -8,13 +8,13 @@ import Mathlib.Analysis.Calculus.Deriv.Pow
 
 The definitions are in `CPSLib.Stdlib.Models`. This file proves what models need about them.
 Once for every model (`HybridModel`): the program is the loop of cycles (`program_eq`), the loop
-rule, divergence from a uniform gain, the first way to prove `Verified`, and what
-`MonitorNeeded` means. Once for every triggered model (`TriggeredModel`): the flow unfolded,
-cycles from trajectories, progress, readiness, condition ②, and safety from flows that stay in an
-invariant. For each kind: its flow in readable form, the generic theorem of its safety argument,
-and the second way to prove `Verified`. Then the refinement of event-triggered models by
-time-triggered ones, the reserve lemmas, the controller combinators, and the closed-form solution
-of constant acceleration.
+rule, divergence from a uniform gain, `Continues` as `Ready` and `Diverges`, the first way to
+prove `Verified`, and what `ControllerNeeded` means. Once for every triggered model
+(`TriggeredModel`): the flow unfolded, cycles from trajectories, progress, readiness, condition ②,
+and safety from flows that stay in an invariant. For each kind: its flow in readable form, the
+generic theorem of its safety argument, and the second way to prove `Verified`. Then the
+refinement of event-triggered models by time-triggered ones, the reserve lemmas, the controller
+combinators, and the closed-form solution of constant acceleration.
 -/
 
 namespace CPSLib
@@ -73,6 +73,14 @@ private theorem iterate_eq_tuple (h : HybridModel plant) (x : Config K C S) :
 theorem program_eq (h : HybridModel plant) (x : Config K C S) : h.program x = h.iterate x := by
   rw [iterate_eq_tuple]
   simp only [program]
+
+/-- Zero cycles: the program can always stop at once, so `x` is reachable from itself. -/
+theorem mem_program_self (h : HybridModel plant) (x : Config K C S) :
+    x ∈ SetM.run (h.program x) := by
+  simp only [program, mem_run_bind, mem_run_choose, true_and]
+  refine ⟨0, ?_⟩
+  rw [Std.Legacy.Range.forIn_eq_forIn_range']
+  simp
 
 private theorem mem_iterate_iff (h : HybridModel plant) (x y : Config K C S) :
     y ∈ SetM.run (h.iterate x) ↔
@@ -161,40 +169,100 @@ theorem diverges_of_uniform (h : HybridModel plant)
   have hT : T ≤ n * δ := (div_le_iff₀ hδ).mp hn
   exact ⟨y, hy, by linarith⟩
 
+/-- One cycle from its parts: an environment move, a decision, and a flow of that decision. -/
+theorem mem_step_of_flow (h : HybridModel plant) {x : Config K C S} {k : K} {c : C} {s : S}
+    {d : ℝ} (hk : k ∈ SetM.run (h.environment x.context x.state))
+    (hc : c ∈ SetM.run (h.controller k x.command x.state x.time))
+    (hf : (s, d) ∈ SetM.run (h.flow k c (h.reset k c x.state))) :
+    ⟨k, c, s, x.time + d⟩ ∈ SetM.run (h.step x) := by
+  simp only [step, mem_run_bind, mem_run_pure]
+  exact ⟨k, hk, c, hc, (s, d), hf, rfl⟩
+
+/-- Where the run continues, every decision can start its flow. -/
+theorem Continues.ready {h : HybridModel plant} {x : Config K C S} (hx : h.Continues x) :
+    h.Ready x := by
+  intro k hk c hc
+  obtain ⟨y, hy, -⟩ := hx k hk c hc 0
+  simp only [mem_run_bind] at hy
+  obtain ⟨p, hp, -⟩ := hy
+  exact ⟨p, hp⟩
+
+/-- Where the run continues, runs reach every time. -/
+theorem Continues.diverges {h : HybridModel plant} {x : Config K C S} (hx : h.Continues x) :
+    h.Diverges x := by
+  intro T
+  obtain ⟨k, hk⟩ := h.toControlLoop.environment_total x.context x.state
+  obtain ⟨c, hc⟩ := h.controller_total k x.command x.state x.time
+  obtain ⟨y, hy, hT⟩ := hx k hk c hc T
+  simp only [mem_run_bind] at hy
+  obtain ⟨⟨s, d⟩, hf, hy⟩ := hy
+  exact ⟨y, h.mem_program_trans
+    (h.mem_program_step (h.mem_program_self x) (h.mem_step_of_flow hk hc hf)) hy, hT⟩
+
+/-- The run continues from `x` if every decision at `x` can start its flow and runs reach every
+time from wherever a cycle from `x` ends. -/
+theorem continues_of_ready (h : HybridModel plant) {x : Config K C S} (hReady : h.Ready x)
+    (hDiv : ∀ y ∈ SetM.run (h.step x), h.Diverges y) : h.Continues x := by
+  intro k hk c hc T
+  obtain ⟨⟨s, d⟩, hf⟩ := hReady k hk c hc
+  obtain ⟨z, hz, hT⟩ := hDiv _ (h.mem_step_of_flow hk hc hf) (T - d)
+  refine ⟨z, ?_, by simp only at hT; linarith⟩
+  simp only [mem_run_bind]
+  exact ⟨(s, d), hf, hz⟩
+
+/-- On the configurations a run reaches, `Continues` is exactly `Ready` and `Diverges`. -/
+theorem continues_iff (h : HybridModel plant) (x : Config K C S) :
+    (∀ y ∈ SetM.run (h.program x), h.Continues y) ↔
+      (∀ y ∈ SetM.run (h.program x), h.Ready y) ∧
+        (∀ y ∈ SetM.run (h.program x), h.Diverges y) :=
+  ⟨fun hx => ⟨fun y hy => (hx y hy).ready, fun y hy => (hx y hy).diverges⟩,
+    fun ⟨hReady, hDiv⟩ y hy => h.continues_of_ready (hReady y hy)
+      fun z hz => hDiv z (h.mem_program_step hy hz)⟩
+
 /-- The first way to `Verified`: safety and readiness, proved by any method, and divergence on
-the domain. `hZero` is what each model kind contributes: where decisions can start, some cycle
-takes no time and ends in the domain. -/
+the domain. `hKeep` is what each model kind contributes: every cycle ends in the domain. -/
 theorem verified_of_diverges (h : HybridModel plant)
-    (hZero : ∀ x, h.Ready x →
-      ∃ y ∈ SetM.run (h.step x), y.time = x.time ∧ plant.domain y.context y.state)
+    (hKeep : ∀ x : Config K C S, ∀ y ∈ SetM.run (h.step x), plant.domain y.context y.state)
     {pre post : Config K C S → Prop}
     (hSafe : ∀ x, pre x → ∀ y ∈ SetM.run (h.program x), post y)
     (hReady : ∀ x, pre x → ∀ y ∈ SetM.run (h.program x), h.Ready y)
-    (hDiv : ∀ x, plant.domain x.context x.state → h.Diverges x) (hPreSat : ∃ x, pre x)
-    (hPostFals : ∃ x, ¬ post x) : h.Verified pre post := by
-  refine { safe := hSafe, ready := hReady, diverges := fun x hx y hy T => ?_,
-           pre_satisfiable := hPreSat, post_falsifiable := hPostFals }
-  obtain ⟨z, hz, hTime, hDom⟩ := hZero y (hReady x hx y hy)
-  obtain ⟨w, hw, hTimeW⟩ := hDiv z hDom T
-  refine ⟨w, h.mem_program_trans (h.mem_program_step (h.mem_program_self y) hz) hw, ?_⟩
-  rw [← hTime]
-  exact hTimeW
+    (hDiv : ∀ x, plant.domain x.context x.state → h.Diverges x)
+    (hNontrivial : ∃ x y, pre x ∧ ¬ post y) : h.Verified pre post where
+  safe := hSafe
+  continues x hx y hy :=
+    h.continues_of_ready (hReady x hx y hy) fun z hz => hDiv z (hKeep y z hz)
+  nontrivial := hNontrivial
 
-/-- What `MonitorNeeded` means, given safety of the model: some run from `pre` reaches a
-configuration where the controller without its monitor makes a decision the model's controller
-does not. So the violation is not caused by the plant alone. -/
-theorem MonitorNeeded.forbidden_decision {h : HybridModel plant} {unmonitored : Controller K S C}
-    {pre post : Config K C S → Prop} (hm : h.MonitorNeeded unmonitored pre post)
+/-- What `ControllerNeeded` means, given safety of the model: some run from `pre` reaches a
+configuration where the relaxed controller makes a decision the model's controller does not. So
+the violation is not caused by the plant alone. -/
+theorem ControllerNeeded.forbidden_decision {h : HybridModel plant}
+    {pre post : Config K C S → Prop} {relaxed : Controller K S C}
+    (hm : h.ControllerNeeded pre post relaxed)
     (hSafe : ∀ x, pre x → ∀ y ∈ SetM.run (h.program x), post y) :
     ∃ x, pre x ∧ ∃ y ∈ SetM.run (h.program x),
       ∃ k ∈ SetM.run (h.environment y.context y.state),
-        ∃ c ∈ SetM.run (unmonitored k y.command y.state y.time),
+        ∃ c ∈ SetM.run (relaxed k y.command y.state y.time),
           c ∉ SetM.run (h.controller k y.command y.state y.time) := by
   by_contra hNone
   push Not at hNone
   obtain ⟨x, hx, y, hy, hPost⟩ := hm.counterexample
   exact hPost (hSafe x hx y (h.program_subset_of_controller _ _ x
     (fun y hy k hk _ hc => hNone x hx y hy k hk _ hc) hy))
+
+/-- The claim against a named relaxed controller gives the default one, against any command: a
+run of the relaxed controller is a run with any command. -/
+theorem ControllerNeeded.of_relaxed {h : HybridModel plant} {pre post : Config K C S → Prop}
+    {relaxed : Controller K S C} (hm : h.ControllerNeeded pre post relaxed) :
+    h.ControllerNeeded pre post where
+  counterexample := by
+    obtain ⟨x, hx, y, hy, hPost⟩ := hm.counterexample
+    exact ⟨x, hx, y, HybridModel.program_subset_of_controller
+      ({ h with
+        controller := fun _ _ _ _ => choose C
+        controller_total := fun k c s t =>
+          (h.controller_total k c s t).mono (Set.subset_univ _) } : HybridModel plant)
+      relaxed _ x (fun _ _ _ _ => Set.subset_univ _) hy, hPost⟩
 
 end HybridModel
 
@@ -284,27 +352,14 @@ theorem flow_nonempty_iff (m : TriggeredModel plant ι) (k : K) (c : C) (s : S) 
     obtain rfl : t = 0 := le_antisymm ht.2 ht.1
     exact ⟨hi, h⟩
 
-/-- Where every decision can start its flow, some cycle takes no time. -/
-theorem exists_step_of_ready (m : TriggeredModel plant ι) {x : Config K C S}
-    (hx : m.Ready x) :
-    ∃ y ∈ SetM.run (m.step x), y.time = x.time ∧ plant.domain y.context y.state := by
-  obtain ⟨k, hk⟩ := m.toControlLoop.environment_total x.context x.state
-  obtain ⟨c, hc⟩ := m.controller_total k x.command x.state x.time
-  obtain ⟨⟨i, hi⟩, hw⟩ := (m.flow_nonempty_iff _ _ _).mp (hx k hk c hc)
-  have hy := m.mem_step_of_evolution x hk hc le_rfl i (traj := fun _ => m.reset k c x.state)
-    ⟨rfl, fun _ _ => hw, Evolvable.zero_duration _ _⟩
-    (fun t ht => by obtain rfl : t = 0 := le_antisymm ht.2 ht.1; exact hi)
-  exact ⟨_, hy, add_zero _, m.step_domain x _ hy⟩
-
 /-- The first way: safety and readiness, proved by any method, and divergence on the domain. -/
 theorem verified_of_diverges (m : TriggeredModel plant ι)
     {pre post : Config K C S → Prop}
     (hSafe : ∀ x, pre x → ∀ y ∈ SetM.run (m.program x), post y)
     (hReady : ∀ x, pre x → ∀ y ∈ SetM.run (m.program x), m.Ready y)
-    (hDiv : ∀ x, plant.domain x.context x.state → m.Diverges x) (hPreSat : ∃ x, pre x)
-    (hPostFals : ∃ x, ¬ post x) : m.Verified pre post :=
-  m.toHybridModel.verified_of_diverges (fun _ hx => m.exists_step_of_ready hx) hSafe hReady hDiv
-    hPreSat hPostFals
+    (hDiv : ∀ x, plant.domain x.context x.state → m.Diverges x)
+    (hNontrivial : ∃ x y, pre x ∧ ¬ post y) : m.Verified pre post :=
+  m.toHybridModel.verified_of_diverges m.step_domain hSafe hReady hDiv hNontrivial
 
 /-- Condition ② of Tan and Platzer, local progress: a trajectory of the state and the time since
 the decision that lies in an evolution domain right after `t₀` already lies in it at `t₀`,
@@ -387,14 +442,14 @@ theorem Safety.verified {m : TriggeredModel plant ι}
       (∃ i, m.constraints i k c' (m.reset k c' s) 0) ∧ plant.domain k (m.reset k c' s))
     (hDiv : ∀ x, plant.domain x.context x.state → m.Diverges x) {pre post : Config K C S → Prop}
     (hPre : ∀ x, pre x → inv x.context x.command x.state)
-    (hPost : ∀ x, inv x.context x.command x.state → post x) (hPreSat : ∃ x, pre x)
-    (hPostFals : ∃ x, ¬ post x) :
+    (hPost : ∀ x, inv x.context x.command x.state → post x)
+    (hNontrivial : ∃ x y, pre x ∧ ¬ post y) :
     m.Verified pre post :=
   m.verified_of_diverges
     (fun x hx y hy => hPost y (safety.ensures x (hPre x hx) y hy))
     (fun x hx y hy k hk c hc => (m.flow_nonempty_iff _ _ _).mpr (hAdmissible k y.command y.state
       y.time (safety.environment _ _ _ (safety.ensures x (hPre x hx) y hy) k hk) c hc))
-    hDiv hPreSat hPostFals
+    hDiv hNontrivial
 
 end TriggeredModel
 
@@ -505,26 +560,14 @@ theorem flow_nonempty_iff (m : SimpleTimeTriggeredModel plant) (k : K) (c : C) (
       ⟨rfl, fun t ht => ⟨ht.2.trans m.period.2.le, h⟩, Evolvable.zero_duration _ _,
         fun t _ => (hasDerivAt_id t).hasDerivWithinAt⟩⟩
 
-/-- Where every decision can start its flow, some cycle takes no time. -/
-theorem exists_step_of_ready (m : SimpleTimeTriggeredModel plant) {x : Config K C S}
-    (hx : m.Ready x) :
-    ∃ y ∈ SetM.run (m.step x), y.time = x.time ∧ plant.domain y.context y.state := by
-  obtain ⟨k, hk⟩ := m.toControlLoop.environment_total x.context x.state
-  obtain ⟨c, hc⟩ := m.controller_total k x.command x.state x.time
-  have hy := m.mem_step_of_evolution x hk hc le_rfl m.period.2.le (traj := fun _ => _)
-    ⟨rfl, fun _ _ => (m.flow_nonempty_iff _ _ _).mp (hx k hk c hc),
-      Evolvable.zero_duration _ _⟩
-  exact ⟨_, hy, add_zero _, m.step_domain x _ hy⟩
-
 /-- The first way: safety and readiness, proved by any method, and divergence on the domain. -/
 theorem verified_of_diverges (m : SimpleTimeTriggeredModel plant)
     {pre post : Config K C S → Prop}
     (hSafe : ∀ x, pre x → ∀ y ∈ SetM.run (m.program x), post y)
     (hReady : ∀ x, pre x → ∀ y ∈ SetM.run (m.program x), m.Ready y)
-    (hDiv : ∀ x, plant.domain x.context x.state → m.Diverges x) (hPreSat : ∃ x, pre x)
-    (hPostFals : ∃ x, ¬ post x) : m.Verified pre post :=
-  m.toHybridModel.verified_of_diverges (fun _ hx => m.exists_step_of_ready hx) hSafe hReady hDiv
-    hPreSat hPostFals
+    (hDiv : ∀ x, plant.domain x.context x.state → m.Diverges x)
+    (hNontrivial : ∃ x y, pre x ∧ ¬ post y) : m.Verified pre post :=
+  m.toHybridModel.verified_of_diverges m.step_domain hSafe hReady hDiv hNontrivial
 
 omit [TopologicalSpace S] in
 /-- The plant's domain holds along every flow, so it can be added to any region. -/
@@ -552,14 +595,14 @@ theorem Safety.verified {m : SimpleTimeTriggeredModel plant}
       plant.domain k (m.reset k c' s))
     (hDiv : ∀ x, plant.domain x.context x.state → m.Diverges x) {pre post : Config K C S → Prop}
     (hPre : ∀ x, pre x → inv x.context x.command x.state)
-    (hPost : ∀ x, inv x.context x.command x.state → post x) (hPreSat : ∃ x, pre x)
-    (hPostFals : ∃ x, ¬ post x) :
+    (hPost : ∀ x, inv x.context x.command x.state → post x)
+    (hNontrivial : ∃ x y, pre x ∧ ¬ post y) :
     m.Verified pre post :=
   m.verified_of_diverges
     (fun x hx y hy => hPost y (safety.ensures x (hPre x hx) y hy))
     (fun x hx y hy k hk c hc => (m.flow_nonempty_iff _ _ _).mpr (hAdmissible k y.command y.state
       y.time (safety.environment _ _ _ (safety.ensures x (hPre x hx) y hy) k hk) c hc))
-    hDiv hPreSat hPostFals
+    hDiv hNontrivial
 
 end SimpleTimeTriggeredModel
 
@@ -607,9 +650,8 @@ theorem Plant.staysIn_nonneg_of_reserve {K S C D : Type} [Evolvable D S]
 
 /-! ## Simple event-triggered models
 
-The lemmas that do not mention the event region (`step_domain`, `exists_step_of_ready`,
-`verified_of_diverges`, `diverges_of_uniform`, ②) are those of `TriggeredModel`, reached by dot
-notation. -/
+The lemmas that do not mention the event region (`step_domain`, `verified_of_diverges`,
+`diverges_of_uniform`, ②) are those of `TriggeredModel`, reached by dot notation. -/
 
 namespace SimpleEventTriggeredModel
 
@@ -765,14 +807,14 @@ theorem Safety.verified {e : SimpleEventTriggeredModel plant} (safety : e.Safety
       ∀ c' ∈ SetM.run (e.controller k c s t), plant.domain k (e.reset k c' s))
     (hDiv : ∀ x, plant.domain x.context x.state → e.Diverges x) {pre post : Config K C S → Prop}
     (hPre : ∀ x, pre x → e.event x.context x.state)
-    (hPost : ∀ x, e.event x.context x.state → post x) (hPreSat : ∃ x, pre x)
-    (hPostFals : ∃ x, ¬ post x) :
+    (hPost : ∀ x, e.event x.context x.state → post x)
+    (hNontrivial : ∃ x y, pre x ∧ ¬ post y) :
     e.Verified pre post :=
   e.verified_of_diverges
     (fun x hx y hy => hPost y (safety.ensures x (hPre x hx) y hy))
     (fun x hx y hy k hk c hc => (e.flow_nonempty_iff _ _ _).mpr (hAdmissible k y.command y.state
       y.time (safety.environment _ _ (safety.ensures x (hPre x hx) y hy) k hk) c hc))
-    hDiv hPreSat hPostFals
+    hDiv hNontrivial
 
 end SimpleEventTriggeredModel
 
@@ -884,7 +926,7 @@ theorem withGuard_subset (nominal : Controller K S C) (permits : K → S → C �
     SetM.run (nominal.withGuard permits k c s t) ⊆ SetM.run (nominal k c s t) :=
   fun _ h => (mem_withGuard.mp h).1
 
-/-- Dropping the monitor only adds decisions: the `relaxes` field of `MonitorNeeded` for a
+/-- Dropping the monitor only adds decisions: the `relaxes` field of `ControllerNeeded` for a
 monitored controller. -/
 theorem monitored_subset (fallback proposals : Controller K S C)
     (permits : K → S → C → Prop) (k : K) (c : C) (s : S) (t : ℝ) :

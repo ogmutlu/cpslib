@@ -44,14 +44,16 @@ In short:
   so no time-lock) and `HybridModel.Diverges` (runs reach every time, so no Zeno behaviour).
   Both are properties of one configuration; the lemmas require them at every configuration in
   the plant's domain, since outside it no flow can start.
-- `Verified` bundles a safety claim with what keeps it from being vacuous: every decision on a
-  run can be carried out (`HybridModel.Ready`), time diverges from every reachable
-  configuration, the precondition is satisfiable, and the postcondition is falsifiable. Each
-  model kind has two ways to prove it: safety and readiness by any method together with
-  `Diverges` (`verified_of_diverges`), or a safety argument (`Safety.verified`).
+- `Verified` bundles a safety claim with what keeps it from being vacuous: whatever is decided on
+  a run, the run can go on past every time (`HybridModel.Continues`), and the claim is not
+  trivial: some configuration satisfies the precondition and some violates the postcondition.
+  On the configurations a run reaches, `Continues` is exactly that every decision can be
+  carried out (`HybridModel.Ready`) and that time diverges (`continues_iff`). Each model kind
+  has two ways to prove `Verified`: safety and readiness by any method together with `Diverges`
+  (`verified_of_diverges`), or a safety argument (`Safety.verified`).
 - Two checks from Selvaraj et al.: `ControlLoop.environment_stays` (the environment can always
   leave the context as it is, so it cannot be forced to help an exploiting controller) and
-  `HybridModel.MonitorNeeded` (removing the monitor, i.e. allowing more decisions, makes the
+  `HybridModel.ControllerNeeded` (relaxing the controller, by default to any command, makes the
   model unsafe).
 - Controller combinators: `Controller.withFallback` (an always-available decision next to a
   nominal controller), `Controller.withGuard` (only the decisions a guard permits),
@@ -183,51 +185,58 @@ plant's domain. -/
 def Diverges (h : HybridModel plant) (x : Config K C S) : Prop :=
   ∀ T : ℝ, ∃ y ∈ SetM.run (h.program x), x.time + T ≤ y.time
 
-/-- Zero cycles: the program can always stop at once, so `x` is reachable from itself. -/
-theorem mem_program_self (h : HybridModel plant) (x : Config K C S) :
-    x ∈ SetM.run (h.program x) := by
-  simp only [program, mem_run_bind, mem_run_choose, true_and]
-  refine ⟨0, ?_⟩
-  rw [Std.Legacy.Range.forIn_eq_forIn_range']
-  simp
+/-- From `x` the run continues, whatever is decided: after every environment move and every
+decision, the flow can start, and from where it ends runs reach every time. It gives `Ready` and
+`Diverges` at `x`. On the configurations a run reaches it is exactly the two together
+(`continues_iff`). -/
+def Continues (h : HybridModel plant) (x : Config K C S) : Prop :=
+  ∀ k ∈ SetM.run (h.environment x.context x.state),
+    ∀ c ∈ SetM.run (h.controller k x.command x.state x.time),
+      ∀ T : ℝ, ∃ y ∈ SetM.run (do
+          let (s, d) ← h.flow k c (h.reset k c x.state)
+          h.program ⟨k, c, s, x.time + d⟩),
+        x.time + T ≤ y.time
 
 /-- A verified safety claim about a model, which cannot hold vacuously. A safety claim speaks
 only about the runs a model has. A decision whose flow cannot start ends its run without a
 trace, a run that cannot get past some time says nothing about later times, and an empty `pre`
 or a trivial `post` makes any claim true. `Verified` rules all of these out:
 - `safe`: every run from `pre` stays in `post`.
-- `ready`: every decision on such a run can be carried out.
-- `diverges`: from every configuration such a run reaches, time can still get anywhere, so
-  there are neither time-locks nor Zeno runs.
-- `pre_satisfiable`: some configuration satisfies `pre`.
-- `reachable`: from every configuration in `pre` some configuration is reachable. This always
-  holds (zero cycles reach `x` itself), so it is filled in by default; `diverges` says much more.
-- `post_falsifiable`: some configuration violates `post`, so `post` is not trivially true.
+- `continues`: whatever the environment and the controller choose on such a run, the flow of the
+  decision can start and the run can go on past every time. So every decision can be carried
+  out, there are no time-locks, and no run is forced into Zeno behaviour.
+- `nontrivial`: some configuration satisfies `pre` and some configuration violates `post`, so
+  not every model meets the claim. The two are different configurations: zero cycles reach `x`
+  itself, so `safe` gives `post` wherever `pre` holds.
 
 It fixes no proof method: each model kind proves it either from any proof of safety and
 readiness together with `Diverges`, or from a safety argument. -/
 structure Verified (h : HybridModel plant) (pre post : Config K C S → Prop) : Prop where
   safe : ∀ x, pre x → ∀ y ∈ SetM.run (h.program x), post y
-  ready : ∀ x, pre x → ∀ y ∈ SetM.run (h.program x), h.Ready y
-  diverges : ∀ x, pre x → ∀ y ∈ SetM.run (h.program x), h.Diverges y
-  pre_satisfiable : ∃ x, pre x
-  reachable : ∀ x, pre x → ∃ y, y ∈ SetM.run (h.program x) := fun x _ => ⟨x, h.mem_program_self x⟩
-  post_falsifiable : ∃ x, ¬ post x
+  continues : ∀ x, pre x → ∀ y ∈ SetM.run (h.program x), h.Continues y
+  nontrivial : ∃ x y, pre x ∧ ¬ post y
 
-/-- The monitor is needed for safety (the challenged controller of Selvaraj et al.). Without
-this, a safety claim may rest on what is assumed of an untrusted controller instead of on the
-monitor.
-- `relaxes`: `unmonitored`, the controller without its monitor, only adds decisions. Its totality
-  follows from the model's.
-- `counterexample`: with `unmonitored`, some run from `pre` leaves `post`.
+/-- The controller is needed for safety (the challenged controller of Selvaraj et al.): with a
+relaxed controller in its place the model is unsafe. Without this, a safety claim may rest on
+the plant, the environment or what is assumed of an untrusted controller instead of on the
+controller's decisions.
+- `relaxed`: the controller to compare with. By default it allows any command. That is the
+  weakest claim, and it depends on the command type: it holds as soon as some value of `C`
+  breaks safety, also one that no actuator could issue or that only upsets bookkeeping kept in
+  the command, and it fails if `C` contains only safe commands. Naming a controller, e.g. the
+  model's controller without its monitor, says which decisions matter.
+- `relaxes`: `relaxed` only adds decisions. Its totality follows from the model's. For the
+  default it is filled in.
+- `counterexample`: with `relaxed`, some run from `pre` leaves `post`.
 
-Together with safety of the model, the violation needs a decision the monitor forbids, so it
-cannot come from the plant alone (`MonitorNeeded.forbidden_decision`). -/
-structure MonitorNeeded (h : HybridModel plant) (unmonitored : Controller K S C)
-    (pre post : Config K C S → Prop) : Prop where
-  relaxes : ∀ k c s t, SetM.run (h.controller k c s t) ⊆ SetM.run (unmonitored k c s t)
+Together with safety of the model, the violation needs a decision the model's controller
+forbids, so it cannot come from the plant alone (`ControllerNeeded.forbidden_decision`). -/
+structure ControllerNeeded (h : HybridModel plant) (pre post : Config K C S → Prop)
+    (relaxed : Controller K S C := fun _ _ _ _ => choose C) : Prop where
+  relaxes : ∀ k c s t, SetM.run (h.controller k c s t) ⊆ SetM.run (relaxed k c s t) := by
+    intro _ _ _ _; exact Set.subset_univ _
   counterexample : ∃ x, pre x ∧ ∃ y ∈ SetM.run (HybridModel.program ({ h with
-    controller := unmonitored
+    controller := relaxed
     controller_total := fun k c s t => (h.controller_total k c s t).mono (relaxes k c s t) } :
       HybridModel plant) x), ¬ post y
 
@@ -416,7 +425,8 @@ def withGuard (nominal : Controller K S C) (permits : K → S → C → Prop) : 
 /-- An untrusted controller behind a monitor. `proposals` is the untrusted controller, written
 with whatever is assumed of it. A proposal is passed on only if the monitor `permits` it, and
 `fallback` is always available. `proposals.withFallback fallback` is the same controller
-without its monitor, for `HybridModel.MonitorNeeded` (`monitored_subset`). -/
+without its monitor: the `relaxed` controller of `HybridModel.ControllerNeeded`
+(`monitored_subset`). -/
 def monitored (fallback proposals : Controller K S C) (permits : K → S → C → Prop) :
     Controller K S C :=
   (proposals.withGuard permits).withFallback fallback

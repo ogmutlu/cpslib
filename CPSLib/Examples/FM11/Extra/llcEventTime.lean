@@ -25,8 +25,8 @@ theorem of `ModelFacts.lean`:
   follower close behind a stopped leader could only brake, and then no time could pass.
 - `llcTimed_diverges`: runs reach every time. A braking cycle can be arbitrarily short, since it
   ends when the follower stops, but within two cycles a full period passes.
-- `llcTimed_monitorNeeded`: the response-time guard is needed. Without it, coasting close
-  behind a stopped leader is unsafe.
+- `llcTimed_guardNeeded`: the response-time guard is needed (`ControllerNeeded` against the
+  unguarded controller). Without it, coasting close behind a stopped leader is unsafe.
 - `llcTimed_verified`: the claim that combines them. Its precondition is `Safe` together with the
   plant's domain: from a safe state with a reversing leader no decision can be carried out.
 -/
@@ -523,15 +523,16 @@ theorem llcTimed_diverges (A B : ℝ) (hA : 0 ≤ A) (hB : 0 < B) (ε : PosReal)
   have : 0 ≤ d := by rw [hd]; exact (div_pos hvf' hB).le
   linarith
 
-/-! ### The monitor is needed -/
+/-! ### The guard is needed -/
 
 /-- Without the response-time guard lane control is unsafe: a follower at speed 1, whose
 stopping point is `ε / 2` short of a stopped leader, may coast for one period. -/
-theorem llcTimed_monitorNeeded (A B : ℝ) (hA : 0 ≤ A) (hB : 0 < B) (ε : PosReal) {f l : Car}
+theorem llcTimed_guardNeeded (A B : ℝ) (hA : 0 ≤ A) (hB : 0 < B) (ε : PosReal) {f l : Car}
     (hfl : f ≠ l) :
-    (llcTimed A B hA hB ε f l).MonitorNeeded (llcUnguarded A B f l)
+    (llcTimed A B hA hB ε f l).ControllerNeeded
       (fun x => Safe B f l x.state ∧ (llcPlant f l).domain x.context x.state)
-      (fun x => Safe B f l x.state) := by
+      (fun x => Safe B f l x.state)
+      (relaxed := llcUnguarded A B f l) := by
   refine ⟨?_, ?_⟩
   -- Dropping the guard only adds decisions.
   · rintro ⟨⟩ u ⟨x, v⟩ _ a ha
@@ -596,7 +597,7 @@ theorem llcTimed_safety_domain (A B : ℝ) (hA : 0 ≤ A) (hB : 0 < B) (ε : Pos
   (llcTimed_safety A B hA hB ε f l).and_domain fun ⟨⟩ _ h ⟨⟩ _ => h
 
 /-- Lane control, verified: from a safe state where both cars move forward, every run stays
-safe, every decision can be carried out, and time diverges. -/
+safe and, whatever is decided, can go on past every time. -/
 theorem llcTimed_verified (A B : ℝ) (hA : 0 ≤ A) (hB : 0 < B) (ε : PosReal) {f l : Car}
     (hfl : f ≠ l) :
     (llcTimed A B hA hB ε f l).Verified
@@ -604,19 +605,19 @@ theorem llcTimed_verified (A B : ℝ) (hA : 0 ≤ A) (hB : 0 < B) (ε : PosReal)
       (fun x => Safe B f l x.state) := by
   refine (llcTimed_safety_domain A B hA hB ε f l).verified
     (fun _ _ _ _ h _ _ => h.2) (llcTimed_diverges A B hA hB ε f l)
-    (fun _ h => h) (fun _ h => h.1) ?_ ?_
-  · -- A stopped follower one unit behind a stopped leader.
-    let x : Car → ℝ := fun i => if i = l then 1 else 0
-    refine ⟨⟨(), fun _ => 0, (x, fun _ => 0), 0⟩, ?_, ?_⟩
-    · have hxf : x f = 0 := by simp [x, hfl]
-      have hxl : x l = 1 := by simp [x]
-      dsimp only [Safe]
-      rw [hxf, hxl]
-      norm_num
-    · exact ⟨le_rfl, le_rfl⟩
-  · -- Both cars at the same position: the follower is not strictly behind.
-    refine ⟨⟨(), fun _ => 0, (fun _ => 0, fun _ => 0), 0⟩, fun h => ?_⟩
-    dsimp only [Safe] at h
+    (fun _ h => h) (fun _ h => h.1) ?_
+  -- Admitted: a stopped follower one unit behind a stopped leader.
+  -- Rejected: both cars at the same position, so the follower is not strictly behind.
+  let x : Car → ℝ := fun i => if i = l then 1 else 0
+  refine ⟨⟨(), fun _ => 0, (x, fun _ => 0), 0⟩, ⟨(), fun _ => 0, (fun _ => 0, fun _ => 0), 0⟩,
+    ⟨?_, ?_⟩, fun h => ?_⟩
+  · have hxf : x f = 0 := by simp [x, hfl]
+    have hxl : x l = 1 := by simp [x]
+    dsimp only [Safe]
+    rw [hxf, hxl]
+    norm_num
+  · exact ⟨le_rfl, le_rfl⟩
+  · dsimp only [Safe] at h
     exact lt_irrefl _ h.1
 
 
@@ -629,7 +630,7 @@ theorem llcTimed_guard_decides (A B : ℝ) (hA : 0 ≤ A) (hB : 0 < B) (ε : Pos
         ∃ k ∈ SetM.run ((llcTimed A B hA hB ε f l).environment y.context y.state),
           ∃ c ∈ SetM.run (llcUnguarded A B f l k y.command y.state y.time),
             c ∉ SetM.run ((llcTimed A B hA hB ε f l).controller k y.command y.state y.time) :=
-  (llcTimed_monitorNeeded A B hA hB ε hfl).forbidden_decision
+  (llcTimed_guardNeeded A B hA hB ε hfl).forbidden_decision
     (llcTimed_verified A B hA hB ε hfl).safe
 
 end Proofs
