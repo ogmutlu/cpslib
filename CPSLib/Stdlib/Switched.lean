@@ -8,28 +8,31 @@ written as example models of the extended API. A switched system is a family of 
 with a rule for which one is active. In every mechanism here the command picks the active ODE;
 the rule decides when it may change:
 
-| Paper    | Here                      | Kind                     | The ODE may change             |
-|----------|---------------------------|--------------------------|--------------------------------|
-| `αarb`   | `Switched.arbitrary`      | `EventTriggeredModel`  | at any time                    |
-| `αstate` | `Switched.stateDependent` | `EventTriggeredModel`  | into an ODE whose region holds |
-| `αslow`  | `Switched.dwell`          | `TimeTriggeredModel`   | after the dwell time `τ`       |
-| `αfast`  | `Switched.periodic`       | `TimeTriggeredModel`   | after exactly `ζ p`            |
+| Paper    | Here                      | Kind                 | The ODE may change             |
+|----------|---------------------------|----------------------|--------------------------------|
+| `αarb`   | `Switched.arbitrary`      | `TriggeredModel`     | at any time                    |
+| `αstate` | `Switched.stateDependent` | `TriggeredModel`     | into an ODE whose region holds |
+| `αslow`  | `Switched.dwell`          | `TimeTriggeredModel` | after the dwell time `τ`       |
+| `αfast`  | `Switched.periodic`       | `TimeTriggeredModel` | after exactly `ζ p`            |
 
 ## State-dependent switching
 
-An event-triggered model with a single region (`ι = Unit`) that reads the command: the ODE the
-command picks may run only inside its region, the paper's `Q p`. The flow is bounded by the region
-and the plant's domain, which is where the physics is valid. The context stays free for the
-environment. The controller keeps the ODE or switches to any ODE whose region holds, so a
-precondition has to put the start into the region of its command.
+A triggered model with a single constraint (`ι = Unit`) that reads the command: the ODE the
+command picks may run only inside its region, the paper's `Q p`. It is not an
+`EventTriggeredModel`, whose regions are regions of the state and do not depend on the decision.
+The flow is bounded by the region and the plant's domain, which is where the physics is valid. The
+context stays free for the environment. The controller keeps the ODE or switches to any ODE whose
+region holds, so a precondition has to put the start into the region of its command.
 
 `Switched.stateDependent` and `Switched.arbitrary` take any plant whose command picks the active
 ODE, so the ODEs may also depend on a context and have a domain. The paper's switched system over
 a family of ODEs `f` is the plant `Switched.family f`, with no context and no domain.
 
 The paper's well-definedness conditions:
-- ① the regions cover the domain (`covers_whole`): at every state of the domain some ODE's
-  region holds, so the switched system is defined everywhere.
+- ① the regions cover the domain (`_covers`): at every state of the domain some ODE's region
+  holds, so the switched system is defined everywhere. The model requires it but never reads it:
+  where no region holds, no decision has a flow and the run stops, a time-lock that `Verified`
+  would also reject.
 - ② no run misses a boundary of its evolution domain, which `Verified` would not notice: every
   evolution domain is closed (`closed`), so a state from which a flow enters it already lies in
   it (`TriggeredModel.domain_of_enters`), and so does a state where a flow leaves it
@@ -75,18 +78,17 @@ ODE or switches to one whose region holds, and the system follows it inside that
 The command of `plant` picks the active ODE, and `region k p` is the paper's domain constraint
 `Q p`, which may also read the context. For the paper's family of ODEs take `plant := family f`.
 - `closed`: every region is closed inside the plant's domain.
-- `covers`: at every state of the plant's domain some ODE's region holds.
+- `_covers`: at every state of the plant's domain some ODE's region holds (condition ①).
 
 The paper's program may also pick an ODE whose `Q p` fails, which ends the run at once, so the
 reachable states are the same. -/
 def stateDependent [TopologicalSpace S] [Evolvable D S] (plant : Plant K S P D)
     (region : K → P → S → Prop)
     (closed : ∀ k p, IsClosed {s | region k p s ∧ plant.domain k s})
-    (covers : ∀ k s, plant.domain k s → ∃ p, region k p s) :
-    EventTriggeredModel plant Unit where
-  regions _ k p s := region k p s
+    (_covers : ∀ k s, plant.domain k s → ∃ p, region k p s) :
+    TriggeredModel plant Unit where
+  constraints _ k p s _ := region k p s
   closed _ k p := (closed k p).preimage continuous_fst
-  covers_whole k _ s hs := let ⟨p, hp⟩ := covers k s hs; ⟨(), p, hp⟩
   controller k p s _ := chooseFrom {p' | p' = p ∨ region k p' s}
   controller_total _ p _ _ := ⟨p, Or.inl rfl⟩
 
@@ -95,7 +97,7 @@ system follows it for any duration inside the plant's domain, which has to be cl
 state-dependent switching without regions. -/
 def arbitrary [TopologicalSpace S] [Evolvable D S] [Nonempty P] (plant : Plant K S P D)
     (closed : ∀ k, IsClosed {s | plant.domain k s}) :
-    EventTriggeredModel plant Unit :=
+    TriggeredModel plant Unit :=
   stateDependent plant (fun _ _ _ => True) (fun k _ => by simpa only [true_and] using closed k)
     (fun _ _ _ => ⟨Classical.arbitrary P, trivial⟩)
 
@@ -162,14 +164,6 @@ namespace Switched.Proofs
 
 variable {K P S D : Type} [Evolvable D S]
 
-/-- A larger domain admits every evolution of a smaller one. -/
-theorem mem_evolve_mono {α σ : Type} [Evolvable α σ] (ode : α) {dom dom' : σ → Prop}
-    (h : ∀ s, dom s → dom' s) {s s' : σ} (hs : s' ∈ SetM.run (evolve ode dom s)) :
-    s' ∈ SetM.run (evolve ode dom' s) := by
-  obtain ⟨d, hd, traj, hEvol, hEnd⟩ := (mem_evolve_iff _ _ _ _).mp hs
-  exact (mem_evolve_iff _ _ _ _).mpr
-    ⟨d, hd, traj, ⟨hEvol.1, fun t ht => h _ (hEvol.2.1 t ht), hEvol.2.2⟩, hEnd⟩
-
 /-- Lemma 3 of the paper: a predicate is an invariant of state-dependent switching iff it is an
 invariant of every ODE inside its region and the plant's domain. The `←` direction is a safety
 argument (`TriggeredModel.Safety`) with an invariant that ignores the ODE. The paper's statement
@@ -189,7 +183,7 @@ theorem stateDependent_invariant_iff [TopologicalSpace S] (plant : Plant K S P D
     let m := stateDependent plant region closed covers
     let x : Config K P S := ⟨k, p, s, 0⟩
     have hy : (⟨k, p, traj d, 0 + d⟩ : Config K P S) ∈ SetM.run (m.step x) :=
-      m.toTriggeredModel.mem_step_of_evolution x rfl (Or.inl rfl) hd ()
+      m.mem_step_of_evolution x rfl (Or.inl rfl) hd ()
         ⟨hEvol.1, fun t ht => (hEvol.2.1 t ht).2, hEvol.2.2⟩ fun t ht => (hEvol.2.1 t ht).1
     exact hInv x hs _ (m.mem_program_step (m.mem_program_self x) hy)
   · intro hODE x hx

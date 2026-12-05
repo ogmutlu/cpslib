@@ -248,9 +248,9 @@ end Proofs
 
 /-- Event-triggered GHC. -/
 def ghcEvent (A b B : ℝ) (hbB : b ≤ B) (lanes : Finset Lane) :
-    SimpleEventTriggeredModel (ghcPlant lanes) where
-  -- outside defaults to the closure of the complement; closedness and coverage are automatic
-  event := ghcEventRegion b B lanes
+    SimpleEventTriggeredModel (ghcPlant lanes) Unit where
+  -- beyond defaults to the closure of the complement; closedness and coverage are automatic
+  events _ := ghcEventRegion b B lanes
   environment cars := fun (x, v) => ghcUpdate b B lanes cars x v
   environment_stays := fun _ (_, _) => Proofs.ghcUpdate_mem_self
   controller cars _ := fun (x, v) _ =>
@@ -358,7 +358,7 @@ theorem ghcTimed_refines_ghcEvent (A b B : ℝ) (hA : 0 ≤ A) (hb : 0 < b) (hbB
   refine (ghcTimed A b B hbB ε lanes).refines_event (ghcEvent A b B hbB lanes)
     (ghcTimed_safety A b B hA hb hbB ε lanes) ?_ (fun _ _ _ _ => subset_rfl) ?_
     (fun _ _ _ => rfl) x hSafe
-  · rintro cars' _ ⟨x, v⟩ hInv l hl i hi j hj
+  · rintro cars' _ ⟨x, v⟩ hInv ⟨⟩ l hl i hi j hj
     by_cases hij : x i ≤ x j
     · by_cases heq : i = j
       · subst heq; exact Or.inl le_rfl

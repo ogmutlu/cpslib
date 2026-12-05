@@ -10,8 +10,9 @@ hour with it off. Time is in hours. The temperature should stay in the comfort b
 
 The three models differ in what ends a flow, and so in when the controller is asked again:
 
-- `eventThermostat`, an `EventTriggeredModel` with three zones. A flow ends at the latest when
-  the temperature leaves its zone, so the controller is asked at 18 and at 22.
+- `eventThermostat`, a `SimpleEventTriggeredModel` with two events: the temperature reaching 18
+  and reaching 22. A flow ends at the latest at the first of them, so the controller is asked at
+  18 and at 22.
 - `sampledThermostat`, a `TimeTriggeredModel` whose flows last at most `ε`. The controller
   reads the temperature as before, but switches `ε` before the edge of the band, because the
   temperature moves by up to `ε` before it is asked again.
@@ -46,16 +47,11 @@ def roomPlant : Plant (K := Unit) (S := ℝ) (C := Heater) (D := ℝ → ℝ) wh
 /-- The comfort band. -/
 def Comfort (T : ℝ) : Prop := 18 ≤ T ∧ T ≤ 22
 
-/-! ### Event-triggered: three zones, two events -/
+/-! ### Event-triggered: two events -/
 
-/-- The zones of the temperature. Neighbouring zones share their boundary. -/
-inductive Zone | cold | comfort | hot
-
-/-- The region of each zone. The middle one is the comfort band. -/
-def zone : Zone → ℝ → Prop
-  | .cold => fun T => -273 ≤ T ∧ T ≤ 18
-  | .comfort => fun T => 18 ≤ T ∧ T ≤ 22
-  | .hot => fun T => 22 ≤ T
+/-- What the thermostat reacts to: the temperature falling to 18, and rising to 22. -/
+inductive Threshold | tooCold | tooHot
+  deriving Inhabited
 
 /-- Heat when it is cold, stop when it is hot, and otherwise leave the heater as it is. -/
 def eventController (h : Heater) (T : ℝ) : SetM Heater := do
@@ -66,17 +62,15 @@ def eventController (h : Heater) (T : ℝ) : SetM Heater := do
   else
     return h
 
-/-- The thermostat that is asked whenever the temperature leaves its zone. Closedness of the
-zones and totality of the controller are proved by the defaults. -/
-def eventThermostat : EventTriggeredModel roomPlant Zone where
-  regions i _ _ := zone i
+/-- The thermostat that is asked whenever the temperature reaches 18 or 22. Each event has its
+event region, where the flow runs until the event, and the region beyond it, by default the
+closure of its complement, where the flow runs along and past the boundary. Closedness, coverage
+and totality are proved by the defaults. -/
+def eventThermostat : SimpleEventTriggeredModel roomPlant Threshold where
+  events
+    | .tooCold => fun _ T => 18 ≤ T
+    | .tooHot => fun _ T => T ≤ 22
   controller _ h T _ := eventController h T
-  covers_whole _ h T hT := by
-    by_cases hCold : T ≤ 18
-    · exact ⟨.cold, h, hT, hCold⟩
-    by_cases hHot : 22 ≤ T
-    · exact ⟨.hot, h, hHot⟩
-    · exact ⟨.comfort, h, by simp only [zone]; constructor <;> linarith⟩
 
 #show_hp eventThermostat
 

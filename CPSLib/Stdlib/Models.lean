@@ -24,21 +24,26 @@ In short:
 
   ```
   HybridModel
-  └─ TriggeredModel ι                  constraints : ι → K → C → S → ℝ → Prop
-     ├─ EventTriggeredModel ι          regions : ι → K → C → S → Prop, covering the domain
-     │  └─ SimpleEventTriggeredModel   event, outside
-     └─ TimeTriggeredModel             timeConstraint : K → C → ℝ → Prop
-        └─ SimpleTimeTriggeredModel    period
+  └─ TriggeredModel ι                   constraints : ι → K → C → S → ℝ → Prop
+     ├─ EventTriggeredModel Region      regions : (e : E) → Region e → K → S → Prop
+     │  └─ SimpleEventTriggeredModel E  events, beyond: two regions per event
+     └─ TimeTriggeredModel              timeConstraint : K → C → ℝ → Prop
+        └─ SimpleTimeTriggeredModel     period
   ```
 
   Event-triggered flows are bounded by the state, time-triggered ones by the time since the
-  decision. Parameter facts are arguments of a model definition.
+  decision. An event-triggered model has a family of events `E` (`Unit` for a single event), each
+  with its own regions; a flow stays in one region of every event (`ι = (e : E) → Region e`), so
+  a model states the regions of each event and never their combinations. Constraints that read
+  the command, such as the region of the active ODE of a switched system, or that mix events and
+  time, are written as a `TriggeredModel` directly. Parameter facts are arguments of a model
+  definition.
 - Programs return a `Config` with named fields, including the total elapsed time. Each flow
   measures its own duration with a clock that starts at zero, and the cycle adds it to `time`.
 - Safety arguments are structures with named obligations, each with one generic theorem:
   `TriggeredModel.Safety` for every kind, and the specialised `SimpleTimeTriggeredModel.Safety`
-  (flows of at most one period) and `SimpleEventTriggeredModel.Safety` (the event region as
-  invariant, with an obligation only for flows that start on or beyond its boundary).
+  (flows of at most one period) and `SimpleEventTriggeredModel.Safety` (the event regions as
+  invariant, with one obligation per event, only for flows that start on or beyond its boundary).
 - `SimpleTimeTriggeredModel.refines_event` is one theorem for models with and without a context.
 - Liveness is stated on runs: `HybridModel.HasProgress` (some cycle lets positive time pass,
   so no time-lock) and `HybridModel.Diverges` (runs reach every time, so no Zeno behaviour).
@@ -299,61 +304,95 @@ end TriggeredModel
 
 /-! ## Event-triggered models -/
 
-/-- An event-triggered model: the flow is bounded by regions of the state, indexed by `ι`, which
-may read the context and the command. The next decision comes at the latest when the state leaves
-the region it flows in. Where two regions meet only at their boundaries, leaving one is entering
-the other, so the controller is called at every crossing. Together the regions cover the plant's
-domain, for some command. -/
-structure EventTriggeredModel {K S C D : Type} [TopologicalSpace S] [Evolvable D S]
-    (plant : Plant K S C D) (ι : Type) extends TriggeredModel plant ι where
-  /-- The regions of each context and command. -/
-  regions : ι → K → C → S → Prop
-  constraints i k c s _ := regions i k c s
-  /-- The constraints are the regions. -/
-  constraints_eq : constraints = fun i k c s _ => regions i k c s := by rfl
-  /-- Every state of the plant's domain lies in some region, for some command: for the current
-  one when the regions do not read the command. -/
-  covers_whole : ∀ k (_ : C) s, plant.domain k s → ∃ i c', regions i k c' s
+/-- An event-triggered model with the events `E`. Event `e` splits the state space into the regions
+named by `Region e`, which may read the context. In every cycle the flow stays in one region of
+every event and in the plant's domain, so the next decision comes at the latest when the state
+leaves one of them. Where two regions of an event meet only at their boundaries, leaving one is
+entering the other, so the controller is called at every crossing.
 
-/-- A simple event-triggered model: two regions, the event region (`true`) and the region along
-and beyond its boundary (`false`). The next decision comes at the latest when the state reaches
-the boundary of the event region. In context `k` the flow runs inside `event k ∧ plant.domain k`
-until the event, and inside `outside k ∧ plant.domain k` along and beyond the event boundary. By
-default `outside` is the closure of the complement of the event region, and the closedness and
-coverage proofs are filled automatically for standard predicates. -/
+The evolution domains are the combinations of the regions of the events: a model states the
+regions of each event, not their combinations. Each region is closed within the plant's domain,
+and the regions of each event cover it, so the events never keep a flow from starting. By default
+closedness is proved for standard predicates, all at once or by cases on the event and the region.
+-/
+structure EventTriggeredModel {K S C D E : Type} [TopologicalSpace S] [Evolvable D S]
+    [Nonempty E] (plant : Plant K S C D) (Region : E → Type)
+    extends TriggeredModel plant ((e : E) → Region e) where
+  /-- Where region `i` of event `e` holds. -/
+  regions : (e : E) → Region e → K → S → Prop
+  constraints regionOf k _ s _ := ∀ e, regions e (regionOf e) k s
+  /-- The evolution domain of a choice of regions is the conjunction of the chosen regions. -/
+  constraints_eq : constraints = fun regionOf k _ s _ => ∀ e, regions e (regionOf e) k s := by rfl
+  /-- Every region of every event is closed within the plant's domain. -/
+  regions_closed : ∀ e i k, IsClosed {s | regions e i k s ∧ plant.domain k s} := by
+    first
+      | (intro _ _ _; event_closed; done)
+      | (intro _ i; cases i <;> (intro _; event_closed; done))
+      | (intro e; cases e <;> (first
+          | (intro _ _; event_closed; done)
+          | (intro i; cases i <;> (intro _; event_closed; done))))
+      | (intro _ _ k; cases k <;> (event_closed; done))
+      -- again, so that a failure reports the plain goal
+      | (intro _ _ _; event_closed)
+  closed := fun regionOf k _ => by
+    subst constraints_eq
+    exact (CPSLib.EventRegionTactic.isClosed_forall_and
+      fun e => regions_closed e (regionOf e) k).preimage continuous_fst
+  /-- The regions of every event cover the plant's domain. -/
+  covers_whole : ∀ e k s, plant.domain k s → ∃ i, regions e i k s
+
+/-- A simple event-triggered model with the events `E`, `Unit` for a single event. Every event has
+an event region and the region along and beyond its boundary, by default the closure of the
+complement of the event region. In every cycle the flow stays on one side of every event: inside
+the event regions until the first event, and along and beyond the boundary of the events it has
+reached. Closedness and coverage are proved by the defaults for standard predicates. -/
 structure SimpleEventTriggeredModel {K S C D : Type} [TopologicalSpace S] [Evolvable D S]
-    (plant : Plant K S C D) extends EventTriggeredModel plant Bool where
-  /-- The event region of each context: the flow runs inside it until the event. -/
-  event : K → S → Prop
-  /-- Where the flow runs along and beyond the event boundary. By default the closure of the
-  complement of the event region. -/
-  outside : K → S → Prop := fun k s => s ∈ closure {s' | ¬ event k s'}
-  regions b k _ s := if b then event k s else outside k s
-  closed := by
-    intro b
-    cases b <;> (intro _ _; simp only [Bool.false_eq_true, ↓reduceIte]; event_closed; done)
-  covers_whole := by apply CPSLib.EventRegionTactic.covers_event_outside; covers_whole
-  /-- The regions are the event region and the region beyond it. -/
-  regions_eq : regions = fun b k _ s => if b then event k s else outside k s := by rfl
+    (plant : Plant K S C D) (E : Type) [Nonempty E]
+    extends EventTriggeredModel plant (fun _ : E => Bool) where
+  /-- The event regions: the flow runs inside all of them until the first event. -/
+  events : E → K → S → Prop
+  /-- Where the flow runs along and beyond the boundary of an event. By default the closure of the
+  complement of its event region. -/
+  beyond : E → K → S → Prop := fun e k s => s ∈ closure {s' | ¬ events e k s'}
+  regions e b k s := if b then events e k s else beyond e k s
+  /-- The regions of an event are its event region (`true`) and the region beyond it (`false`). -/
+  regions_eq : regions = fun e b k s => if b then events e k s else beyond e k s := by rfl
+  regions_closed := by
+    first
+      | (intro _ b; cases b <;>
+          (intro _; simp only [Bool.false_eq_true, ↓reduceIte]; event_closed; done))
+      | (intro e; cases e <;> intro b <;> cases b <;>
+          (intro _; simp only [Bool.false_eq_true, ↓reduceIte]; event_closed; done))
+      -- again, so that a failure reports the plain goal
+      | (intro _ b; cases b <;>
+          (intro _; simp only [Bool.false_eq_true, ↓reduceIte]; event_closed))
+  covers_whole := by
+    apply CPSLib.EventRegionTactic.covers_events_beyond
+    first
+      | (intro _; covers_whole; done)
+      | (intro e; cases e <;> (covers_whole; done))
+      | (intro _; covers_whole)
 
 namespace SimpleEventTriggeredModel
 
-variable {K S C D : Type} [TopologicalSpace S] [Evolvable D S] {plant : Plant K S C D}
+variable {K S C D E : Type} [TopologicalSpace S] [Evolvable D S] [Nonempty E]
+  {plant : Plant K S C D}
 
-/-- `e.KeepsRegion k c s`: a flow that starts at `s` on or beyond the event boundary under
-command `c` stays in the event region. It holds trivially when `s` is strictly inside. -/
-def KeepsRegion (e : SimpleEventTriggeredModel plant) (k : K) (c : C) (s : S) : Prop :=
+/-- `m.KeepsRegion e k c s`: a flow that starts at `s` on or beyond the boundary of event `e` under
+command `c` stays in the event region of `e`. It holds trivially when `s` is strictly inside. -/
+def KeepsRegion (m : SimpleEventTriggeredModel plant E) (e : E) (k : K) (c : C) (s : S) : Prop :=
   Ensures (evolve (plant.dynamics k c)
-      (fun s => e.outside k s ∧ plant.domain k s))
-    (fun s' => s' = s) (e.event k)
+      (fun s => m.beyond e k s ∧ plant.domain k s))
+    (fun s' => s' = s) (m.events e k)
 
-/-- The safety argument of a simple event-triggered model, as two named obligations. -/
-structure Safety (e : SimpleEventTriggeredModel plant) : Prop where
-  environment : ∀ k s, e.event k s →
-    ∀ k' ∈ SetM.run (e.environment k s), e.event k' s := by
+/-- The safety argument of a simple event-triggered model: the invariant is "inside every event
+region", with one flow obligation per event, the same as for a model with that event alone. -/
+structure Safety (m : SimpleEventTriggeredModel plant E) : Prop where
+  environment : ∀ k s, (∀ e, m.events e k s) →
+    ∀ k' ∈ SetM.run (m.environment k s), ∀ e, m.events e k' s := by
     intro _ _ h _ h'; obtain rfl := Set.mem_singleton_iff.mp h'; exact h
-  controller : ∀ k c s t, e.event k s →
-    ∀ c' ∈ SetM.run (e.controller k c s t), e.KeepsRegion k c' (e.reset k c' s)
+  controller : ∀ k c s t, (∀ e, m.events e k s) →
+    ∀ c' ∈ SetM.run (m.controller k c s t), ∀ e, m.KeepsRegion e k c' (m.reset k c' s)
 
 end SimpleEventTriggeredModel
 

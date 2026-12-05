@@ -67,9 +67,9 @@ def openTimed : SimpleTimeTriggeredModel openCart where
 
 def wall : ℝ × ℝ → Prop := fun (x, _) => x ≤ 0
 
-/-- All proofs by the defaults. -/
-def walled : SimpleEventTriggeredModel cart where
-  event _ := wall
+/-- One event; all proofs by the defaults. -/
+def walled : SimpleEventTriggeredModel cart Unit where
+  events _ _ := wall
   controller _ _ _ _ := pure 0
 
 /--
@@ -80,9 +80,9 @@ info: fun (x : Config Unit ℝ (ℝ × ℝ)) => do
   for _ in [:n] do
     c ← model.controller k c s t
     let (s', d) ←
-      evolve (ode := (plant.dynamics k c, timeODE)) (domain := fun (s, _) => model.event k s ∧ plant.domain k s)
+      evolve (ode := (plant.dynamics k c, timeODE)) (domain := fun (s, _) => model.events () k s ∧ plant.domain k s)
             (s, 0) <|>
-          evolve (ode := (plant.dynamics k c, timeODE)) (domain := fun (s, _) => model.outside k s ∧ plant.domain k s)
+          evolve (ode := (plant.dynamics k c, timeODE)) (domain := fun (s, _) => model.beyond () k s ∧ plant.domain k s)
             (s, 0)
     s := s'
     t := t + d
@@ -91,22 +91,22 @@ info: fun (x : Config Unit ℝ (ℝ × ℝ)) => do
 #guard_msgs in
 #show_hp walled
 
-/-- Zones of the line, closed by cases on the zone; coverage by hand. -/
+/-- One event with three zones of the line: closed by cases on the zone; coverage by hand. -/
 inductive Zone | low | gate | high
 
-def zones : Zone → Unit → ℝ → ℝ × ℝ → Prop
-  | .low, _, _ => fun (x, _) => x ≤ 0
-  | .gate, _, _ => fun (x, _) => 0 ≤ x ∧ x ≤ 6
-  | .high, _, _ => fun (x, _) => 6 ≤ x
+def zones : Zone → ℝ × ℝ → Prop
+  | .low => fun (x, _) => x ≤ 0
+  | .gate => fun (x, _) => 0 ≤ x ∧ x ≤ 6
+  | .high => fun (x, _) => 6 ≤ x
 
-def zoned : EventTriggeredModel cart Zone where
-  regions := zones
-  covers_whole _ c := fun (x, _) _ => by
+def zoned : EventTriggeredModel cart (fun _ : Unit => Zone) where
+  regions _ i _ := zones i
+  covers_whole _ _ := fun (x, _) _ => by
     by_cases h0 : x ≤ 0
-    · exact ⟨.low, c, h0⟩
+    · exact ⟨.low, h0⟩
     by_cases h6 : x ≤ 6
-    · exact ⟨.gate, c, by simp only [zones]; constructor <;> linarith⟩
-    · exact ⟨.high, c, by simp only [zones]; linarith⟩
+    · exact ⟨.gate, by simp only [zones]; constructor <;> linarith⟩
+    · exact ⟨.high, by simp only [zones]; linarith⟩
   controller _ _ _ _ := pure 0
 
 /--
@@ -118,9 +118,9 @@ info: fun (x : Config Unit ℝ (ℝ × ℝ)) => do
     c ← model.controller k c s t
     let (s', d) ←
       do
-        let i ← choose Zone
-        evolve (ode := (plant.dynamics k c, timeODE)) (domain := fun (s, _) => model.regions i k c s ∧ plant.domain k s)
-            (s, 0)
+        let regionOf ← choose (Unit → Zone)
+        evolve (ode := (plant.dynamics k c, timeODE)) (domain := fun (s, _) =>
+            (∀ e, model.regions e (regionOf e) k s) ∧ plant.domain k s) (s, 0)
     s := s'
     t := t + d
   return ⟨k, c, s, t⟩
@@ -142,12 +142,11 @@ def towardsOrigin : Plant Unit (ℝ × ℝ) Side ((ℝ × ℝ) → (ℝ × ℝ))
     | .left => fun (_, v) => (v, 1)
     | .right => fun (_, v) => (v, -1)
 
-/-- One region, read from the command; closedness by the default, side by side; the controller
-keeps the side or switches to one whose region holds; coverage by hand. -/
-def bySide : EventTriggeredModel towardsOrigin Unit where
-  regions _ _ p := sides p
-  covers_whole _ _ := fun (x, _) _ =>
-    (le_total x 0).elim (⟨(), .left, ·⟩) (⟨(), .right, ·⟩)
+/-- One constraint, read from the command, so a triggered model and not an event-triggered one;
+closedness by the default, side by side; the controller keeps the side or switches to one whose
+region holds. -/
+def bySide : TriggeredModel towardsOrigin Unit where
+  constraints _ _ p s _ := sides p s
   controller _ p s _ := chooseFrom {p' | p' = p ∨ sides p' s}
   controller_total _ p _ _ := ⟨p, Or.inl rfl⟩
 
@@ -158,7 +157,8 @@ info: fun (x : Config Unit Side (ℝ × ℝ)) => do
   let n ← choose ℕ
   for _ in [:n] do
     c ← model.controller k c s t
-    let (s', d) ← evolve (ode := (plant.dynamics k c, timeODE)) (domain := fun (s, _) => model.regions () k c s) (s, 0)
+    let (s', d) ←
+      evolve (ode := (plant.dynamics k c, timeODE)) (domain := fun (s, d) => model.constraints () k c s d) (s, 0)
     s := s'
     t := t + d
   return ⟨k, c, s, t⟩
@@ -219,6 +219,80 @@ info: fun (x : Config Unit (ℝ × Option ℝ) (ℝ × ℝ)) => do
 -/
 #guard_msgs in
 #show_hp relocating
+
+/-! ### Several events -/
+
+/-- What the cart reacts to. -/
+inductive Mark | wall | fast
+  deriving Inhabited
+
+/-- Two events, each with its event region and the region beyond it. All proofs by the defaults. -/
+def marked : SimpleEventTriggeredModel cart Mark where
+  events
+    | .wall => fun _ (x, _) => x ≤ 0
+    | .fast => fun _ (_, v) => v ≤ 5
+  controller _ _ _ _ := pure 0
+
+/--
+info: fun (x : Config Unit ℝ (ℝ × ℝ)) => do
+  let (model, plant) := (marked, cart)
+  let mut (k, c, s, t) := (x.context, x.command, x.state, x.time)
+  let n ← choose ℕ
+  for _ in [:n] do
+    c ← model.controller k c s t
+    let (s', d) ←
+      do
+        let inside ← choose (Mark → Bool)
+        evolve (ode := (plant.dynamics k c, timeODE)) (domain := fun (s, _) =>
+            (∀ e, if inside e then model.events e k s else model.beyond e k s) ∧ plant.domain k s) (s, 0)
+    s := s'
+    t := t + d
+  return ⟨k, c, s, t⟩
+-/
+#guard_msgs in
+#show_hp marked
+
+/-- The regions of each event: three zones of the position, two of the speed. -/
+abbrev MarkRegion : Mark → Type
+  | .wall => Zone
+  | .fast => Bool
+
+/-- Events with different regions; closedness by the default, coverage one event at a time. -/
+def zonedAndFast : EventTriggeredModel cart MarkRegion where
+  regions
+    | .wall, .low => fun _ (x, _) => x ≤ 0
+    | .wall, .gate => fun _ (x, _) => 0 ≤ x ∧ x ≤ 6
+    | .wall, .high => fun _ (x, _) => 6 ≤ x
+    | .fast, true => fun _ (_, v) => v ≤ 5
+    | .fast, false => fun _ (_, v) => 5 ≤ v
+  covers_whole e _ := fun (x, v) _ => by
+    cases e
+    · by_cases h0 : x ≤ 0
+      · exact ⟨.low, h0⟩
+      by_cases h6 : x ≤ 6
+      · exact ⟨.gate, (not_le.mp h0).le, h6⟩
+      · exact ⟨.high, (not_le.mp h6).le⟩
+    · exact (le_total v 5).elim (⟨true, ·⟩) (⟨false, ·⟩)
+  controller _ _ _ _ := pure 0
+
+/--
+info: fun (x : Config Unit ℝ (ℝ × ℝ)) => do
+  let (model, plant) := (zonedAndFast, cart)
+  let mut (k, c, s, t) := (x.context, x.command, x.state, x.time)
+  let n ← choose ℕ
+  for _ in [:n] do
+    c ← model.controller k c s t
+    let (s', d) ←
+      do
+        let regionOf ← choose ((e : Mark) → MarkRegion e)
+        evolve (ode := (plant.dynamics k c, timeODE)) (domain := fun (s, _) =>
+            (∀ e, model.regions e (regionOf e) k s) ∧ plant.domain k s) (s, 0)
+    s := s'
+    t := t + d
+  return ⟨k, c, s, t⟩
+-/
+#guard_msgs in
+#show_hp zonedAndFast
 
 end
 

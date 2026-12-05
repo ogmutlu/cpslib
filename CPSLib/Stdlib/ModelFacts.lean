@@ -648,171 +648,232 @@ theorem Plant.staysIn_nonneg_of_reserve {K S C D : Type} [Evolvable D S]
   · exact dW fun ⟨s, t⟩ ⟨⟨ht, hdom⟩, hNonneg⟩ =>
       hNonneg.trans (sub_le_self _ (hReserve s t ht hdom))
 
-/-! ## Simple event-triggered models
+/-! ## Event-triggered models
 
-The lemmas that do not mention the event region (`step_domain`, `verified_of_diverges`,
+The lemmas that do not mention the regions (`step_domain`, `verified_of_diverges`,
 `diverges_of_uniform`, ②) are those of `TriggeredModel`, reached by dot notation. -/
+
+namespace EventTriggeredModel
+
+variable {K S C D E : Type} {Region : E → Type} [TopologicalSpace S] [Evolvable D S] [Nonempty E]
+  {plant : Plant K S C D}
+
+/-- The flow, unfolded: one region of every event is chosen, and the plant evolves inside all of
+them and the plant's domain. -/
+theorem flow_def (m : EventTriggeredModel plant Region) (k : K) (c : C) (s : S) :
+    m.flow k c s = (do
+      let regionOf ← choose ((e : E) → Region e)
+      evolve (plant.dynamics k c, timeODE)
+        (fun (s, _) => (∀ e, m.regions e (regionOf e) k s) ∧ plant.domain k s) (s, 0)) := by
+  rw [TriggeredModel.flow_def, m.constraints_eq]
+
+/-- A flow can start exactly where the plant's domain holds: the regions of every event cover it,
+so the events never keep a flow from starting. -/
+theorem flow_nonempty_iff (m : EventTriggeredModel plant Region) (k : K) (c : C) (s : S) :
+    (SetM.run (m.flow k c s)).Nonempty ↔ plant.domain k s := by
+  rw [TriggeredModel.flow_nonempty_iff, m.constraints_eq]
+  exact and_iff_right_of_imp fun hs =>
+    (Classical.skolem (p := fun e i => m.regions e i k s)).mp fun e => m.covers_whole e k s hs
+
+/-- A cycle given by a trajectory of the plant inside the domain and, at every time, inside the
+chosen region of every event. -/
+theorem mem_step_of_evolution (m : EventTriggeredModel plant Region) (x : Config K C S) {k : K}
+    {c : C} (hk : k ∈ SetM.run (m.environment x.context x.state))
+    (hc : c ∈ SetM.run (m.controller k x.command x.state x.time))
+    {d : ℝ} (hd : 0 ≤ d) (regionOf : (e : E) → Region e) {traj : ℝ → S}
+    (hEvol : IsEvolution traj (Evolvable.denotation (plant.dynamics k c)) (plant.domain k)
+      (m.reset k c x.state) d)
+    (hRegions : ∀ t ∈ Set.Icc 0 d, ∀ e, m.regions e (regionOf e) k (traj t)) :
+    ⟨k, c, traj d, x.time + d⟩ ∈ SetM.run (m.step x) :=
+  m.toTriggeredModel.mem_step_of_evolution x hk hc hd regionOf hEvol
+    (by rw [m.constraints_eq]; exact hRegions)
+
+/-- Progress from trajectories: from every state of the domain, some environment move and some
+decision admit a trajectory of positive duration inside one region of every event. -/
+theorem hasProgress_of_evolution (m : EventTriggeredModel plant Region)
+    (h : ∀ k c s t, plant.domain k s →
+      ∃ k' ∈ SetM.run (m.environment k s), ∃ c' ∈ SetM.run (m.controller k' c s t),
+        ∃ d : ℝ, 0 < d ∧ ∃ regionOf : (e : E) → Region e, ∃ traj : ℝ → S,
+          IsEvolution traj (Evolvable.denotation (plant.dynamics k' c')) (plant.domain k')
+            (m.reset k' c' s) d ∧
+          ∀ τ ∈ Set.Icc 0 d, ∀ e, m.regions e (regionOf e) k' (traj τ)) :
+    ∀ x, plant.domain x.context x.state → m.HasProgress x := by
+  intro x hx
+  obtain ⟨k, hk, c, hc, d, hd, regionOf, traj, hEvol, hRegions⟩ :=
+    h x.context x.command x.state x.time hx
+  exact ⟨_, m.mem_step_of_evolution x hk hc hd.le regionOf hEvol hRegions,
+    lt_add_of_pos_right _ hd⟩
+
+end EventTriggeredModel
+
+/-! ## Simple event-triggered models -/
 
 namespace SimpleEventTriggeredModel
 
-variable {K S C D : Type} [TopologicalSpace S] [Evolvable D S] {plant : Plant K S C D}
+variable {K S C D E : Type} [TopologicalSpace S] [Evolvable D S] [Nonempty E]
+  {plant : Plant K S C D}
 
-/-- The event region within the domain is closed. -/
-theorem event_closed (e : SimpleEventTriggeredModel plant) (k : K) (c : C) :
-    IsClosed {s | e.event k s ∧ plant.domain k s} := by
-  have h := (e.closed true k c).preimage
-    (continuous_id.prodMk continuous_const : Continuous fun s : S => (s, (0 : ℝ)))
-  rw [e.constraints_eq, e.regions_eq] at h
+/-- The event region of an event within the domain is closed. -/
+theorem events_closed (m : SimpleEventTriggeredModel plant E) (e : E) (k : K) :
+    IsClosed {s | m.events e k s ∧ plant.domain k s} := by
+  have h := m.regions_closed e true k
+  rw [m.regions_eq] at h
   exact h
 
-/-- The region beyond the event boundary within the domain is closed. -/
-theorem outside_closed (e : SimpleEventTriggeredModel plant) (k : K) (c : C) :
-    IsClosed {s | e.outside k s ∧ plant.domain k s} := by
-  have h := (e.closed false k c).preimage
-    (continuous_id.prodMk continuous_const : Continuous fun s : S => (s, (0 : ℝ)))
-  rw [e.constraints_eq, e.regions_eq] at h
+/-- The region beyond the boundary of an event within the domain is closed. -/
+theorem beyond_closed (m : SimpleEventTriggeredModel plant E) (e : E) (k : K) :
+    IsClosed {s | m.beyond e k s ∧ plant.domain k s} := by
+  have h := m.regions_closed e false k
+  rw [m.regions_eq] at h
   exact h
 
-/-- Every state of the plant's domain lies in the event region or beyond it. -/
-theorem mem_event_or_outside (e : SimpleEventTriggeredModel plant) {k : K} (c : C) {st : S}
-    (hd : plant.domain k st) : e.event k st ∨ e.outside k st := by
-  obtain ⟨b, c', hb⟩ := e.covers_whole k c st hd
-  rw [e.regions_eq] at hb
+/-- Every state of the plant's domain lies in the event region of an event or beyond it. -/
+theorem mem_events_or_beyond (m : SimpleEventTriggeredModel plant E) (e : E) {k : K} {st : S}
+    (hd : plant.domain k st) : m.events e k st ∨ m.beyond e k st := by
+  obtain ⟨b, hb⟩ := m.covers_whole e k st hd
+  rw [m.regions_eq] at hb
   cases b
   · exact Or.inr hb
   · exact Or.inl hb
 
-/-- Every limit point of the evolution domain inside the event region lies in it. -/
-theorem mem_event_of_closure (e : SimpleEventTriggeredModel plant) {k : K} (c : C) {st : S}
-    (h : st ∈ closure {s | e.event k s ∧ plant.domain k s}) :
-    e.event k st ∧ plant.domain k st := by
-  rwa [(e.event_closed k c).closure_eq] at h
+/-- Every limit point of the event region of an event within the domain lies in it. -/
+theorem mem_events_of_closure (m : SimpleEventTriggeredModel plant E) (e : E) {k : K} {st : S}
+    (h : st ∈ closure {s | m.events e k s ∧ plant.domain k s}) :
+    m.events e k st ∧ plant.domain k st := by
+  rwa [(m.events_closed e k).closure_eq] at h
 
-/-- Every limit point of the evolution domain beyond the event boundary lies in it. -/
-theorem mem_outside_of_closure (e : SimpleEventTriggeredModel plant) {k : K} (c : C) {st : S}
-    (h : st ∈ closure {s | e.outside k s ∧ plant.domain k s}) :
-    e.outside k st ∧ plant.domain k st := by
-  rwa [(e.outside_closed k c).closure_eq] at h
+/-- Every limit point of the region beyond an event within the domain lies in it. -/
+theorem mem_beyond_of_closure (m : SimpleEventTriggeredModel plant E) (e : E) {k : K} {st : S}
+    (h : st ∈ closure {s | m.beyond e k s ∧ plant.domain k s}) :
+    m.beyond e k st ∧ plant.domain k st := by
+  rwa [(m.beyond_closed e k).closure_eq] at h
 
-/-- A state of the domain approached from outside the event region lies beyond it: the flow can
-resume across the event boundary. This is the coverage of the closed complement, relative to the
-domain, and it follows from `covers_whole` and `outside_closed`. -/
-theorem mem_outside_of_closure_not_event (e : SimpleEventTriggeredModel plant) {k : K} (c : C)
-    {st : S} (h : st ∈ closure {s | ¬ e.event k s ∧ plant.domain k s}) : e.outside k st := by
-  refine (e.mem_outside_of_closure c (closure_mono ?_ h)).1
+/-- A state of the domain approached from outside the event region of an event lies beyond it:
+the flow can resume across the boundary. This is the coverage of the closed complement, relative
+to the domain, and it follows from `covers_whole` and `beyond_closed`. -/
+theorem mem_beyond_of_closure_not_event (m : SimpleEventTriggeredModel plant E) (e : E) {k : K}
+    {st : S} (h : st ∈ closure {s | ¬ m.events e k s ∧ plant.domain k s}) : m.beyond e k st := by
+  refine (m.mem_beyond_of_closure e (closure_mono ?_ h)).1
   rintro s ⟨hne, hs⟩
-  exact ⟨(e.mem_event_or_outside c hs).resolve_left hne, hs⟩
+  exact ⟨(m.mem_events_or_beyond e hs).resolve_left hne, hs⟩
 
-/-- The flow, unfolded: inside the event region, or along and beyond its boundary. -/
-theorem flow_def (e : SimpleEventTriggeredModel plant) (k : K) (c : C) (s : S) :
-    e.flow k c s =
+/-- The flow, unfolded: for every event the flow stays inside its event region (`inside e`) or
+along and beyond its boundary. -/
+theorem flow_def (m : SimpleEventTriggeredModel plant E) (k : K) (c : C) (s : S) :
+    m.flow k c s = (do
+      let inside ← choose (E → Bool)
+      evolve (plant.dynamics k c, timeODE)
+        (fun (s, _) =>
+          (∀ e, if inside e then m.events e k s else m.beyond e k s) ∧ plant.domain k s)
+        (s, 0)) := by
+  rw [EventTriggeredModel.flow_def, m.regions_eq]
+
+/-- With one event, the flow runs inside the event region or along and beyond its boundary. -/
+theorem flow_def_single (m : SimpleEventTriggeredModel plant Unit) (k : K) (c : C) (s : S) :
+    m.flow k c s =
       (evolve (plant.dynamics k c, timeODE)
-        (fun (s, _) => e.event k s ∧ plant.domain k s) (s, 0)
+        (fun (s, _) => m.events () k s ∧ plant.domain k s) (s, 0)
       <|>
       evolve (plant.dynamics k c, timeODE)
-        (fun (s, _) => e.outside k s ∧ plant.domain k s) (s, 0)) := by
+        (fun (s, _) => m.beyond () k s ∧ plant.domain k s) (s, 0)) := by
   refine Set.ext fun p => ?_
-  change p ∈ SetM.run (e.flow k c s) ↔ p ∈ SetM.run (_ <|> _)
-  rw [TriggeredModel.flow_def, e.constraints_eq, e.regions_eq]
-  simp only [mem_run_bind, mem_run_choose, mem_run_orElse, true_and, Bool.exists_bool,
-    ↓reduceIte, Bool.false_eq_true]
-  exact Or.comm
+  change p ∈ SetM.run (m.flow k c s) ↔ p ∈ SetM.run (_ <|> _)
+  rw [flow_def]
+  simp only [mem_run_bind, mem_run_choose, mem_run_orElse, true_and]
+  constructor
+  · rintro ⟨inside, h⟩
+    cases hInside : inside ()
+    · refine Or.inr (mem_evolve_mono _ (fun q hq => ⟨?_, hq.2⟩) h)
+      have h' := hq.1 ()
+      simpa only [hInside, Bool.false_eq_true, ↓reduceIte] using h'
+    · refine Or.inl (mem_evolve_mono _ (fun q hq => ⟨?_, hq.2⟩) h)
+      have h' := hq.1 ()
+      simpa only [hInside, ↓reduceIte] using h'
+  · rintro (h | h)
+    · exact ⟨fun _ => true, mem_evolve_mono _ (fun _ hq => ⟨fun _ => hq.1, hq.2⟩) h⟩
+    · exact ⟨fun _ => false, mem_evolve_mono _ (fun _ hq => ⟨fun _ => hq.1, hq.2⟩) h⟩
 
 /-- A flow can start exactly where the plant's domain holds. -/
-theorem flow_nonempty_iff (e : SimpleEventTriggeredModel plant) (k : K) (c : C) (s : S) :
-    (SetM.run (e.flow k c s)).Nonempty ↔ plant.domain k s := by
-  rw [flow_def]
-  constructor
-  · rintro ⟨p, hp | hp⟩
-    · exact (SemanticODE.evolveSemantic_domain_at_start _ _ hp).2
-    · exact (SemanticODE.evolveSemantic_domain_at_start _ _ hp).2
-  · intro h
-    refine ⟨(s, 0), ?_⟩
-    rcases e.mem_event_or_outside c h with hIn | hOut
-    · exact Or.inl (SemanticODE.mem_evolveSemantic _ _ _ 0 (fun t => (s, t)) le_rfl
-        ⟨rfl, fun _ _ => ⟨hIn, h⟩, Evolvable.zero_duration _ _,
-          fun t _ => (hasDerivAt_id t).hasDerivWithinAt⟩)
-    · exact Or.inr (SemanticODE.mem_evolveSemantic _ _ _ 0 (fun t => (s, t)) le_rfl
-        ⟨rfl, fun _ _ => ⟨hOut, h⟩, Evolvable.zero_duration _ _,
-          fun t _ => (hasDerivAt_id t).hasDerivWithinAt⟩)
+theorem flow_nonempty_iff (m : SimpleEventTriggeredModel plant E) (k : K) (c : C) (s : S) :
+    (SetM.run (m.flow k c s)).Nonempty ↔ plant.domain k s :=
+  m.toEventTriggeredModel.flow_nonempty_iff k c s
 
-/-- A command issued strictly inside the event region needs no further argument. -/
-theorem keepsRegion_of_inside (e : SimpleEventTriggeredModel plant) (k : K) (c : C) (s : S)
-    (h : ¬ e.outside k s) : e.KeepsRegion k c s := by
+/-- A command issued strictly inside the event region of `e` needs no further argument for `e`. -/
+theorem keepsRegion_of_inside (m : SimpleEventTriggeredModel plant E) (e : E) (k : K) (c : C)
+    (s : S) (h : ¬ m.beyond e k s) : m.KeepsRegion e k c s := by
   rintro s₀ rfl s' hs'
   exact absurd (SemanticODE.evolveSemantic_domain_at_start _ _ hs').1 h
 
-/-- One cycle of a safe event-triggered model stays in the event region. -/
-theorem Safety.step {e : SimpleEventTriggeredModel plant} (safety : e.Safety) (x : Config K C S)
-    (hx : e.event x.context x.state) :
-    ∀ y ∈ SetM.run (e.step x), e.event y.context y.state := by
-  intro y hy
-  simp only [HybridModel.step, flow_def, mem_run_bind, mem_run_orElse, mem_run_pure,
+/-- One cycle of a safe event-triggered model stays inside every event region. Whatever side of
+each event the flow runs on: inside the event region of `e` there is nothing to show, and along
+and beyond its boundary it is a flow of the obligation of `e`. -/
+theorem Safety.step {m : SimpleEventTriggeredModel plant E} (safety : m.Safety)
+    (x : Config K C S) (hx : ∀ e, m.events e x.context x.state) :
+    ∀ y ∈ SetM.run (m.step x), ∀ e, m.events e y.context y.state := by
+  intro y hy e
+  simp only [HybridModel.step, flow_def, mem_run_bind, mem_run_choose, true_and, mem_run_pure,
     Prod.exists] at hy
-  obtain ⟨k, hk, c, hc, s, d, hIn | hOut, rfl⟩ := hy
-  · exact (SemanticODE.evolveSemantic_domain_at_end _ _ hIn).1
-  · exact safety.controller _ _ _ _ (safety.environment _ _ hx k hk) c hc _ rfl s
-      (mem_evolve_of_clocked _ (fun s => e.outside k s ∧ plant.domain k s) hOut)
+  obtain ⟨k, hk, c, hc, s, d, ⟨inside, hs⟩, rfl⟩ := hy
+  cases hInside : inside e
+  · refine safety.controller _ _ _ _ (safety.environment _ _ hx k hk) c hc e _ rfl s
+      (mem_evolve_of_clocked _ (fun s => m.beyond e k s ∧ plant.domain k s)
+        (mem_evolve_mono _ (fun q hq => ⟨?_, hq.2⟩) hs))
+    have h' := hq.1 e
+    simpa only [hInside, Bool.false_eq_true, ↓reduceIte] using h'
+  · have h := (SemanticODE.evolveSemantic_domain_at_end _ _ hs).1 e
+    simpa only [hInside, ↓reduceIte] using h
 
-/-- Every run of a safe event-triggered model stays in the event region. -/
-theorem Safety.ensures {e : SimpleEventTriggeredModel plant} (safety : e.Safety) (x : Config K C S)
-    (hx : e.event x.context x.state) :
-    ∀ y ∈ SetM.run (e.program x), e.event y.context y.state :=
-  e.program_invariant (fun x => e.event x.context x.state) safety.step x hx
+/-- Every run of a safe event-triggered model stays inside every event region. -/
+theorem Safety.ensures {m : SimpleEventTriggeredModel plant E} (safety : m.Safety)
+    (x : Config K C S) (hx : ∀ e, m.events e x.context x.state) :
+    ∀ y ∈ SetM.run (m.program x), ∀ e, m.events e y.context y.state :=
+  m.program_invariant (fun x => ∀ e, m.events e x.context x.state) safety.step x hx
 
-/-- A cycle given by a trajectory of the plant inside the event region, or along and beyond its
-boundary. -/
-theorem mem_step_of_evolution (e : SimpleEventTriggeredModel plant) (x : Config K C S)
+/-- A cycle given by a trajectory of the plant on one side of every event: inside its event
+region (`inside e`) or along and beyond its boundary. -/
+theorem mem_step_of_evolution (m : SimpleEventTriggeredModel plant E) (x : Config K C S)
     {k : K} {c : C}
-    (hk : k ∈ SetM.run (e.environment x.context x.state))
-    (hc : c ∈ SetM.run (e.controller k x.command x.state x.time))
-    {d : ℝ} (hd : 0 ≤ d) {traj : ℝ → S}
+    (hk : k ∈ SetM.run (m.environment x.context x.state))
+    (hc : c ∈ SetM.run (m.controller k x.command x.state x.time))
+    {d : ℝ} (hd : 0 ≤ d) (inside : E → Bool) {traj : ℝ → S}
     (hEvol : IsEvolution traj (Evolvable.denotation (plant.dynamics k c))
-        (fun s => e.event k s ∧ plant.domain k s) (e.reset k c x.state) d ∨
-      IsEvolution traj (Evolvable.denotation (plant.dynamics k c))
-        (fun s => e.outside k s ∧ plant.domain k s) (e.reset k c x.state) d) :
-    ⟨k, c, traj d, x.time + d⟩ ∈ SetM.run (e.step x) := by
-  simp only [HybridModel.step, flow_def, mem_run_bind, mem_run_orElse, mem_run_pure, Prod.exists]
-  refine ⟨k, hk, c, hc, traj d, d, ?_, rfl⟩
-  rcases hEvol with hEvol | hEvol
-  · exact Or.inl (SemanticODE.mem_evolveSemantic _ _ _ d (fun t => (traj t, t)) hd
-      ⟨Prod.ext hEvol.1 rfl, hEvol.2.1, hEvol.2.2,
-        fun t _ => (hasDerivAt_id t).hasDerivWithinAt⟩)
-  · exact Or.inr (SemanticODE.mem_evolveSemantic _ _ _ d (fun t => (traj t, t)) hd
-      ⟨Prod.ext hEvol.1 rfl, hEvol.2.1, hEvol.2.2,
-        fun t _ => (hasDerivAt_id t).hasDerivWithinAt⟩)
+      (fun s => (∀ e, if inside e then m.events e k s else m.beyond e k s) ∧ plant.domain k s)
+      (m.reset k c x.state) d) :
+    ⟨k, c, traj d, x.time + d⟩ ∈ SetM.run (m.step x) := by
+  simp only [HybridModel.step, flow_def, mem_run_bind, mem_run_choose, true_and, mem_run_pure,
+    Prod.exists]
+  refine ⟨k, hk, c, hc, traj d, d, ⟨inside, ?_⟩, rfl⟩
+  exact SemanticODE.mem_evolveSemantic _ _ _ d (fun t => (traj t, t)) hd
+    ⟨Prod.ext hEvol.1 rfl, hEvol.2.1, hEvol.2.2, fun t _ => (hasDerivAt_id t).hasDerivWithinAt⟩
 
 /-- Progress from trajectories: from every state of the domain, some environment move and some
-decision admit a trajectory of positive duration inside the event region, or along and beyond
-its boundary. -/
-theorem hasProgress_of_evolution (e : SimpleEventTriggeredModel plant)
+decision admit a trajectory of positive duration on one side of every event. -/
+theorem hasProgress_of_evolution (m : SimpleEventTriggeredModel plant E)
     (h : ∀ k c s t, plant.domain k s →
-      ∃ k' ∈ SetM.run (e.environment k s), ∃ c' ∈ SetM.run (e.controller k' c s t),
-        ∃ d : ℝ, 0 < d ∧ ∃ traj : ℝ → S,
+      ∃ k' ∈ SetM.run (m.environment k s), ∃ c' ∈ SetM.run (m.controller k' c s t),
+        ∃ d : ℝ, 0 < d ∧ ∃ inside : E → Bool, ∃ traj : ℝ → S,
           IsEvolution traj (Evolvable.denotation (plant.dynamics k' c'))
-              (fun s => e.event k' s ∧ plant.domain k' s)
-              (e.reset k' c' s) d ∨
-            IsEvolution traj (Evolvable.denotation (plant.dynamics k' c'))
-              (fun s => e.outside k' s ∧ plant.domain k' s)
-              (e.reset k' c' s) d) :
-    ∀ x, plant.domain x.context x.state → e.HasProgress x := by
+            (fun s => (∀ e, if inside e then m.events e k' s else m.beyond e k' s) ∧
+              plant.domain k' s)
+            (m.reset k' c' s) d) :
+    ∀ x, plant.domain x.context x.state → m.HasProgress x := by
   intro x hx
-  obtain ⟨k, hk, c, hc, d, hd, traj, hEvol⟩ := h x.context x.command x.state x.time hx
-  exact ⟨_, e.mem_step_of_evolution x hk hc hd.le hEvol, lt_add_of_pos_right _ hd⟩
+  obtain ⟨k, hk, c, hc, d, hd, inside, traj, hEvol⟩ := h x.context x.command x.state x.time hx
+  exact ⟨_, m.mem_step_of_evolution x hk hc hd.le inside hEvol, lt_add_of_pos_right _ hd⟩
 
-/-- The second way: a safety argument whose event region only admits decisions that can be carried
-out, and divergence on the domain. -/
-theorem Safety.verified {e : SimpleEventTriggeredModel plant} (safety : e.Safety)
-    (hAdmissible : ∀ k c s t, e.event k s →
-      ∀ c' ∈ SetM.run (e.controller k c s t), plant.domain k (e.reset k c' s))
-    (hDiv : ∀ x, plant.domain x.context x.state → e.Diverges x) {pre post : Config K C S → Prop}
-    (hPre : ∀ x, pre x → e.event x.context x.state)
-    (hPost : ∀ x, e.event x.context x.state → post x)
+/-- The second way: a safety argument whose decisions keep the reset state in the plant's domain,
+and divergence on the domain. The events never keep a flow from starting. -/
+theorem Safety.verified {m : SimpleEventTriggeredModel plant E} (safety : m.Safety)
+    (hAdmissible : ∀ k c s t, (∀ e, m.events e k s) →
+      ∀ c' ∈ SetM.run (m.controller k c s t), plant.domain k (m.reset k c' s))
+    (hDiv : ∀ x, plant.domain x.context x.state → m.Diverges x) {pre post : Config K C S → Prop}
+    (hPre : ∀ x, pre x → ∀ e, m.events e x.context x.state)
+    (hPost : ∀ x, (∀ e, m.events e x.context x.state) → post x)
     (hNontrivial : ∃ x y, pre x ∧ ¬ post y) :
-    e.Verified pre post :=
-  e.verified_of_diverges
+    m.Verified pre post :=
+  m.verified_of_diverges
     (fun x hx y hy => hPost y (safety.ensures x (hPre x hx) y hy))
-    (fun x hx y hy k hk c hc => (e.flow_nonempty_iff _ _ _).mpr (hAdmissible k y.command y.state
+    (fun x hx y hy k hk c hc => (m.flow_nonempty_iff _ _ _).mpr (hAdmissible k y.command y.state
       y.time (safety.environment _ _ (safety.ensures x (hPre x hx) y hy) k hk) c hc))
     hDiv hNontrivial
 
@@ -822,18 +883,21 @@ end SimpleEventTriggeredModel
 
 namespace SimpleTimeTriggeredModel
 
-variable {K S C D : Type} [TopologicalSpace S] [Evolvable D S] {plant : Plant K S C D}
+variable {K S C D E : Type} [TopologicalSpace S] [Evolvable D S] [Nonempty E]
+  {plant : Plant K S C D}
 
-/-- A periodic flow that stays in a region contained in the event region is an event flow. -/
+/-- A periodic flow that stays in a region contained in every event region is an event flow. -/
 theorem flow_subset_event_flow (m : SimpleTimeTriggeredModel plant)
-    (e : SimpleEventTriggeredModel plant)
+    (e : SimpleEventTriggeredModel plant E)
     {k : K} {c : C} {s : S} {region : S → Prop}
     (hStay : plant.StaysIn region m.period k c s)
-    (hRegion : ∀ s, region s → e.event k s) :
+    (hRegion : ∀ s, region s → ∀ i, e.events i k s) :
     SetM.run (m.flow k c s) ⊆ SetM.run (e.flow k c s) := by
   intro p hp
   rw [m.flow_def] at hp
-  rw [e.flow_def, mem_run_orElse]
+  rw [e.flow_def]
+  simp only [mem_run_bind, mem_run_choose, true_and]
+  refine ⟨fun _ => true, ?_⟩
   obtain ⟨d, hd, traj, hEvol, hEnd⟩ := (mem_evolve_iff _ _ _ _).mp hp
   have hAlong : ∀ τ ∈ Set.Icc (0 : ℝ) d, region (traj τ).1 := by
     intro τ hτ
@@ -844,17 +908,17 @@ theorem flow_subset_event_flow (m : SimpleTimeTriggeredModel plant)
         Evolvable.rest_closed _ traj hSub hEvol.2.2⟩
     exact hStay (s, 0) ⟨rfl, rfl⟩ (traj τ)
       (SemanticODE.mem_evolveSemantic _ _ _ τ traj hτ.1 hPrefix)
-  refine Or.inl ((mem_evolve_iff _ _ _ _).mpr ⟨d, hd, traj, ⟨hEvol.1, ?_, hEvol.2.2⟩, hEnd⟩)
+  refine (mem_evolve_iff _ _ _ _).mpr ⟨d, hd, traj, ⟨hEvol.1, ?_, hEvol.2.2⟩, hEnd⟩
   intro τ hτ
-  exact ⟨hRegion _ (hAlong τ hτ), (hEvol.2.1 τ hτ).2⟩
+  exact ⟨fun i => hRegion _ (hAlong τ hτ) i, (hEvol.2.1 τ hτ).2⟩
 
 /-- One refinement theorem for models with and without a context: a simple time-triggered model with
 a safety argument refines a simple event-triggered model over the same plant when the invariant
-of that argument lies in the event region and its environment and decisions are among the event
+of that argument lies in every event region and its environment and decisions are among the event
 model's. -/
-theorem refines_event (m : SimpleTimeTriggeredModel plant) (e : SimpleEventTriggeredModel plant)
+theorem refines_event (m : SimpleTimeTriggeredModel plant) (e : SimpleEventTriggeredModel plant E)
     {inv : K → C → S → Prop} (safety : m.Safety inv)
-    (hRegion : ∀ k c s, inv k c s → e.event k s)
+    (hRegion : ∀ k c s, inv k c s → ∀ i, e.events i k s)
     (hEnvironment : ∀ k c s, inv k c s →
       SetM.run (m.environment k s) ⊆ SetM.run (e.environment k s))
     (hController : ∀ k c s t, inv k c s →

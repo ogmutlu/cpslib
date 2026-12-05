@@ -42,6 +42,14 @@ theorem mem_evolve_of_clocked {D S : Type} [Evolvable D S] (ode : D) (dom : S �
   exact (mem_evolve_iff _ _ _ _).mpr ⟨d', hd, fun τ => (traj τ).1,
     ⟨congrArg Prod.fst hEvol.1, hEvol.2.1, hEvol.2.2.1⟩, congrArg Prod.fst hEnd⟩
 
+/-- A larger domain admits every evolution of a smaller one. -/
+theorem mem_evolve_mono {α σ : Type} [Evolvable α σ] (ode : α) {dom dom' : σ → Prop}
+    (h : ∀ s, dom s → dom' s) {s s' : σ} (hs : s' ∈ SetM.run (evolve ode dom s)) :
+    s' ∈ SetM.run (evolve ode dom' s) := by
+  obtain ⟨d, hd, traj, hEvol, hEnd⟩ := (mem_evolve_iff _ _ _ _).mp hs
+  exact (mem_evolve_iff _ _ _ _).mpr
+    ⟨d, hd, traj, ⟨hEvol.1, fun t ht => h _ (hEvol.2.1 t ht), hEvol.2.2⟩, hEnd⟩
+
 /-- Every point along an evolution is itself a final state of the evolution. -/
 theorem evolve_prefix_closed [Evolvable α σ]
     (ode : α) (domain : σ → Prop) (st : σ) (T : ℝ) (trajectory : ℝ → σ)

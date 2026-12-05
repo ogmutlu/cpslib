@@ -95,9 +95,9 @@ def llcController (A B : ℝ) (f l : Car) (guard : OdeSt → Prop) (x v : Car �
 /-- Event-triggered lane control. The parameter facts are arguments, so the model exists only
 for valid parameters. -/
 def llcEvent (A B : ℝ) (hA : 0 ≤ A) (hB : 0 < B) (f l : Car) :
-    SimpleEventTriggeredModel (llcPlant f l) where
-  -- outside defaults to the closure of the complement; closedness and coverage are automatic
-  event _ := llcEventRegion B f l
+    SimpleEventTriggeredModel (llcPlant f l) Unit where
+  -- beyond defaults to the closure of the complement; closedness and coverage are automatic
+  events _ _ := llcEventRegion B f l
   controller _ _ := fun (x, v) _ => llcController A B f l (Safe B f l) x v
   controller_total := by controller_total
 
@@ -265,7 +265,7 @@ theorem llcTimed_refines_llcEvent (A B : ℝ) (hA : 0 ≤ A) (hB : 0 < B) (ε : 
   refine (llcTimed A B hA hB ε f l).refines_event (llcEvent A B hA hB f l)
     (llcTimed_safety A B hA hB ε f l) ?_ (fun _ _ _ _ => subset_rfl) ?_ (fun _ _ _ => rfl)
     c hSafe
-  · rintro ⟨⟩ _ ⟨x, v⟩ ⟨h1, h2⟩
+  · rintro ⟨⟩ _ ⟨x, v⟩ ⟨h1, h2⟩ ⟨⟩
     exact ⟨h1.le, h2.le⟩
   · rintro ⟨⟩ u ⟨x, v⟩ _ hSafe' a ha
     obtain ⟨hLead, hFollow⟩ := mem_llcController.mp ha
@@ -391,11 +391,12 @@ strictly inside the event region, so it needs no flow argument. -/
 theorem llcEvent_safety (A B : ℝ) (hA : 0 ≤ A) (hB : 0 < B) (f l : Car) :
     (llcEvent A B hA hB f l).Safety where
   controller := by
-    rintro ⟨⟩ u ⟨x, v⟩ _ hRegion a ha
+    rintro ⟨⟩ u ⟨x, v⟩ _ hInside a ha ⟨⟩
+    have hRegion : llcEventRegion B f l (x, v) := hInside ()
     obtain ⟨hLead, hFollow⟩ := mem_llcController.mp ha
     rcases hFollow with hBrake | ⟨hSafe, _⟩ | ⟨hStop, hZero⟩
     · exact keepsRegion_of_margin hB hRegion (weakMargin_brake hB hLead.1 hBrake hRegion)
-    · exact (llcEvent A B hA hB f l).keepsRegion_of_inside () a (x, v)
+    · exact (llcEvent A B hA hB f l).keepsRegion_of_inside () () a (x, v)
         fun hOutside => outside_not_safe hOutside hSafe
     · exact keepsRegion_of_margin hB hRegion
         (weakMargin_stopped hB hLead.1 hZero hStop hRegion)
@@ -404,7 +405,7 @@ theorem llcEvent_safety (A B : ℝ) (hA : 0 ≤ A) (hB : 0 < B) (f l : Car) :
 theorem llcEvent_safe (A B : ℝ) (hA : 0 ≤ A) (hB : 0 < B) (f l : Car)
     (c : Config Unit Acc OdeSt) (hRegion : llcEventRegion B f l c.state) :
     ∀ y ∈ SetM.run ((llcEvent A B hA hB f l).program c), Behind f l y.state :=
-  fun y hy => ((llcEvent_safety A B hA hB f l).ensures c hRegion y hy).1
+  fun y hy => ((llcEvent_safety A B hA hB f l).ensures c (fun _ => hRegion) y hy ()).1
 
 /-! ### Progress -/
 

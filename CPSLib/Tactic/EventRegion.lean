@@ -12,8 +12,8 @@ import CPSLib.Core.Semantics
 Provides:
 - `event_closed`: proves `IsClosed {s | P s}` for predicates built from `≤`, `≥`, `=`, `∧`,
   `∨`, `∀`, `→`, `True`, `False`, and `closure`, using `fun_prop` for continuity.
-- `covers_whole`: proves `∀ k s, domain k s → event k s ∨ outside k s`, either directly (when
-  `outside` is the closed complement of `event`) or by showing `outside k s` where `event k s`
+- `covers_whole`: proves `∀ k s, domain k s → event k s ∨ beyond k s`, either directly (when
+  `beyond` is the closed complement of `event`) or by showing `beyond k s` where `event k s`
   fails.
 - `controller_total`: proves `bounds → ∀ st, domain st → (SetM.run (run st)).Nonempty`
   compositionally over imperative `SetM` controllers (`pure`, `choose`, `chooseFrom`, `<|>`,
@@ -57,12 +57,25 @@ theorem isClosed_false {S : Type*} [TopologicalSpace S] :
     IsClosed {_s : S | False} :=
   isClosed_empty
 
-/-- Coverage of an event region and the region beyond it, from either one holding, for regions
-that do not read the command. -/
-theorem covers_event_outside {K C S : Type*} {E O d : K → S → Prop}
-    (h : ∀ k s, d k s → E k s ∨ O k s) :
-    ∀ k (_ : C) s, d k s → ∃ b : Bool, ∃ _ : C, if b = true then E k s else O k s :=
-  fun k c s hs => (h k s hs).elim (fun h => ⟨true, c, h⟩) (fun h => ⟨false, c, h⟩)
+/-- A conjunction of predicates, one for each member of a nonempty family, is closed within `Q`
+if each of them is closed within `Q`. Each event of an event-triggered model contributes one
+conjunct to the evolution domain. -/
+theorem isClosed_forall_and {S E : Type*} [TopologicalSpace S] [Nonempty E]
+    {P : E → S → Prop} {Q : S → Prop} (h : ∀ e, IsClosed {s | P e s ∧ Q s}) :
+    IsClosed {s | (∀ e, P e s) ∧ Q s} := by
+  have heq : {s | (∀ e, P e s) ∧ Q s} = ⋂ e, {s | P e s ∧ Q s} := by
+    ext s
+    simp only [Set.mem_ofPred_eq, Set.mem_iInter]
+    exact ⟨fun h e => ⟨h.1 e, h.2⟩, fun h => ⟨fun e => (h e).1, (h (Classical.arbitrary E)).2⟩⟩
+  rw [heq]
+  exact isClosed_iInter h
+
+/-- Coverage of the event region and the region beyond it, for every event, from either one
+holding. -/
+theorem covers_events_beyond {E K S : Type*} {Ev O : E → K → S → Prop} {d : K → S → Prop}
+    (h : ∀ e k s, d k s → Ev e k s ∨ O e k s) :
+    ∀ e k s, d k s → ∃ b : Bool, if b = true then Ev e k s else O e k s :=
+  fun e k s hs => (h e k s hs).elim (fun h => ⟨true, h⟩) (fun h => ⟨false, h⟩)
 
 open Lean Elab Tactic Meta in
 /-- Unfold the project's predicates and plants in the goal, so that `event_closed` sees what they
@@ -114,8 +127,8 @@ macro "regions_closed" : tactic =>
     | (intro _; event_closed; done)
     | (intro k; cases k <;> (event_closed; done)))
 
-/-- Prove `∀ k s, domain k s → event k s ∨ outside k s`: directly when `outside` is the closed
-complement of `event`, or else by showing `outside k s` from `¬ event k s` and the domain. -/
+/-- Prove `∀ k s, domain k s → event k s ∨ beyond k s`: directly when `beyond` is the closed
+complement of `event`, or else by showing `beyond k s` from `¬ event k s` and the domain. -/
 macro "covers_whole" : tactic =>
   `(tactic| (
     intro _ s hs
