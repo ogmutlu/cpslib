@@ -19,7 +19,7 @@ The three models differ in what ends a flow, and so in when the controller is as
   is on for exactly `ε`, then off for exactly `ε`. Its time constraint reads the command.
 
 The first two share the plant `roomPlant`. The timer needs the plant `timedRoom`, whose command
-also records the timing of the current phase.
+also records when the current phase started and how long it has run.
 
 `#show_hp` prints the hybrid program of each model.
 -/
@@ -92,10 +92,10 @@ def sampledController (ε : PosReal) (h : Heater) (T : ℝ) : SetM Heater := do
   else
     return h
 
-/-- The thermostat that is asked at least every `ε`. The only constraint on a flow is its
-duration. -/
+/-- The thermostat that is asked at least every `ε`. The only constraint on a flow is the time
+since the decision. -/
 def sampledThermostat (ε : PosReal) : TimeTriggeredModel roomPlant where
-  timeConstraint _ _ d := d ≤ ε
+  timeConstraint _ _ sinceDecision := sinceDecision ≤ ε
   controller _ h T _ := sampledController ε h T
 
 #show_hp sampledThermostat
@@ -107,32 +107,34 @@ def Heater.toggle : Heater → Heater
   | .on => .off
   | .off => .on
 
-/-- What the timer commands: the heater setting, the time at which it was set, and how long it
-had been running at the last decision. -/
+/-- What the timer commands: one phase of the heater. -/
 structure Phase where
   heater : Heater
-  entered : ℝ
-  elapsed : ℝ := 0
+  /-- The time at which the phase started. -/
+  startedAt : ℝ
+  /-- How long the phase had run at the last decision. -/
+  ranFor : ℝ := 0
 
 /-- The room, commanded by a `Phase`, with the same rates in °C per hour. -/
 def timedRoom : Plant (K := Unit) (S := ℝ) (C := Phase) (D := ℝ → ℝ) where
-  dynamics _ c := match c.heater with
+  dynamics _ phase := match phase.heater with
     | .on => fun _T => 1
     | .off => fun _T => -1
 
-/-- Once the phase has lasted `ε`, toggle the heater and note the time. Before that, keep the
-heater and note how long the phase has lasted. The temperature is not read. -/
-def timerController (ε : PosReal) (c : Phase) (t : ℝ) : SetM Phase := do
-  if t - c.entered = ε then
-    return { heater := c.heater.toggle, entered := t }
+/-- Once the phase has run for `ε`, start the other phase now. Before that, keep the phase and
+note how long it has run. The temperature is not read. -/
+def timerController (ε : PosReal) (phase : Phase) (now : ℝ) : SetM Phase := do
+  if now - phase.startedAt = ε then
+    return { heater := phase.heater.toggle, startedAt := now }
   else
-    return { c with elapsed := t - c.entered }
+    return { phase with ranFor := now - phase.startedAt }
 
 /-- The thermostat on a timer: on for exactly `ε`, off for exactly `ε`. A flow may run only for
-the rest of its phase, so the time constraint reads the command. -/
+the rest of its phase: what the phase had run at the decision and the time since the decision
+together stay within `ε`. So the time constraint reads the command. -/
 def timerThermostat (ε : PosReal) : TimeTriggeredModel timedRoom where
-  timeConstraint _ c d := c.elapsed + d ≤ ε
-  controller _ c _ t := timerController ε c t
+  timeConstraint _ phase sinceDecision := phase.ranFor + sinceDecision ≤ ε
+  controller _ phase _ now := timerController ε phase now
 
 #show_hp timerThermostat
 
