@@ -45,17 +45,17 @@ In short:
   (flows of at most one period) and `SimpleEventTriggeredModel.Safety` (the event regions as
   invariant, with one obligation per event, only for flows that start on or beyond its boundary).
 - `SimpleTimeTriggeredModel.refines_event` is one theorem for models with and without a context.
-- Liveness is stated on runs: `HybridModel.HasProgress` (some cycle lets positive time pass,
-  so no time-lock) and `HybridModel.Diverges` (runs reach every time, so no Zeno behaviour).
-  Both are properties of one configuration; the lemmas require them at every configuration in
-  the plant's domain, since outside it no flow can start.
+- Liveness is stated on runs: `HybridModel.Diverges` (runs reach every time, so neither a
+  time-lock nor Zeno behaviour stops them). It is a property of one configuration; the lemmas
+  require it at every configuration in the plant's domain, since outside it no flow can start.
 - `Verified` bundles a safety claim with what keeps it from being vacuous: whatever is decided on
   a run, the run can go on past every time (`HybridModel.Continues`), and the claim is not
   trivial: some configuration satisfies the precondition and some violates the postcondition.
   On the configurations a run reaches, `Continues` is exactly that every decision can be
-  carried out (`HybridModel.Ready`) and that time diverges (`continues_iff`). Each model kind
-  has two ways to prove `Verified`: safety and readiness by any method together with `Diverges`
-  (`verified_of_diverges`), or a safety argument (`Safety.verified`).
+  carried out (`HybridModel.Ready`) and that time diverges (`continues_iff`). A model proves
+  `Verified` field by field: `safe` by any method, typically a safety argument; `continues` from
+  readiness and a uniform gain of time (`continues_of_uniform`); `nontrivial` by two
+  configurations.
 - Two checks from Selvaraj et al.: `ControlLoop.environment_stays` (the environment can always
   leave the context as it is, so it cannot be forced to help an exploiting controller) and
   `HybridModel.ControllerNeeded` (relaxing the controller, by default to any command, makes the
@@ -178,15 +178,9 @@ def Ready (h : HybridModel plant) (x : Config K C S) : Prop :=
     ∀ c ∈ SetM.run (h.controller k x.command x.state x.time),
       (SetM.run (h.flow k c (h.reset k c x.state))).Nonempty
 
-/-- Progress at `x`: some cycle from `x` lets positive time pass. A time-lock is a configuration
-where this fails. Outside the plant's domain no flow can start, so a model has no time-lock if
-this holds at every `x` in the domain. -/
-def HasProgress (h : HybridModel plant) (x : Config K C S) : Prop :=
-  ∃ y ∈ SetM.run (h.step x), x.time < y.time
-
-/-- Divergence at `x`: runs from `x` reach every time. Zeno behaviour (infinitely many cycles in
-bounded time) is a failure of this. Like `HasProgress`, it is required at every `x` in the
-plant's domain. -/
+/-- Divergence at `x`: runs from `x` reach every time. A time-lock (no run gets past some time)
+and Zeno behaviour (infinitely many cycles in bounded time) are failures of this. Outside the
+plant's domain no flow can start, so it is required at every `x` in the domain. -/
 def Diverges (h : HybridModel plant) (x : Config K C S) : Prop :=
   ∀ T : ℝ, ∃ y ∈ SetM.run (h.program x), x.time + T ≤ y.time
 
@@ -214,8 +208,7 @@ or a trivial `post` makes any claim true. `Verified` rules all of these out:
   not every model meets the claim. The two are different configurations: zero cycles reach `x`
   itself, so `safe` gives `post` wherever `pre` holds.
 
-It fixes no proof method: each model kind proves it either from any proof of safety and
-readiness together with `Diverges`, or from a safety argument. -/
+It fixes no proof method: each field is proved on its own. -/
 structure Verified (h : HybridModel plant) (pre post : Config K C S → Prop) : Prop where
   safe : ∀ x, pre x → ∀ y ∈ SetM.run (h.program x), post y
   continues : ∀ x, pre x → ∀ y ∈ SetM.run (h.program x), h.Continues y

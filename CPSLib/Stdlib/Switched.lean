@@ -38,8 +38,8 @@ The paper's well-definedness conditions:
   it (`TriggeredModel.domain_of_enters`), and so does a state where a flow leaves it
   (`TriggeredModel.domain_of_exits`).
 - ③ no sliding mode is not a property of the regions: two closed regions can share a boundary
-  that both dynamics push into. A run there only has zero-length cycles. That is a failure of
-  `HybridModel.HasProgress`, so it shows up as a proof obligation of `Verified`.
+  that both dynamics push into. A run there only has zero-length cycles, so it does not reach
+  every time. That is a failure of `HybridModel.Diverges`, so `Verified` rejects it.
 
 ## Time-dependent switching
 

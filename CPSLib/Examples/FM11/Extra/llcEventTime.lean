@@ -21,14 +21,17 @@ theorem of `ModelFacts.lean`:
   argument, because it is only issued strictly inside the event region.
 - `llcTimed_safe` from `SimpleTimeTriggeredModel.Safety`.
 - `llcTimed_refines_llcEvent` from `SimpleTimeTriggeredModel.refines_event`.
-- `llcTimed_hasProgress`: this pair has no time-lock. Without the third branch, a stopped
-  follower close behind a stopped leader could only brake, and then no time could pass.
-- `llcTimed_diverges`: runs reach every time. A braking cycle can be arbitrarily short, since it
-  ends when the follower stops, but within two cycles a full period passes.
+- `llcTimed_continues`: wherever the plant is defined, whatever is decided, the run can go on
+  past every time, from `SimpleTimeTriggeredModel.continues_of_uniform`. Every decision can be
+  carried out, and some run gains a full period (`llcTimed_gain`): a braking cycle can be
+  arbitrarily short, since it ends when the follower stops, but within two cycles a full period
+  passes. Without the third branch, a stopped follower close behind a stopped leader could only
+  brake, and then no time could pass.
 - `llcTimed_guardNeeded`: the response-time guard is needed (`ControllerNeeded` against the
   unguarded controller). Without it, coasting close behind a stopped leader is unsafe.
-- `llcTimed_verified`: the claim that combines them. Its precondition is `Safe` together with the
-  plant's domain: from a safe state with a reversing leader no decision can be carried out.
+- `llcTimed_verified`: the claim that combines them, assembled field by field. Its precondition
+  is `Safe` together with the plant's domain: from a safe state with a reversing leader no
+  decision can be carried out.
 -/
 
 noncomputable section
@@ -407,44 +410,7 @@ theorem llcEvent_safe (A B : ℝ) (hA : 0 ≤ A) (hB : 0 < B) (f l : Car)
     ∀ y ∈ SetM.run ((llcEvent A B hA hB f l).program c), Behind f l y.state :=
   fun y hy => ((llcEvent_safety A B hA hB f l).ensures c (fun _ => hRegion) y hy ()).1
 
-/-! ### Progress -/
-
-/-- The repaired pair has no time-lock: wherever the plant is defined, positive time can pass. -/
-theorem llcTimed_hasProgress (A B : ℝ) (hA : 0 ≤ A) (hB : 0 < B) (ε : PosReal) (f l : Car) :
-    ∀ x, (llcPlant f l).domain x.context x.state → (llcTimed A B hA hB ε f l).HasProgress x := by
-  apply SimpleTimeTriggeredModel.hasProgress_of_evolution
-  rintro ⟨⟩ u ⟨x, v⟩ _ ⟨hvf, hvl⟩
-  refine ⟨(), Set.mem_singleton _, ?_⟩
-  by_cases hstop : v f = 0
-  · refine ⟨fun _ => 0,
-      mem_llcController.mpr
-        ⟨⟨by show -B ≤ 0; linarith, hA⟩, Or.inr (Or.inr ⟨hstop, rfl⟩)⟩,
-      ε, ε.2, le_rfl, _,
-      constantAcceleration_evolution _ (fun _ => 0) x v _ ε fun t _ => ?_⟩
-    simpa using ⟨hvf, hvl⟩
-  · have hvf' : 0 < v f := lt_of_le_of_ne hvf (Ne.symm hstop)
-    refine ⟨fun i => if i = f then -B else 0,
-      mem_llcController.mpr ⟨⟨?_, ?_⟩, Or.inl (by simp)⟩,
-      min ε (v f / B), lt_min ε.2 (div_pos hvf' hB), min_le_left _ _, _,
-      constantAcceleration_evolution _ (fun i => if i = f then -B else 0) x v _ _
-        fun t ht => ?_⟩
-    · show -B ≤ if l = f then -B else 0
-      split_ifs <;> linarith
-    · show (if l = f then -B else 0) ≤ A
-      split_ifs <;> linarith
-    · have ht' : t ≤ v f / B := ht.2.trans (min_le_right _ _)
-      have hBt : B * t ≤ v f := by
-        rw [le_div_iff₀ hB] at ht'
-        linarith
-      refine ⟨by simp only [ite_true]; linarith, ?_⟩
-      by_cases hlf : l = f
-      · subst hlf
-        simp only [ite_true]
-        linarith
-      · simp only [hlf, ite_false, zero_mul, add_zero]
-        exact hvl
-
-/-! ### Divergence -/
+/-! ### Liveness -/
 
 /-- A stopped follower stays stopped for a full period. -/
 private theorem llcTimed_stay_step (A B : ℝ) (hA : 0 ≤ A) (hB : 0 < B) (ε : PosReal)
@@ -489,11 +455,12 @@ private theorem llcTimed_brake_step (A B : ℝ) (hA : 0 ≤ A) (hB : 0 < B) (ε 
   exact (llcTimed A B hA hB ε f l).mem_step_of_evolution ⟨(), u, (x, v), t⟩
     (Set.mem_singleton _) ha (le_min ε.2.le (div_pos hvf hB).le) (min_le_left _ _) hEvol
 
-/-- Runs of the time-triggered pair reach every time: within two cycles a full period passes. -/
-theorem llcTimed_diverges (A B : ℝ) (hA : 0 ≤ A) (hB : 0 < B) (ε : PosReal) (f l : Car) :
-    ∀ x, (llcPlant f l).domain x.context x.state → (llcTimed A B hA hB ε f l).Diverges x := by
+/-- From every state of the domain some run of the time-triggered pair gains a full period,
+within two cycles: the follower stays stopped, or brakes for a period or until it stops. -/
+theorem llcTimed_gain (A B : ℝ) (hA : 0 ≤ A) (hB : 0 < B) (ε : PosReal) (f l : Car) :
+    ∀ x : Config Unit Acc OdeSt, (llcPlant f l).domain x.context x.state →
+      ∃ y ∈ SetM.run ((llcTimed A B hA hB ε f l).program x), x.time + ε ≤ y.time := by
   let m := llcTimed A B hA hB ε f l
-  apply SimpleTimeTriggeredModel.diverges_of_uniform _ ε.2
   rintro ⟨⟨⟩, u, ⟨x, v⟩, t⟩ ⟨hvf, hvl⟩
   have hOne : ∀ y ∈ SetM.run (m.step ⟨(), u, (x, v), t⟩),
       y ∈ SetM.run (m.program ⟨(), u, (x, v), t⟩) :=
@@ -523,6 +490,14 @@ theorem llcTimed_diverges (A B : ℝ) (hA : 0 ≤ A) (hB : 0 < B) (ε : PosReal)
   refine ⟨z, m.mem_program_step (hOne _ hBrake) hz, ?_⟩
   have : 0 ≤ d := by rw [hd]; exact (div_pos hvf' hB).le
   linarith
+
+/-- Wherever the plant is defined, whatever is decided, the run can go on past every time: every
+decision can be carried out, since a flow only needs the plant's domain, and some run gains a
+full period (`llcTimed_gain`). -/
+theorem llcTimed_continues (A B : ℝ) (hA : 0 ≤ A) (hB : 0 < B) (ε : PosReal) (f l : Car) :
+    ∀ x, (llcPlant f l).domain x.context x.state → (llcTimed A B hA hB ε f l).Continues x :=
+  fun _ hx => (llcTimed A B hA hB ε f l).continues_of_uniform ε.2
+    (llcTimed_gain A B hA hB ε f l) fun _ _ _ _ => hx
 
 /-! ### The guard is needed -/
 
@@ -597,29 +572,32 @@ theorem llcTimed_safety_domain (A B : ℝ) (hA : 0 ≤ A) (hB : 0 < B) (ε : Pos
       (fun k _ s => Safe B f l s ∧ (llcPlant f l).domain k s) :=
   (llcTimed_safety A B hA hB ε f l).and_domain fun ⟨⟩ _ h ⟨⟩ _ => h
 
-/-- Lane control, verified: from a safe state where both cars move forward, every run stays
-safe and, whatever is decided, can go on past every time. -/
+/-- Lane control, verified from a safe state where both cars move forward:
+- `safe`: every run stays safe (`llcTimed_safety_domain`), and in the plant's domain;
+- `continues`: whatever is decided on such a run, it can go on past every time
+  (`llcTimed_continues`);
+- `nontrivial`: a stopped follower one unit behind a stopped leader is admitted, and both cars
+  at the same position, where the follower is not strictly behind, are rejected. -/
 theorem llcTimed_verified (A B : ℝ) (hA : 0 ≤ A) (hB : 0 < B) (ε : PosReal) {f l : Car}
     (hfl : f ≠ l) :
     (llcTimed A B hA hB ε f l).Verified
       (fun x => Safe B f l x.state ∧ (llcPlant f l).domain x.context x.state)
-      (fun x => Safe B f l x.state) := by
-  refine (llcTimed_safety_domain A B hA hB ε f l).verified
-    (fun _ _ _ _ h _ _ => h.2) (llcTimed_diverges A B hA hB ε f l)
-    (fun _ h => h) (fun _ h => h.1) ?_
-  -- Admitted: a stopped follower one unit behind a stopped leader.
-  -- Rejected: both cars at the same position, so the follower is not strictly behind.
-  let x : Car → ℝ := fun i => if i = l then 1 else 0
-  refine ⟨⟨(), fun _ => 0, (x, fun _ => 0), 0⟩, ⟨(), fun _ => 0, (fun _ => 0, fun _ => 0), 0⟩,
-    ⟨?_, ?_⟩, fun h => ?_⟩
-  · have hxf : x f = 0 := by simp [x, hfl]
-    have hxl : x l = 1 := by simp [x]
-    dsimp only [Safe]
-    rw [hxf, hxl]
-    norm_num
-  · exact ⟨le_rfl, le_rfl⟩
-  · dsimp only [Safe] at h
-    exact lt_irrefl _ h.1
+      (fun x => Safe B f l x.state) where
+  safe x hx y hy := ((llcTimed_safety_domain A B hA hB ε f l).ensures x hx y hy).1
+  continues x hx y hy := llcTimed_continues A B hA hB ε f l y
+    ((llcTimed_safety_domain A B hA hB ε f l).ensures x hx y hy).2
+  nontrivial := by
+    let x : Car → ℝ := fun i => if i = l then 1 else 0
+    refine ⟨⟨(), fun _ => 0, (x, fun _ => 0), 0⟩, ⟨(), fun _ => 0, (fun _ => 0, fun _ => 0), 0⟩,
+      ⟨?_, ?_⟩, fun h => ?_⟩
+    · have hxf : x f = 0 := by simp [x, hfl]
+      have hxl : x l = 1 := by simp [x]
+      dsimp only [Safe]
+      rw [hxf, hxl]
+      norm_num
+    · exact ⟨le_rfl, le_rfl⟩
+    · dsimp only [Safe] at h
+      exact lt_irrefl _ h.1
 
 
 /-- The guard is what keeps lane control safe: some safe run reaches a configuration where the

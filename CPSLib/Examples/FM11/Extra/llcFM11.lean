@@ -317,13 +317,14 @@ theorem brake_step (A b B : ℝ) (ε : PosReal) (hA : 0 ≤ A) (hb : 0 < b) (hbB
   exact (llc A b B ε hA hb hbB f l).mem_step_of_evolution ⟨(), u, (x, v), t⟩
     (Set.mem_singleton _) ha (le_min ε.2.le (div_pos hvf hB).le) (min_le_left _ _) hEvol
 
-/-- Runs reach every time: within two cycles a full period passes. -/
-theorem llc_diverges (A b B : ℝ) (ε : PosReal) (hA : 0 ≤ A) (hb : 0 < b) (hbB : b ≤ B)
+/-- From every state of the domain some run gains a full period, within two cycles: the
+follower stays stopped, or brakes for a period or until it stops. -/
+theorem llc_gain (A b B : ℝ) (ε : PosReal) (hA : 0 ≤ A) (hb : 0 < b) (hbB : b ≤ B)
     {f l : Car} (hfl : f ≠ l) :
-    ∀ x, (llcPlant f l).domain x.context x.state → (llc A b B ε hA hb hbB f l).Diverges x := by
+    ∀ x : Config Unit Acc OdeSt, (llcPlant f l).domain x.context x.state →
+      ∃ y ∈ SetM.run ((llc A b B ε hA hb hbB f l).program x), x.time + ε ≤ y.time := by
   let m := llc A b B ε hA hb hbB f l
   have hB : 0 < B := hb.trans_le hbB
-  apply SimpleTimeTriggeredModel.diverges_of_uniform _ ε.2
   rintro ⟨⟨⟩, u, ⟨x, v⟩, t⟩ ⟨hvf, hvl⟩
   have hOne : ∀ y ∈ SetM.run (m.step ⟨(), u, (x, v), t⟩),
       y ∈ SetM.run (m.program ⟨(), u, (x, v), t⟩) :=
@@ -595,26 +596,17 @@ theorem llc_safe (A b B : ℝ) (ε : PosReal) (hA : 0 ≤ A) (hb : 0 < b) (hbB :
     (((llc_safety A b B ε hA hb hbB f l).and_domain fun ⟨⟩ _ h ⟨⟩ _ => h).ensures x
       ((following_iff hfl x).mp hx) y hy)
 
-/-- Ready: on every run from safe following, every decision can be carried out. -/
-theorem llc_ready (A b B : ℝ) (ε : PosReal) (hA : 0 ≤ A) (hb : 0 < b) (hbB : b ≤ B)
-    {f l : Car} (hfl : f ≠ l) :
-    ∀ x, Following b B f l x →
-      ∀ y ∈ SetM.run ((llc A b B ε hA hb hbB f l).program x), (llc A b B ε hA hb hbB f l).Ready y :=
-  fun x hx y hy _ _ _ _ => ((llc A b B ε hA hb hbB f l).flow_nonempty_iff _ _ _).mpr
-    ((following_iff hfl y).mp (llc_safe A b B ε hA hb hbB f l x hx y hy)).2
-
 /-- Continues: on every run from safe following, whatever is decided, the run can go on past
-every time. Every decision can be carried out (`llc_ready`), its flow ends in the plant's domain,
-and from there time diverges (`llc_diverges`). -/
+every time. Every decision can be carried out, since the run stays in the plant's domain and a
+flow needs nothing more, and some run gains a full period (`llc_gain`). -/
 theorem llc_continues (A b B : ℝ) (ε : PosReal) (hA : 0 ≤ A) (hb : 0 < b) (hbB : b ≤ B)
     {f l : Car} (hfl : f ≠ l) :
     ∀ x, Following b B f l x →
       ∀ y ∈ SetM.run ((llc A b B ε hA hb hbB f l).program x),
         (llc A b B ε hA hb hbB f l).Continues y :=
-  fun x hx y hy => (llc A b B ε hA hb hbB f l).continues_of_ready
-    (llc_ready A b B ε hA hb hbB hfl x hx y hy)
-    fun z hz => llc_diverges A b B ε hA hb hbB hfl z
-      ((llc A b B ε hA hb hbB f l).step_domain y z hz)
+  fun x hx y hy => (llc A b B ε hA hb hbB f l).continues_of_uniform ε.2
+    (llc_gain A b B ε hA hb hbB hfl)
+    fun _ _ _ _ => ((following_iff hfl y).mp (llc_safe A b B ε hA hb hbB f l x hx y hy)).2
 
 /-- Safe following is satisfiable: a stopped follower one unit behind a stopped leader. -/
 theorem following_satisfiable {b B : ℝ} {f l : Car} (hfl : f ≠ l) :

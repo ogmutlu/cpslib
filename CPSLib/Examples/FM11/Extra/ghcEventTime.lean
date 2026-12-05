@@ -18,7 +18,9 @@ the proofs reuse the FM11 lane proofs.
   population may stay and that every car may brake, are proved before them; the results follow
   in `CPSLib.Ghc.Proofs`.
 - Safety is `ghcTimed_safety`: two obligations. Refinement is
-  `SimpleTimeTriggeredModel.refines_event` with two more. Progress is `ghcTimed_hasProgress`.
+  `SimpleTimeTriggeredModel.refines_event` with two more. Liveness is `ghcTimed_continues`: from
+  a safe highway, whatever is decided, the run can go on past every time.
+- `ghcTimed_verified` assembles them field by field, for a highway with at least one lane.
 -/
 
 noncomputable section
@@ -377,54 +379,142 @@ theorem ghcTimed_refines_ghcEvent (A b B : ℝ) (hA : 0 ≤ A) (hb : 0 < b) (hbB
         (Or.inr (Or.inl ⟨k, hLead, (hInv l hl).2.2 i hil k hLead.2.1 hLead, hAcc⟩))
     · exact mem_ghcCtrlCar_iff.mpr (Or.inr (Or.inr hStop))
 
-/-! ### Progress -/
+/-! ### Liveness -/
 
-/-- Time-triggered GHC has no time-lock: stopped cars stay stopped and moving cars brake. The
-witness command is written down directly and checked with `mem_ghcController`. -/
-theorem ghcTimed_hasProgress (A b B : ℝ) (hb : 0 < b) (hbB : b ≤ B) (ε : PosReal)
-    (lanes : Finset Lane) :
-    ∀ x, (ghcPlant lanes).domain x.context x.state →
-      (ghcTimed A b B hbB ε lanes).HasProgress x := by
-  classical
-  apply SimpleTimeTriggeredModel.hasProgress_of_evolution
-  rintro cars u ⟨x, v⟩ _ hDom
-  have hB : 0 < B := lt_of_lt_of_le hb hbB
-  let active := lanes.biUnion cars
-  let a : Accel := fun i => if i ∈ active then (if v i = 0 then 0 else -B) else 0
-  have haEq : ∀ i ∈ active, a i = if v i = 0 then 0 else -B := fun i hi => by simp [a, hi]
-  let moving := active.filter (fun i => 0 < v i)
-  have hDur : ∃ d : ℝ, 0 < d ∧ d ≤ ε ∧
-      ∀ i ∈ active, ∀ t ∈ Set.Icc 0 d, 0 ≤ v i + a i * t := by
-    by_cases hMov : moving.Nonempty
-    · obtain ⟨j, hj, hMin⟩ := moving.exists_min_image v hMov
-      have hvj : 0 < v j := (Finset.mem_filter.mp hj).2
-      refine ⟨min (ε : ℝ) (v j / B), lt_min ε.2 (div_pos hvj hB), min_le_left _ _, ?_⟩
-      intro i hi t ht
-      rw [haEq i hi]
-      split_ifs with hv0
-      · rw [hv0, zero_mul, add_zero]
-      · have hvi : 0 < v i := lt_of_le_of_ne (hDom i hi) (Ne.symm hv0)
-        have hMinI : v j ≤ v i := hMin i (Finset.mem_filter.mpr ⟨hi, hvi⟩)
-        have htLe : t ≤ v j / B := ht.2.trans (min_le_right _ _)
-        have hMul : t * B ≤ v j := (le_div_iff₀ hB).mp htLe
+/-- A cycle in which the population stays, every moving car brakes with `B` and every stopped
+car stays stopped, for a duration `d` of at most one period in which no moving car stops before
+its end. The command is written down directly and checked with `mem_ghcController`. -/
+private theorem ghcTimed_brake_step (A b B : ℝ) (hb : 0 < b) (hbB : b ≤ B) (ε : PosReal)
+    (lanes : Finset Lane) (cars : Lane → Finset Car) (u : Accel) (x v : Car → ℝ) (t d : ℝ)
+    (hDom : ∀ i ∈ lanes.biUnion cars, 0 ≤ v i) (hd : 0 ≤ d) (hdε : d ≤ ε)
+    (hStops : ∀ i ∈ lanes.biUnion cars, 0 < v i → B * d ≤ v i) :
+    let a : Accel := fun i => if i ∈ lanes.biUnion cars ∧ 0 < v i then -B else 0
+    ⟨cars, a, ((fun i => x i + v i * d + a i * d ^ 2 / 2), (fun i => v i + a i * d)), t + d⟩ ∈
+      SetM.run ((ghcTimed A b B hbB ε lanes).step ⟨cars, u, (x, v), t⟩) := by
+  intro a
+  have ha : a ∈ SetM.run ((ghcTimed A b B hbB ε lanes).controller cars u (x, v) t) := by
+    change a ∈ SetM.run (ghcController A b B lanes (Safe_ε A b B ε) cars x v)
+    refine mem_ghcController.mpr ⟨fun i hi l _ _ => ?_, fun i hi => ite_eq_right fun h => hi h.1⟩
+    by_cases hv : 0 < v i
+    · rw [show a i = -B from ite_eq_left ⟨hi, hv⟩]
+      exact mem_ghcCtrlCar_iff.mpr (Or.inl ⟨le_rfl, neg_le_neg hbB⟩)
+    · rw [show a i = 0 from ite_eq_right fun h => hv h.2]
+      exact mem_ghcCtrlCar_iff.mpr
+        (Or.inr (Or.inr ⟨le_antisymm (not_lt.mp hv) (hDom i hi), rfl⟩))
+  -- No car's velocity becomes negative before the end.
+  have hForward : ∀ s ∈ Set.Icc 0 d, ∀ i ∈ lanes.biUnion cars, 0 ≤ v i + a i * s := by
+    intro s hs i hi
+    by_cases hv : 0 < v i
+    · rw [show a i = -B from ite_eq_left ⟨hi, hv⟩]
+      nlinarith [hStops i hi hv, hs.2]
+    · rw [show a i = 0 from ite_eq_right fun h => hv h.2, zero_mul, add_zero]
+      exact hDom i hi
+  exact (ghcTimed A b B hbB ε lanes).mem_step_of_evolution ⟨cars, u, (x, v), t⟩
+    ghcUpdate_mem_self ha hd hdε
+    (constantAcceleration_evolution _ a x v ((ghcPlant lanes).domain cars) d hForward)
+
+/-- From every state of the domain some run gains a full period, by induction on the number of
+moving cars: every cycle either lasts a full period or ends when the slowest moving car stops,
+and stopped cars stay stopped. -/
+private theorem ghcTimed_gain (A b B : ℝ) (hb : 0 < b) (hbB : b ≤ B) (ε : PosReal)
+    (lanes : Finset Lane) (n : ℕ) :
+    ∀ (cars : Lane → Finset Car) (u : Accel) (x v : Car → ℝ) (t : ℝ),
+      (∀ i ∈ lanes.biUnion cars, 0 ≤ v i) →
+      ((lanes.biUnion cars).filter (fun i => 0 < v i)).card ≤ n →
+      ∃ y ∈ SetM.run ((ghcTimed A b B hbB ε lanes).program ⟨cars, u, (x, v), t⟩),
+        t + ε ≤ y.time := by
+  have hB : 0 < B := hb.trans_le hbB
+  let m := ghcTimed A b B hbB ε lanes
+  -- Where no moving car would stop within a period, one braking cycle lasts a full period.
+  have hFull : ∀ (cars : Lane → Finset Car) (u : Accel) (x v : Car → ℝ) (t : ℝ),
+      (∀ i ∈ lanes.biUnion cars, 0 ≤ v i) →
+      (∀ i ∈ lanes.biUnion cars, 0 < v i → B * ε ≤ v i) →
+      ∃ y ∈ SetM.run (m.program ⟨cars, u, (x, v), t⟩), t + ε ≤ y.time :=
+    fun cars u x v t hDom hStops => ⟨_, m.mem_program_step (m.mem_program_self _)
+      (ghcTimed_brake_step A b B hb hbB ε lanes cars u x v t ε hDom ε.2.le le_rfl hStops),
+      le_rfl⟩
+  induction n with
+  | zero =>
+    intro cars u x v t hDom hCard
+    refine hFull cars u x v t hDom fun i hi hv => absurd hCard ?_
+    exact Nat.not_le.mpr (Finset.card_pos.mpr ⟨i, Finset.mem_filter.mpr ⟨hi, hv⟩⟩)
+  | succ n ih =>
+    intro cars u x v t hDom hCard
+    by_cases hLong : ∀ i ∈ lanes.biUnion cars, 0 < v i → B * ε ≤ v i
+    · exact hFull cars u x v t hDom hLong
+    -- Some moving car stops within a period: brake until the slowest one stops.
+    push Not at hLong
+    obtain ⟨i₀, hi₀, hvi₀, hShort⟩ := hLong
+    let moving := (lanes.biUnion cars).filter (fun i => 0 < v i)
+    obtain ⟨j, hj, hMin⟩ := moving.exists_min_image v ⟨i₀, Finset.mem_filter.mpr ⟨hi₀, hvi₀⟩⟩
+    obtain ⟨-, hvj⟩ := Finset.mem_filter.mp hj
+    have hvj₀ : v j ≤ v i₀ := hMin i₀ (Finset.mem_filter.mpr ⟨hi₀, hvi₀⟩)
+    let d := v j / B
+    have hBd : B * d = v j := mul_div_cancel₀ _ hB.ne'
+    have hd : 0 ≤ d := (div_pos hvj hB).le
+    have hdε : d ≤ ε := (div_le_iff₀' hB).mpr (by linarith)
+    have hStep := ghcTimed_brake_step A b B hb hbB ε lanes cars u x v t d hDom hd hdε
+      fun i hi hv => hBd ▸ hMin i (Finset.mem_filter.mpr ⟨hi, hv⟩)
+    set a : Accel := fun i => if i ∈ lanes.biUnion cars ∧ 0 < v i then -B else 0
+    have hDom' := m.step_domain _ _ hStep
+    -- After the cycle the moving cars are among the moving ones before, without `j`.
+    have hFewer : ((lanes.biUnion cars).filter (fun i => 0 < v i + a i * d)) ⊆ moving.erase j := by
+      intro i hi
+      obtain ⟨hiAct, hvi'⟩ := Finset.mem_filter.mp hi
+      by_cases hv : 0 < v i
+      · refine Finset.mem_erase.mpr ⟨fun hij => ?_, Finset.mem_filter.mpr ⟨hiAct, hv⟩⟩
+        subst hij
+        rw [show a i = -B from ite_eq_left ⟨hiAct, hv⟩] at hvi'
         linarith
-    · refine ⟨ε, ε.2, le_rfl, ?_⟩
-      intro i hi t _
-      rw [haEq i hi]
-      have hNotPos : ¬ (0 < v i) := fun hPos => hMov ⟨i, Finset.mem_filter.mpr ⟨hi, hPos⟩⟩
-      have hv0 : v i = 0 := le_antisymm (le_of_not_gt hNotPos) (hDom i hi)
-      simp only [hv0, ↓reduceIte, zero_mul, add_zero, le_rfl]
-  obtain ⟨d, hdPos, hdLe, hNonneg⟩ := hDur
-  refine ⟨cars, ghcUpdate_mem_self, a, ?_, d, hdPos, hdLe,
-    _, constantAcceleration_evolution _ a x v _ d
-      fun t ht i hi => hNonneg i hi t ht⟩
-  change a ∈ SetM.run (ghcController A b B lanes (Safe_ε A b B ε) cars x v)
-  refine mem_ghcController.mpr
-    ⟨fun i hi l _ _ => ?_, fun i hi => by simp only [a, active, hi, ite_false]⟩
-  rw [haEq i hi]
-  split_ifs with hv
-  · exact mem_ghcCtrlCar_iff.mpr (Or.inr (Or.inr ⟨hv, rfl⟩))
-  · exact mem_ghcCtrlCar_iff.mpr (Or.inl ⟨le_rfl, neg_le_neg hbB⟩)
+      · rw [show a i = 0 from ite_eq_right fun h => hv h.2, zero_mul, add_zero] at hvi'
+        exact absurd hvi' hv
+    have hCard' : ((lanes.biUnion cars).filter (fun i => 0 < v i + a i * d)).card ≤ n := by
+      have hMoving : moving.card ≤ n + 1 := hCard
+      have := Finset.card_le_card hFewer
+      rw [Finset.card_erase_of_mem hj] at this
+      omega
+    obtain ⟨z, hz, hTime⟩ := ih cars a _ _ (t + d) hDom' hCard'
+    exact ⟨z, m.mem_program_trans (m.mem_program_step (m.mem_program_self _) hStep) hz,
+      by linarith⟩
+
+/-- From a safe highway, whatever the environment and the controller decide, the run can go on
+past every time: the environment keeps every lane safe, so every car it admits drives forward
+and every decision can be carried out, and from every state of the domain some run gains a full
+period (`ghcTimed_gain`): if the population stays, moving cars brake and stopped cars stay
+stopped, a full period passes within one cycle more than there are moving cars. -/
+theorem ghcTimed_continues (A b B : ℝ) (hb : 0 < b) (hbB : b ≤ B) (ε : PosReal)
+    (lanes : Finset Lane) :
+    ∀ x, GhcSafe b B lanes x.context x.state → (ghcTimed A b B hbB ε lanes).Continues x := by
+  rintro ⟨cars, u, ⟨x, v⟩, t⟩ hSafe
+  refine (ghcTimed A b B hbB ε lanes).continues_of_uniform ε.2
+    (fun ⟨cars, u, ⟨x, v⟩, t⟩ hDom => ghcTimed_gain A b B hb hbB ε lanes _ cars u x v t hDom le_rfl)
+    fun cars' hUpd _ _ i hi => ?_
+  obtain ⟨l, hl, hil⟩ := Finset.mem_biUnion.mp hi
+  exact (ghcUpdate_preserves_ghcSafe hb hbB hSafe hUpd l hl).1 i hil
+
+/-! ### The verified claim -/
+
+/-- Global highway control, verified with every lane safe as precondition and postcondition:
+- `safe`: every run from a safe highway keeps every lane safe (`ghcTimed_safe`);
+- `continues`: whatever is decided on such a run, it can go on past every time
+  (`ghcTimed_continues`);
+- `nontrivial`: an empty highway is safe, and a car driving backwards in some lane is not. -/
+theorem ghcTimed_verified (A b B : ℝ) (hA : 0 ≤ A) (hb : 0 < b) (hbB : b ≤ B) (ε : PosReal)
+    {lanes : Finset Lane} (hLanes : lanes.Nonempty) :
+    (ghcTimed A b B hbB ε lanes).Verified
+      (fun x => GhcSafe b B lanes x.context x.state)
+      (fun x => GhcSafe b B lanes x.context x.state) where
+  safe := ghcTimed_safe A b B hA hb hbB ε lanes
+  continues x hx y hy :=
+    ghcTimed_continues A b B hb hbB ε lanes y (ghcTimed_safe A b B hA hb hbB ε lanes x hx y hy)
+  nontrivial := by
+    obtain ⟨l, hl⟩ := hLanes
+    refine ⟨⟨fun _ => ∅, fun _ => 0, (fun _ => 0, fun _ => 0), 0⟩,
+      ⟨fun _ => {0}, fun _ => 0, (fun _ => 0, fun _ => -1), 0⟩, ?_, fun h => ?_⟩
+    · intro l _
+      exact ⟨by simp, by simp, by simp⟩
+    · have := (h l hl).1 0 (Finset.mem_singleton_self 0)
+      norm_num at this
 
 end Proofs
 
