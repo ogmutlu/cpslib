@@ -24,23 +24,17 @@ differential cut, and differential invariant rules.
 namespace CPSLib
 open Std.WP
 
-class HP (F : Type u) (σ : outParam (Type v)) (α : outParam (Type w))
-    extends Union F where
-  uncurry : F → (σ → SetM α)
-  uncurry_union (f g : F) (st : σ) : uncurry (f ∪ g) st = (uncurry f st <|> uncurry g st)
-
-instance : HP (σ → SetM α) σ α where
+/-- Nondeterministic choice between two hybrid programs: the runs of either. -/
+instance {σ : Type v} {α : Type u} : Union (σ → SetM α) where
   union f g st := f st <|> g st
-  uncurry f := f
-  uncurry_union _ _ _ := rfl
 
-instance [HP F σ α] : HP (σ' → F) (σ' × σ) α where
-  union f g x := f x ∪ g x
-  uncurry f := fun (x, rest) => HP.uncurry (f x) rest
-  uncurry_union f g := fun (x, rest) => HP.uncurry_union (f x) (g x) rest
+theorem program_union_apply {σ : Type v} {α : Type u} (f g : σ → SetM α) (st : σ) :
+    (f ∪ g) st = (f st <|> g st) :=
+  rfl
 
-def seq [HP F σ τ] [HP G τ α] (f : F) (g : G) : σ → SetM α :=
-  HP.uncurry f >=> HP.uncurry g
+/-- Sequential composition of hybrid programs: run `f`, then `g` on its result. -/
+def seq (f : σ → SetM τ) (g : τ → SetM α) : σ → SetM α :=
+  f >=> g
 
 notation:25 f ";;" g => seq f g
 
@@ -95,29 +89,34 @@ theorem SetM.ext {α : Type u} {p q : SetM α}
     u ∈ SetM.run (ensure P) ↔ P :=
   Iff.rfl
 
-abbrev loop [HP F σ σ] (f : F) (x : σ) : SetM σ := do
+abbrev loop (f : σ → SetM σ) (x : σ) : SetM σ := do
   let mut x := x
   let n ← choose ℕ
   for _ in [:n] do
-    x ← HP.uncurry f x
+    x ← f x
   return x
 
 /--
 `Box prog post` is true for a state `st` iff after every successful run
 of `prog`, `post` holds for the result of `prog`.
 -/
-abbrev Box [HP F σ α] (prog : F) (post : α → Prop) : σ → Prop :=
-  fun st => wp (HP.uncurry prog st) post estack⟨⟩
+abbrev Box (prog : σ → SetM α) (post : α → Prop) : σ → Prop :=
+  fun st => ∀ st' ∈ SetM.run (prog st), post st'
 
 notation:25 "[["p"]] " post => Box p post
 
-theorem Box.iff_run [HP F σ α] (prog : F) (post : α → Prop) (st : σ) :
+theorem Box.iff_run (prog : σ → SetM α) (post : α → Prop) (st : σ) :
     (Box prog post) st ↔
-      (∀ st', st' ∈ SetM.run (HP.uncurry prog st) → post st') := by
-  rfl
+      (∀ st', st' ∈ SetM.run (prog st) → post st') :=
+  Iff.rfl
 
-abbrev Diamond [HP F σ α] (prog : F) (post : α → Prop) : σ → Prop :=
-  fun st => ∃ res ∈ SetM.run (HP.uncurry prog st), post res
+/-- `Box` is the weakest precondition of `SetM`, so `vcgen` can prove `Box` goals. -/
+theorem Box.iff_wp (prog : σ → SetM α) (post : α → Prop) (st : σ) :
+    (Box prog post) st ↔ wp (prog st) post estack⟨⟩ :=
+  Iff.rfl
+
+abbrev Diamond (prog : σ → SetM α) (post : α → Prop) : σ → Prop :=
+  fun st => ∃ res ∈ SetM.run (prog st), post res
 
 notation:25 "<<"p">> " post => Diamond p post
 
@@ -125,36 +124,42 @@ notation:25 "<<"p">> " post => Diamond p post
 `Ensures prog pre post` is true iff after every successful run of `prog`
 starting from a state where `pre` holds, `post` holds for the result of `prog`.
 -/
-abbrev Ensures [HP F σ α]
-    (prog : F) (pre : σ → Prop) (post : α → Prop) : Prop :=
+abbrev Ensures
+    (prog : σ → SetM α) (pre : σ → Prop) (post : α → Prop) : Prop :=
   ∀ st, pre st → (Box prog post) st
 
 notation:25 pre " [["prog"]] " post => Ensures prog pre post
 
 namespace Ensures
 
-theorem iff_run [HP F σ α]
-    (prog : F) (pre : σ → Prop) (post : α → Prop) :
+theorem iff_run
+    (prog : σ → SetM α) (pre : σ → Prop) (post : α → Prop) :
     Ensures prog pre post ↔
       (∀ st, pre st →
-       ∀ st', st' ∈ SetM.run (HP.uncurry prog st) →
+       ∀ st', st' ∈ SetM.run (prog st) →
        post st') := by
   rfl
 
-theorem iff_triple [HP F σ α]
-    (prog : F) (pre : σ → Prop) (post : α → Prop) :
+theorem iff_triple
+    (prog : σ → SetM α) (pre : σ → Prop) (post : α → Prop) :
     Ensures prog pre post ↔
-      ∀ st, ⦃pre st⦄ HP.uncurry prog st ⦃post⦄ := by
+      ∀ st, ⦃pre st⦄ prog st ⦃post⦄ := by
   simp only [Ensures, Box, Triple.iff]
   rfl
 
+/-- Proves `Ensures` with `vcgen`: `apply Ensures.of_wp`, unfold the program, `vcgen`.
+`vcgen` introduces the state and the precondition itself. -/
+theorem of_wp {prog : σ → SetM α} {pre : σ → Prop} {post : α → Prop}
+    (h : ∀ st, pre st → wp (prog st) post estack⟨⟩) : Ensures prog pre post :=
+  h
+
 theorem nondet_choice
-    [HP F σ α] {f g : F} {pre : σ → Prop} {post : α → Prop}
+    {σ : Type v} {α : Type u} {f g : σ → SetM α} {pre : σ → Prop} {post : α → Prop}
     (hleft : Ensures f pre post) (hright : Ensures g pre post) :
     Ensures (f ∪ g) pre post := by
-  intro st hpre
-  rw [Box, HP.uncurry_union]
-  exact SetM.wp_orElse _ _ (hleft st hpre) (hright st hpre)
+  intro st hpre st' hst'
+  rw [program_union_apply, mem_run_orElse] at hst'
+  exact hst'.elim (hleft st hpre st') (hright st hpre st')
 
 end Ensures
 

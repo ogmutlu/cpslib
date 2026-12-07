@@ -5,9 +5,11 @@ import Mathlib.Analysis.Calculus.LocalExtr.Basic
 # Helpers
 
 General facts used across the standard library and the examples: membership in an evolution,
-an ODE no-crossing rule, differential refinement (`dR`) and differential cut as an equivalence
-(`Equiv.dC`), two derivative facts, lemmas about loops over ranges in `SetM`, and finite runs of
-a step function (`repeatStep`, `Reach`).
+splitting an evolution at a time (`evolve_split`, `evolve_split_clocked`), an ODE no-crossing
+rule, differential refinement (`dR`) and differential cut as an equivalence (`Equiv.dC`), closed
+sets given by predicates (`isClosed_and` and the others), two derivative facts, two facts about
+real functions on an interval (`le_start_of_deriv_nonpos`, `nonneg_until_zero`), lemmas about
+loops over ranges in `SetM`, and finite runs of a step function (`repeatStep`, `Reach`).
 -/
 
 namespace CPSLib
@@ -59,6 +61,68 @@ theorem evolve_prefix_closed [Evolvable α σ]
   have hsub : Set.Icc 0 t ⊆ Set.Icc 0 T := Set.Icc_subset_Icc_right ht.2
   exact (mem_evolve_iff _ _ _ _).mpr ⟨t, ht.1, trajectory, ⟨hevol.1,
     fun τ hτ => hevol.2.1 τ (hsub hτ), Evolvable.rest_closed ode trajectory hsub hevol.2.2⟩, rfl⟩
+
+/--
+Splitting an evolution at time `τ`: a solution of an autonomous ODE that stays in `before` up to
+`τ` and in `after` from `τ` on is an evolution in `before` to its state at `τ`, followed by an
+evolution in `after` from there. The second part is the solution shifted by `τ`.
+-/
+theorem evolve_split {E : Type} [NormedAddCommGroup E] [NormedSpace ℝ E] (ode : E → E)
+    (before after : E → Prop) (s : E) (d τ : ℝ) (trajectory : ℝ → E)
+    (hStart : trajectory 0 = s) (hSolves : Evolvable.denotation ode trajectory (Set.Icc 0 d))
+    (hτ : τ ∈ Set.Icc 0 d)
+    (hBefore : ∀ t ∈ Set.Icc 0 τ, before (trajectory t))
+    (hAfter : ∀ t ∈ Set.Icc τ d, after (trajectory t)) :
+    trajectory τ ∈ SetM.run (evolve ode before s) ∧
+      trajectory d ∈ SetM.run (evolve ode after (trajectory τ)) := by
+  refine ⟨(mem_evolve_iff _ _ _ _).mpr ⟨τ, hτ.1, trajectory, ⟨hStart, hBefore,
+    Evolvable.rest_closed ode trajectory (Set.Icc_subset_Icc_right hτ.2) hSolves⟩, rfl⟩, ?_⟩
+  refine (mem_evolve_iff _ _ _ _).mpr ⟨d - τ, by linarith [hτ.2], fun u => trajectory (u + τ),
+    ⟨by simp, fun u hu => hAfter _ ⟨by linarith [hu.1], by linarith [hu.2]⟩, ?_⟩, by simp⟩
+  intro u hu
+  have hMaps : Set.MapsTo (fun u : ℝ => u + τ) (Set.Icc 0 (d - τ)) (Set.Icc 0 d) :=
+    fun x hx => ⟨by linarith [hx.1, hτ.1], by linarith [hx.2]⟩
+  have hShift : HasDerivWithinAt (fun u : ℝ => u + τ) 1 (Set.Icc 0 (d - τ)) u :=
+    (hasDerivWithinAt_id u _).add_const τ
+  have h := (hSolves (u + τ) (hMaps hu)).scomp u hShift hMaps
+  simpa [Function.comp_def] using h
+
+/-- `evolve_split` for an evolution that carries a clock next to its state. -/
+theorem evolve_split_clocked {E : Type} [NormedAddCommGroup E] [NormedSpace ℝ E]
+    (ode : E → E) (before after : E × ℝ → Prop) (s : E × ℝ) (d τ : ℝ)
+    (trajectory : ℝ → E × ℝ) (hStart : trajectory 0 = s)
+    (hSolves : Evolvable.denotation (ode, timeODE) trajectory (Set.Icc 0 d))
+    (hτ : τ ∈ Set.Icc 0 d)
+    (hBefore : ∀ t ∈ Set.Icc 0 τ, before (trajectory t))
+    (hAfter : ∀ t ∈ Set.Icc τ d, after (trajectory t)) :
+    trajectory τ ∈ SetM.run (evolve (ode, timeODE) before s) ∧
+      trajectory d ∈ SetM.run (evolve (ode, timeODE) after (trajectory τ)) := by
+  refine ⟨(mem_evolve_iff _ _ _ _).mpr ⟨τ, hτ.1, trajectory, ⟨hStart, hBefore,
+    Evolvable.rest_closed (ode, timeODE) trajectory (Set.Icc_subset_Icc_right hτ.2) hSolves⟩,
+      rfl⟩, ?_⟩
+  have hMaps : Set.MapsTo (fun u : ℝ => u + τ) (Set.Icc 0 (d - τ)) (Set.Icc 0 d) :=
+    fun x hx => ⟨by linarith [hx.1, hτ.1], by linarith [hx.2]⟩
+  have hShift : ∀ u, HasDerivWithinAt (fun u : ℝ => u + τ) 1 (Set.Icc 0 (d - τ)) u :=
+    fun u => (hasDerivWithinAt_id u _).add_const τ
+  have hState : ∀ u ∈ Set.Icc 0 (d - τ), HasDerivWithinAt (fun u => (trajectory (u + τ)).1)
+      (ode (trajectory (u + τ)).1) (Set.Icc 0 (d - τ)) u := by
+    intro u hu
+    have h := (hSolves.1 (u + τ) (hMaps hu)).scomp u (hShift u) hMaps
+    simp only [Function.comp_def, one_smul] at h
+    exact h
+  have hClock : ∀ u ∈ Set.Icc 0 (d - τ), HasDerivWithinAt (fun u => (trajectory (u + τ)).2)
+      1 (Set.Icc 0 (d - τ)) u := by
+    intro u hu
+    have hTime : ∀ t ∈ Set.Icc (0 : ℝ) d,
+        HasDerivWithinAt (fun t => (trajectory t).2) 1 (Set.Icc 0 d) t := hSolves.2
+    have hAt : HasDerivWithinAt (fun t => (trajectory t).2) 1 (Set.Icc 0 d) (u + τ) :=
+      hTime (u + τ) (hMaps hu)
+    have h := HasDerivWithinAt.comp (h := fun u : ℝ => u + τ) u hAt (hShift u) hMaps
+    rw [mul_one] at h
+    exact h
+  exact (mem_evolve_iff _ _ _ _).mpr ⟨d - τ, by linarith [hτ.2], fun u => trajectory (u + τ),
+    ⟨by simp, fun u hu => hAfter _ ⟨by linarith [hu.1], by linarith [hu.2]⟩, hState, hClock⟩,
+      by simp⟩
 
 /-- An initially negative observable stays negative if its derivative is strictly
 negative at every domain state where the observable is nonnegative. -/
@@ -121,6 +185,58 @@ theorem Equiv.dC [Evolvable α σ] {ode : α} {H₁ H₂ : σ → Prop} {pre : �
       ⟨hEvolution.1, fun t ht => ⟨hEvolution.2.1 t ht, hCutAlong t ht⟩, hEvolution.2.2⟩, rfl⟩
   · exact dR (pre := pre) (fun _ h => h.1) initial hPre
 
+/-! ## Closed sets
+
+A set given by a predicate is closed when the predicate is built from closed pieces. The tactic
+`event_closed` of `CPSLib.Tactic.ModelObligations` applies these rules to the regions of
+models. -/
+
+theorem isClosed_and {S : Type*} [TopologicalSpace S] {P Q : S → Prop}
+    (hP : IsClosed {s | P s}) (hQ : IsClosed {s | Q s}) :
+    IsClosed {s | P s ∧ Q s} :=
+  hP.inter hQ
+
+theorem isClosed_or {S : Type*} [TopologicalSpace S] {P Q : S → Prop}
+    (hP : IsClosed {s | P s}) (hQ : IsClosed {s | Q s}) :
+    IsClosed {s | P s ∨ Q s} :=
+  hP.union hQ
+
+theorem isClosed_forall {S : Type*} {ι : Sort*} [TopologicalSpace S] {P : ι → S → Prop}
+    (hP : ∀ i, IsClosed {s | P i s}) :
+    IsClosed {s | ∀ i, P i s} := by
+  have heq : {s | ∀ i, P i s} = ⋂ i, {s | P i s} := by
+    ext s
+    simp
+  rw [heq]
+  exact isClosed_iInter hP
+
+theorem isClosed_ge {S α : Type*} [TopologicalSpace S] [TopologicalSpace α]
+    [Preorder α] [OrderClosedTopology α] {f g : S → α}
+    (hf : Continuous f) (hg : Continuous g) :
+    IsClosed {s | f s ≥ g s} :=
+  isClosed_le hg hf
+
+theorem isClosed_true {S : Type*} [TopologicalSpace S] :
+    IsClosed {_s : S | True} :=
+  isClosed_univ
+
+theorem isClosed_false {S : Type*} [TopologicalSpace S] :
+    IsClosed {_s : S | False} :=
+  isClosed_empty
+
+/-- A conjunction of predicates, one for each member of a nonempty family, is closed within `Q`
+if each of them is closed within `Q`. Each event of an event-triggered model contributes one
+conjunct to the evolution domain. -/
+theorem isClosed_forall_and {S E : Type*} [TopologicalSpace S] [Nonempty E]
+    {P : E → S → Prop} {Q : S → Prop} (h : ∀ e, IsClosed {s | P e s ∧ Q s}) :
+    IsClosed {s | (∀ e, P e s) ∧ Q s} := by
+  have heq : {s | (∀ e, P e s) ∧ Q s} = ⋂ e, {s | P e s ∧ Q s} := by
+    ext s
+    simp only [Set.mem_ofPred_eq, Set.mem_iInter]
+    exact ⟨fun h e => ⟨h.1 e, h.2⟩, fun h => ⟨fun e => (h e).1, (h (Classical.arbitrary E)).2⟩⟩
+  rw [heq]
+  exact isClosed_iInter h
+
 /-! ## Derivatives -/
 
 /-- A function with zero derivative on `[0, T]` has the same value at both ends. -/
@@ -130,6 +246,23 @@ theorem constant_of_zero_derivative {E : Type} [NormedAddCommGroup E] [NormedSpa
   have hbound := norm_image_sub_le_of_norm_deriv_le_segment' hf
     (C := 0) (fun _ _ => by simp) T ⟨hT, le_rfl⟩
   simpa only [zero_mul, norm_le_zero_iff, sub_eq_zero] using hbound
+
+/-- Along an evolution with a clock `t' = 1`, the clock only grows. -/
+theorem clock_le_of_mem_evolve {D S : Type} [Evolvable D S] (ode : D) (dom : S × ℝ → Prop)
+    {s s' : S} {d d' : ℝ} (h : (s', d') ∈ SetM.run (evolve (ode, timeODE) dom (s, d))) :
+    d ≤ d' := by
+  obtain ⟨τ, hτ, traj, hEvol, hEnd⟩ := (mem_evolve_iff _ _ _ _).mp h
+  have hClock : ∀ t ∈ Set.Icc 0 τ,
+      HasDerivWithinAt (fun t => (traj t).2 - t) 0 (Set.Icc 0 τ) t := by
+    intro t ht
+    have h := (hEvol.2.2.2 t ht).sub (hasDerivWithinAt_id t (Set.Icc 0 τ))
+    simp only [timeODE, sub_self] at h
+    exact h
+  have hConst := constant_of_zero_derivative _ τ hτ hClock
+  have hStart : (traj 0).2 = d := congrArg Prod.snd hEvol.1
+  have hStop : (traj τ).2 = d' := congrArg Prod.snd hEnd
+  simp only [sub_zero, hStart, hStop] at hConst
+  linarith
 
 /-- Derivative through a `min`: it suffices that both branches have the same derivative
 wherever they are the minimum. -/
@@ -161,6 +294,53 @@ theorem min_comp_deriv {r q : ℝ → ℝ} {F : ℝ → ℝ → ℝ}
   · apply (hright h.le).congr_of_eventuallyEq
     · exact (hq.eventually_lt hr h).mono fun y hy => by dsimp; rw [min_eq_right hy.le]
     · rw [min_eq_right h.le]
+
+/-! ## Real functions on an interval -/
+
+/-- A function whose derivative is never positive on `[0, T]` stays below its start there. -/
+theorem le_start_of_deriv_nonpos {T : ℝ} (g g' : ℝ → ℝ)
+    (hg : ∀ s ∈ Set.Icc 0 T, HasDerivWithinAt g (g' s) (Set.Icc 0 T) s)
+    (hg' : ∀ s ∈ Set.Icc 0 T, g' s ≤ 0) : ∀ t ∈ Set.Icc 0 T, g t ≤ g 0 := by
+  intro t ht
+  have hSub : Set.Icc 0 t ⊆ Set.Icc 0 T := Set.Icc_subset_Icc_right ht.2
+  exact SemanticODE.preservedByDerivative_le t ht.1 g g'
+    (fun s hs => (hg s (hSub hs)).mono hSub) (fun s hs => hg' s (hSub hs))
+
+/-- A continuous function that starts nonnegative on `[0, T]` stays nonnegative up to its first
+zero `τ`, or up to `T` if it has none. A speed under braking, for example, until the stop. -/
+theorem nonneg_until_zero {T : ℝ} (hT : 0 ≤ T) (v : ℝ → ℝ)
+    (hv : ContinuousOn v (Set.Icc 0 T)) (h0 : 0 ≤ v 0) :
+    ∃ τ ∈ Set.Icc 0 T, (∀ t ∈ Set.Icc 0 τ, 0 ≤ v t) ∧ (τ = T ∨ v τ = 0) := by
+  by_cases hPos : ∀ t ∈ Set.Icc 0 T, 0 < v t
+  · exact ⟨T, ⟨hT, le_rfl⟩, fun t ht => (hPos t ht).le, Or.inl rfl⟩
+  push Not at hPos
+  set Z := Set.Icc 0 T ∩ v ⁻¹' Set.Iic 0
+  have hZne : Z.Nonempty := by
+    obtain ⟨t, ht, hvt⟩ := hPos
+    exact ⟨t, ht, hvt⟩
+  have hZclosed : IsClosed Z := hv.preimage_isClosed_of_isClosed isClosed_Icc isClosed_Iic
+  have hZbdd : BddBelow Z := ⟨0, fun t ht => ht.1.1⟩
+  have hτ : sInf Z ∈ Z := hZclosed.csInf_mem hZne hZbdd
+  set τ := sInf Z
+  have hBefore : ∀ t ∈ Set.Ico 0 τ, 0 ≤ v t := by
+    intro t ht
+    by_contra hNeg
+    push Not at hNeg
+    have : τ ≤ t := csInf_le hZbdd ⟨⟨ht.1, ht.2.le.trans hτ.1.2⟩, hNeg.le⟩
+    linarith [ht.2]
+  have hAll : ∀ t ∈ Set.Icc 0 τ, 0 ≤ v t := by
+    rcases eq_or_lt_of_le hτ.1.1 with h | h
+    · intro t ht
+      obtain rfl : t = 0 := le_antisymm (h ▸ ht.2) ht.1
+      exact h0
+    · have hClosed : IsClosed (Set.Icc 0 T ∩ v ⁻¹' Set.Ici 0) :=
+        hv.preimage_isClosed_of_isClosed isClosed_Icc isClosed_Ici
+      have hSub : Set.Ico 0 τ ⊆ Set.Icc 0 T ∩ v ⁻¹' Set.Ici 0 :=
+        fun t ht => ⟨⟨ht.1, ht.2.le.trans hτ.1.2⟩, hBefore t ht⟩
+      have hClosure := closure_minimal hSub hClosed
+      rw [closure_Ico h.ne] at hClosure
+      exact fun t ht => (hClosure ht).2
+  exact ⟨τ, hτ.1, hAll, Or.inr (le_antisymm hτ.2 (hAll τ ⟨hτ.1.1, le_rfl⟩))⟩
 
 /-! ## Loops over ranges -/
 

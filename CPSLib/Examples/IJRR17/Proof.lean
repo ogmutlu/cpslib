@@ -73,10 +73,6 @@ def WaypointBounds (A b ε Δg Vg : ℝ) : Prop :=
   0 < A ∧ 0 < b ∧ 0 < ε ∧ 2 * A * ε ≤ Vg ∧ Vg * ε + stopDist b Vg < Δg
 
 
-@[spec] theorem choice_spec {α : Type} (p q : SetM α) (Q : α → Prop) :
-    ⦃wp p Q estack⟨⟩ ∧ wp q Q estack⟨⟩⦄ p <|> q ⦃Q⦄ :=
-  ⟨fun h => SetM.wp_orElse p q h.1 h.2⟩
-
 @[reducible] def ClearanceGuard (A b V ε : ℝ) (p o : Vec2) (s : ℝ) : Prop :=
   stoppingMargin A b V ε s < infNorm (p - o)
 

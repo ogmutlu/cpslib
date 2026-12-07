@@ -10,8 +10,8 @@ of `CPSLib.Stdlib.Models`.
 
 - There is no context, so `K` is `Unit`.
 - The controller is one decision, `llcController`: the follower brakes, accelerates behind the
-  guard, or stays stopped at standstill. The last option is the third branch of `FM11.f_ctrl`.
-  `mem_llcController` lists what it may command.
+  guard, or stays stopped at standstill. The last option is the third branch of
+  `FM11.Structured.f_ctrl`. `mem_llcController` lists what it may command.
 - Both models wrap the same controller: the event-triggered one guards acceleration with `Safe`,
   the time-triggered one with `Safe_ε` and a period `ε`.
 
@@ -79,7 +79,7 @@ def llcEventRegion (B : ℝ) (f l : Car) : OdeSt → Prop := fun (x, v) =>
 
 /-- Readable imperative lane controller, parameterized by the guard on accelerating. The leader
 does anything admissible. The follower brakes, accelerates within its limits when `guard`
-holds, or stays stopped at standstill (the third branch of `FM11.f_ctrl`). -/
+holds, or stays stopped at standstill (the third branch of `FM11.Structured.f_ctrl`). -/
 def llcController (A B : ℝ) (f l : Car) (guard : OdeSt → Prop) (x v : Car → ℝ) := do
   let al ← chooseFrom {al : ℝ | -B ≤ al ∧ al ≤ A}
   let af ←
@@ -455,41 +455,38 @@ private theorem llcTimed_brake_step (A B : ℝ) (hA : 0 ≤ A) (hB : 0 < B) (ε 
   exact (llcTimed A B hA hB ε f l).mem_step_of_evolution ⟨(), u, (x, v), t⟩
     (Set.mem_singleton _) ha (le_min ε.2.le (div_pos hvf hB).le) (min_le_left _ _) hEvol
 
-/-- From every state of the domain some run of the time-triggered pair gains a full period,
-within two cycles: the follower stays stopped, or brakes for a period or until it stops. -/
+/-- From every state of the domain some run of the time-triggered pair gains a full period
+(`gain_of_rank`, with rank `0` for a stopped follower and `1` for a moving one): the follower
+stays stopped, or brakes for a period or until it stops. -/
 theorem llcTimed_gain (A B : ℝ) (hA : 0 ≤ A) (hB : 0 < B) (ε : PosReal) (f l : Car) :
     ∀ x : Config Unit Acc OdeSt, (llcPlant f l).domain x.context x.state →
       ∃ y ∈ SetM.run ((llcTimed A B hA hB ε f l).program x), x.time + ε ≤ y.time := by
-  let m := llcTimed A B hA hB ε f l
+  refine (llcTimed A B hA hB ε f l).gain_of_rank
+    (fun ⟨_, _, (_, v), _⟩ => if v f = 0 then 0 else 1) ?_
   rintro ⟨⟨⟩, u, ⟨x, v⟩, t⟩ ⟨hvf, hvl⟩
-  have hOne : ∀ y ∈ SetM.run (m.step ⟨(), u, (x, v), t⟩),
-      y ∈ SetM.run (m.program ⟨(), u, (x, v), t⟩) :=
-    fun y hy => m.mem_program_step (m.mem_program_self _) hy
   by_cases hstop : v f = 0
   · obtain ⟨y, hy, hTime⟩ := llcTimed_stay_step A B hA hB ε f l u x v t hstop hvl
-    exact ⟨y, hOne y hy, hTime⟩
+    exact ⟨y, hy, Or.inl hTime⟩
   have hvf' : 0 < v f := lt_of_le_of_ne hvf (Ne.symm hstop)
   let a : Acc := fun i => if i = f then -B else 0
   let d := min (ε : ℝ) (v f / B)
   let x' : Car → ℝ := fun i => x i + v i * d + a i * d ^ 2 / 2
   let v' : Car → ℝ := fun i => v i + a i * d
   have hBrake : (⟨(), a, (x', v'), t + d⟩ : Config Unit Acc OdeSt) ∈
-      SetM.run (m.step ⟨(), u, (x, v), t⟩) :=
+      SetM.run ((llcTimed A B hA hB ε f l).step ⟨(), u, (x, v), t⟩) :=
     llcTimed_brake_step A B hA hB ε f l u x v t hvf' hvl
+  refine ⟨_, hBrake, ?_⟩
   by_cases hLong : (ε : ℝ) ≤ v f / B
-  · refine ⟨_, hOne _ hBrake, ?_⟩
+  · left
     simp only [d, min_eq_left hLong, le_refl]
-  -- The follower stops before the period ends; then it stays stopped for a full period.
+  -- The follower stops before the period ends.
   have hd : d = v f / B := min_eq_right (le_of_not_ge hLong)
   have hv'f : v' f = 0 := by
     simp only [v', a, ite_true, hd]
     field_simp
     ring
-  have hv'l : 0 ≤ v' l := (m.step_domain _ _ hBrake).2
-  obtain ⟨z, hz, hTime⟩ := llcTimed_stay_step A B hA hB ε f l a x' v' (t + d) hv'f hv'l
-  refine ⟨z, m.mem_program_step (hOne _ hBrake) hz, ?_⟩
-  have : 0 ≤ d := by rw [hd]; exact (div_pos hvf' hB).le
-  linarith
+  right
+  simp [hv'f, hstop]
 
 /-- Wherever the plant is defined, whatever is decided, the run can go on past every time: every
 decision can be carried out, since a flow only needs the plant's domain, and some run gains a

@@ -61,6 +61,12 @@ theorem SetM.wp_orElse
   · exact hxs res hres
   · exact hys res hres
 
+/-- The rule for `<|>`: every run of `p <|> q` satisfies `Q` when every run of `p` and every run
+of `q` do. `vcgen` uses it for nondeterministic choice. -/
+@[spec] theorem choice_spec {α : Type} (p q : SetM α) (Q : α → Prop) :
+    ⦃wp p Q estack⟨⟩ ∧ wp q Q estack⟨⟩⦄ p <|> q ⦃Q⦄ :=
+  ⟨fun h => SetM.wp_orElse p q h.1 h.2⟩
+
 theorem SetM.wp_and (S : SetM α) {P Q : α → Prop}
     (hP : wp S P estack⟨⟩) (hQ : wp S Q estack⟨⟩) :
     wp S (fun a => P a ∧ Q a) estack⟨⟩ := by

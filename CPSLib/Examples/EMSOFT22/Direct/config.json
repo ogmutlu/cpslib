@@ -1,0 +1,19 @@
+{
+    "challenge_module": "CPSLib.Examples.EMSOFT22.Direct.Challenge",
+    "solution_module": "CPSLib.Examples.EMSOFT22.Direct.Proof",
+    "theorem_names": [
+        "EMSOFT22.Direct.conservative_safe",
+        "EMSOFT22.Direct.slope_safe",
+        "EMSOFT22.Direct.air_brake_safe",
+        "EMSOFT22.Direct.taylor_safe",
+        "EMSOFT22.Direct.freight_safe",
+        "EMSOFT22.Direct.air_brake_model2_safe",
+        "EMSOFT22.Direct.taylor_model2_safe"
+    ],
+    "permitted_axioms": [
+        "propext",
+        "Quot.sound",
+        "Classical.choice"
+    ],
+    "enable_nanoda": false
+}

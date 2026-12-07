@@ -226,9 +226,10 @@ theorem stateDependent_progress_of_diverges [TopologicalSpace S] (plant : Plant 
     refine m.program_invariant
       (fun y => y.context = x.context ∧ y.state = x.state ∧ y.time = x.time) ?_ x ⟨rfl, rfl, rfl⟩
     rintro y ⟨hContext, hState, hTime⟩ z hz
-    simp only [HybridModel.step, TriggeredModel.flow_def, mem_run_bind, mem_run_choose,
-      true_and, mem_run_pure, Prod.exists] at hz
-    obtain ⟨k, hk, p, -, s, d, ⟨i, hs⟩, rfl⟩ := hz
+    rw [m.mem_step_iff_of_no_interrupt rfl] at hz
+    obtain ⟨k, hk, p, -, s, d, hs, rfl⟩ := hz
+    simp only [TriggeredModel.flow_def, mem_run_bind, mem_run_choose, true_and] at hs
+    obtain ⟨i, hs⟩ := hs
     obtain rfl : k = x.context := (Set.mem_singleton_iff.mp hk).trans hContext
     obtain ⟨d', hd', traj, hEvol, hEnd⟩ := (mem_evolve_iff _ _ _ _).mp hs
     rcases hd'.eq_or_lt with rfl | hpos

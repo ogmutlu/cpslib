@@ -1,4 +1,4 @@
-import CPSLib.Core.QODE
+import CPSLib.Examples.QdLCars.Model
 import CPSLib.Tactic.OdeDeriv
 
 /-!
@@ -32,21 +32,6 @@ set_option experimental.vcgen true
 set_option experimental.intrinsic true
 
 namespace QdLCars
-
-abbrev Car := Nat
-abbrev State := (Car → ℝ) × (Car → ℝ) × (Car → ℝ)
-
-structure Result where
-  active : Finset Car
-  x : Car → ℝ
-
-@[simp] def motion (active : Finset Car) : Set Car × (State → State) :=
-  (active, fun (_x, v, a) => (v, a, 0))
-
-@[simp] def domain (_ : State) : Prop := True
-
-@[reducible] def Ordered (x v a : Car → ℝ) (i j : Car) : Prop :=
-  x i < x j ∧ v i ≤ v j ∧ a i ≤ a j
 
 @[simp] def invariant (active : Finset Car)
     (x v a : Car → ℝ) : Prop :=
@@ -108,18 +93,6 @@ theorem motion_preserves_invariant (active : Finset Car) :
     evolve (motion active) domain st
     ⦃fun st => invariant active st.1 st.2.1 st.2.2⦄ := by
   exact ⟨motion_preserves_invariant active st⟩
-
-def prog (active : Finset Car) (x v a : Car → ℝ) : SetM Result := do
-  let mut active := active
-  let mut (x, v, a) := (x, v, a)
-  let n ← choose ℕ
-  for _ in [:n] do
-    let i ← chooseFrom {i | i ∉ active}
-    active := insert i active
-    unless (∀ j ∈ active, i ≠ j →
-            Ordered x v a i j ∨ Ordered x v a j i) do abort
-    (x, v, a) ← evolve (motion active) domain (x, v, a)
-  return { active, x }
 
 def prog' (active : Finset Car) (x v a : Car → ℝ) : SetM Result
     requires invariant active x v a

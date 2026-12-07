@@ -1,0 +1,7 @@
+{
+    "challenge_module": "CPSLib.Examples.FM11.Direct.Challenge",
+    "solution_module": "CPSLib.Examples.FM11.Direct.Proof",
+    "theorem_names": ["FM11.Direct.llc_safe", "FM11.Direct.glc_safe", "FM11.Direct.lhc_safe", "FM11.Direct.ghc_safe"],
+    "permitted_axioms": ["propext", "Quot.sound", "Classical.choice"],
+    "enable_nanoda": false
+}

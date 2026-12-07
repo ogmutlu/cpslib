@@ -1,0 +1,17 @@
+{
+    "challenge_module": "CPSLib.Examples.EMSOFT22.Structured.Challenge",
+    "solution_module": "CPSLib.Examples.EMSOFT22.Structured.Proof",
+    "theorem_names": [
+        "EMSOFT22.Structured.conservative_verified",
+        "EMSOFT22.Structured.slope_verified",
+        "EMSOFT22.Structured.airBrake_verified",
+        "EMSOFT22.Structured.taylor_verified",
+        "EMSOFT22.Structured.freight_verified"
+    ],
+    "permitted_axioms": [
+        "propext",
+        "Quot.sound",
+        "Classical.choice"
+    ],
+    "enable_nanoda": false
+}

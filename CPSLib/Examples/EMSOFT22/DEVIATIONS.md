@@ -1,11 +1,15 @@
 # EMSOFT22: differences from the paper
 
-The Lean models (`Model.lean`) and statements (`Challenge.lean`) transcribe Kabra, Mitsch and
-Platzer, *Verified Train Controllers for the Federal Railroad Administration Train Kinematics
-Model*, EMSOFT 2022 / IEEE TCAD 41(11). The authors' KeYmaera X artifacts
-(`keymaera/EMSOFT22/keYmaeraX/`) hold the proved versions of Theorems IV.1, V.1–V.3 and
-Corollary VI.1. Where the printed equations and the artifacts differ, Lean follows the
-artifacts, unless noted otherwise below.
+The Lean definitions (`Defs.lean`), models (`Direct/Model.lean`) and statements
+(`Direct/Challenge.lean`) transcribe Kabra, Mitsch and Platzer, *Verified Train Controllers for
+the Federal Railroad Administration Train Kinematics Model*, EMSOFT 2022 / IEEE TCAD 41(11). The
+authors' KeYmaera X artifacts (`keymaera/EMSOFT22/keYmaeraX/`) hold the proved versions of
+Theorems IV.1, V.1–V.3 and Corollary VI.1. Where the printed equations and the artifacts differ,
+Lean follows the artifacts, unless noted otherwise below.
+
+`Structured/` states the same controllers as hybrid models and claims more than the paper:
+the claims are `Verified`, so runs also continue in time. Its differences from the paper's
+models are listed at the end.
 
 ## Models
 
@@ -27,7 +31,17 @@ artifacts, unless noted otherwise below.
 
 | Item | Paper | Artifact | Lean |
 |---|---|---|---|
-| Track maps | Unspecified functions | Uninterpreted function symbols | Adds `Track.Smooth` / `Freight.Smooth` (`ContDiff ℝ ∞`), the interpretation dL assumes |
-| Track change (9) | `∀x' ∀x (\|a_s'\| ≤ x'·hmax)`, same for curve | Same (`limitedTrackChange`). Its proof instantiates `x'` only with the train's speed (`trainPos' = vel`, `vel ≥ 0`) | Adds `0 ≤ x'` (`LimitedTrackChange`). Without it, a negative `x'` forces `hmax = ccft = 0` and constant slope and curve maps, which Section V-A does not intend. The artifact's proof never needs a negative `x'` |
+| Track maps | Arbitrary functions (Section IV-A) | Uninterpreted function symbols, which dL interprets as smooth | Arbitrary functions, without smoothness. The proofs bound slope and curve through the distance travelled instead of by differential invariants, so they also cover track maps with corners, such as the curve acceleration averaged over a train entering a curve (footnote 2; `curveEntry_taylor_safe` in `Extra/trackChange.lean`) |
+| Track change (9) | `∀x' ∀x (\|a_s'\| ≤ x'·hmax)`, same for curve | Same (`limitedTrackChange`). Its proof instantiates `x'` only with the train's speed (`trainPos' = vel`, `vel ≥ 0`) | The bound per unit length of Section V-A, without derivatives: `\|slope x - slope y\| ≤ hmax·\|x - y\|` (`GradualTrack`). It implies Eq. (9) restricted to `0 ≤ x'`, and for differentiable maps is equivalent to it (`EMSOFT22.TrackChange.limitedTrackChange_iff_gradual` in `Extra/trackChange.lean`). Over all `x'`, a negative `x'` forces `hmax = ccft = 0` and constant slope and curve maps (`constant_of_printed`), which Section V-A does not intend. The artifact's proof never needs a negative `x'` |
 | Constants (9) | `amax - ms + mc > 0` | Also `amax - ms > 0` | As the artifact (`TrackBounds`). The extra condition is redundant |
+| Dynamics of Theorems V.2, V.3 | Model 3. Section V-D argues informally that the mode split does not change the motion, since braking changes mode at most once | Model 3 only | Both. `air_brake_safe` and `taylor_safe` use Model 3 (`splitDynamics`), as the artifact. `air_brake_model2_safe` and `taylor_model2_safe` use Model 2 (`dynamics`), so they need no argument about the split. The split also applies to free driving, where the speed can cross the boundary between the two buildup modes any number of times, which the paper's argument does not cover. The Model 2 proofs split braking at the saturation time and never use the `ta`/`tp` comparison of the two buildup modes |
 | Postcondition | `e - p > 0` | Same | `WithinAuthority` |
+
+## The hybrid models (`Structured/`)
+
+| Item | Paper | Lean |
+|---|---|---|
+| Dynamics of Theorems V.2, V.3 | Model 3 | Model 2 only, as `air_brake_model2_safe` and `taylor_model2_safe` of `Direct/Challenge.lean`. The mode split is a proof device; Model 2 is the train's motion |
+| Bookkeeping `ab0` | Set before Model 3's inner loop | Left out: no model reads it, only the proof of Theorem V.2 for Model 3 does |
+| Stopped train | Assumed informally to stay stopped | An explicit decision `.hold`, allowed only at `v = 0`. Without it a train standing closer to `e` than its stopping distance could only brake, braking at `v = 0` has no flow of positive length, and time could not pass |
+| Claims | Safety | `Verified`: safety, continuation of every run, and nontrivial pre- and postconditions. Continuation needs `GradualTrack`, also for Theorem IV.1, whose safety needs only `Bounds` |

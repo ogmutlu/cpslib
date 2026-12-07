@@ -1,4 +1,4 @@
-import CPSLib.Core.ODE
+import CPSLib.Examples.VectorBraking.Model
 import CPSLib.Tactic.AutoDiff
 
 /-!
@@ -36,12 +36,6 @@ namespace VectorBraking
 variable {V : Type} [NormedAddCommGroup V] [InnerProductSpace ℝ V]
 open scoped RealInnerProductSpace
 
-@[simp] def brake (d : V) (B : ℝ) : V × ℝ → V × ℝ
-  | (_x, v) => (v • d, -B)
-
-@[simp] def domain : V × ℝ → Prop
-  | (_x, v) => 0 ≤ v
-
 @[simp] def margin (u : V) (eps B : ℝ) : V × ℝ → ℝ
   | (x, v) => v ^ 2 - 2 * B * ⟪u, x⟫ + eps
 
@@ -71,13 +65,11 @@ theorem margin_preserved
 theorem evolution_preserves
     (d : V) (B : ℝ) (hB : 0 < B) (hd : ‖d‖ = 1) :
     invariant B [[evolve (brake d B) domain]] invariant B := by
-  intro _ hinv
-  rcases hinv with ⟨⟨_, _⟩, n, _, eps, _, _⟩
-  apply dC (cut := fun st => margin n eps B st ≤ 0)
-  · solve_by_elim
-  · apply dW
-    grind [= margin, = domain, = invariant]
-  · grind [margin_preserved]
+  intro st hinv
+  rcases hinv with ⟨⟨_, _⟩, n, hn, eps, _, hmargin⟩
+  refine dC (margin_preserved n d eps B hB hn hd) ?_ st hmargin
+  apply dW
+  grind [= margin, = domain, = invariant]
 
 theorem initial_invariant
     (B v : ℝ) (x : V) (hpre : 0 < B ∧ 0 < v ∧ v ^ 2 / (2 * B) < ‖x‖) :
@@ -112,14 +104,6 @@ theorem initial_invariant
   constructor
   intro h
   exact evolution_preserves d B h.1.1 h.1.2 st h.2
-
-def prog (B v : ℝ) (x : V) := do
-  let mut (x, v) := (x, v)
-  let n ← choose ℕ
-  for _ in [:n] do
-    let d ← choose {d : V // ‖d‖ = 1}
-    (x, v) ← evolve (brake (d : V) B) domain (x, v)
-  return x
 
 def prog' (B v : ℝ) (x : V)
     requires 0 < B ∧ 0 < v ∧ v ^ 2 / (2 * B) < ‖x‖

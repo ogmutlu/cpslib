@@ -1,5 +1,6 @@
 import CPSLib.Core.SetMWP
 import CPSLib.Core.Semantics
+import CPSLib.Core.SetMFacts
 import CPSLib.Core.ODE
 import CPSLib.Core.QODE
 import CPSLib.Stdlib
@@ -8,7 +9,9 @@ import CPSLib.Examples.BouncingBall.Proof
 import CPSLib.Examples.QdLCars.Proof
 import CPSLib.Examples.VectorBraking.Proof
 import CPSLib.Examples.FM09.Proof
-import CPSLib.Examples.FM11.Proof
+import CPSLib.Examples.FM11.Direct.Proof
+import CPSLib.Examples.FM11.Structured.Proof
 import CPSLib.Examples.ACASX.Proof
 import CPSLib.Examples.IJRR17.Proof
-import CPSLib.Examples.EMSOFT22.Proof
+import CPSLib.Examples.EMSOFT22.Direct.Proof
+import CPSLib.Examples.EMSOFT22.Structured.Proof

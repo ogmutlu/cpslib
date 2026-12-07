@@ -1,0 +1,12 @@
+{
+    "challenge_module": "CPSLib.Examples.FM11.Structured.Challenge",
+    "solution_module": "CPSLib.Examples.FM11.Structured.Proof",
+    "theorem_names": [
+        "FM11.Structured.llc_verified",
+        "FM11.Structured.glc_verified",
+        "FM11.Structured.lhc_verified",
+        "FM11.Structured.ghc_verified"
+    ],
+    "permitted_axioms": ["propext", "Quot.sound", "Classical.choice"],
+    "enable_nanoda": false
+}

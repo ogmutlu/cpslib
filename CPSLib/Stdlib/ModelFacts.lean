@@ -8,14 +8,17 @@ import Mathlib.Analysis.Calculus.Deriv.Pow
 
 The definitions are in `CPSLib.Stdlib.Models`. This file proves what models need about them.
 Once for every model (`HybridModel`): the program is the loop of cycles (`program_eq`), the loop
-rule, `Continues` as `Ready` and `Diverges`, `Continues` from a uniform gain of time, and what
-`ControllerNeeded` means. Once for every triggered model (`TriggeredModel`): the flow unfolded,
-cycles from trajectories, readiness, condition ②, and safety from flows that stay in an
-invariant. For each kind: its flow in readable form and the generic theorem of its safety
-argument. `Verified` is proved field by field: `safe` from a safety argument (`Safety.ensures`),
-`continues` from `continues_of_uniform`, and `nontrivial` by two configurations. Then the
-refinement of event-triggered models by time-triggered ones, the reserve lemmas, the controller
-combinators, and the closed-form solution of constant acceleration.
+rule, the rule for the flow of a cycle with its interrupts (`interruptedFlow_induction`, and
+`mem_step_iff_of_no_interrupt` for models without them), `Continues` as `Ready` and
+`Diverges`, `Continues` from a uniform gain of time, the gain from progress in a rank
+(`gain_of_rank`), and what `ControllerNeeded` means. Once for every triggered model
+(`TriggeredModel`): the flow unfolded, cycles from trajectories, readiness, condition ②, and
+safety from flows that stay in an invariant. For each kind: its flow in readable
+form and the generic theorem of its safety argument. `Verified` is proved field by field: `safe`
+from a safety argument (`Safety.ensures`), `continues` from `continues_of_uniform`, and
+`nontrivial` by two configurations. Then the refinement of event-triggered models by
+time-triggered ones, the reserve lemmas, the controller combinators, and the closed-form solution
+of constant acceleration.
 -/
 
 namespace CPSLib
@@ -51,16 +54,16 @@ private theorem iterate_eq_tuple (h : HybridModel plant) (x : Config K C S) :
       let r ← ForIn.forIn [:n] (x.context, x.command, x.state, x.time) (fun _ r => do
         let k ← h.environment r.1 r.2.2.1
         let c ← h.controller k r.2.1 r.2.2.1 r.2.2.2
-        let (s, d) ← h.flow k c (h.reset k c r.2.2.1)
-        return ForInStep.yield (k, c, s, r.2.2.2 + d))
+        let (k', s, d) ← h.interruptedFlow k c (h.reset k c r.2.2.1)
+        return ForInStep.yield (k', c, s, r.2.2.2 + d))
       return ⟨r.1, r.2.1, r.2.2.1, r.2.2.2⟩) := by
   have hMap := map_forIn_range
     (fun r : K × C × S × ℝ => (⟨r.1, r.2.1, r.2.2.1, r.2.2.2⟩ : Config K C S))
     (fun r => do
       let k ← h.environment r.1 r.2.2.1
       let c ← h.controller k r.2.1 r.2.2.1 r.2.2.2
-      let (s, d) ← h.flow k c (h.reset k c r.2.2.1)
-      return (k, c, s, r.2.2.2 + d))
+      let (k', s, d) ← h.interruptedFlow k c (h.reset k c r.2.2.1)
+      return (k', c, s, r.2.2.2 + d))
     h.step (fun r => by simp [step])
   rw [iterate_eq]
   congr 1
@@ -73,7 +76,7 @@ private theorem iterate_eq_tuple (h : HybridModel plant) (x : Config K C S) :
 /-- The program is the loop of cycles. -/
 theorem program_eq (h : HybridModel plant) (x : Config K C S) : h.program x = h.iterate x := by
   rw [iterate_eq_tuple]
-  simp only [program]
+  simp only [program, interruptedFlow, bind_assoc, pure_bind, Prod.mk.eta]
 
 /-- Zero cycles: the program can always stop at once, so `x` is reachable from itself. -/
 theorem mem_program_self (h : HybridModel plant) (x : Config K C S) :
@@ -170,23 +173,174 @@ private theorem diverges_of_uniform (h : HybridModel plant)
   have hT : T ≤ n * δ := (div_le_iff₀ hδ).mp hn
   exact ⟨y, hy, by linarith⟩
 
-/-- One cycle from its parts: an environment move, a decision, and a flow of that decision. -/
+/-- A gain of time from progress in a rank: if from every state of the domain some cycle ends no
+earlier and either gains `δ` or lowers the rank, some run gains `δ`. Cycles that only lower the
+rank may be arbitrarily short; the rank bounds how many of them come in a row. The rank is, for
+example, `0` for a stopped vehicle and `1` for a moving one, or the number of moving cars. -/
+theorem gain_of_rank (h : HybridModel plant) {δ : ℝ} (rank : Config K C S → ℕ)
+    (hKeep : ∀ x : Config K C S, ∀ y ∈ SetM.run (h.step x), plant.domain y.context y.state)
+    (hStep : ∀ x : Config K C S, plant.domain x.context x.state → ∃ y ∈ SetM.run (h.step x),
+      x.time ≤ y.time ∧ (x.time + δ ≤ y.time ∨ rank y < rank x)) :
+    ∀ x : Config K C S, plant.domain x.context x.state →
+      ∃ y ∈ SetM.run (h.program x), x.time + δ ≤ y.time := by
+  intro x
+  induction hn : rank x using Nat.strong_induction_on generalizing x with
+  | _ n ih =>
+    intro hx
+    obtain ⟨y, hy, hTime, hProgress⟩ := hStep x hx
+    have hOne := h.mem_program_step (h.mem_program_self x) hy
+    rcases hProgress with hGain | hLower
+    · exact ⟨y, hOne, hGain⟩
+    obtain ⟨z, hz, hGain⟩ := ih (rank y) (hn ▸ hLower) y rfl (hKeep x y hy)
+    exact ⟨z, h.mem_program_trans hOne hz, by linarith⟩
+
+/-! ### The flow of a cycle and its interrupts -/
+
+/-- One more segment of the flow of a cycle: the environment interrupts, and the flow goes on. -/
+private def resume (h : HybridModel plant) (c : C) : K × S × ℝ → SetM (K × S × ℝ)
+  | (k, s, d) => do
+    let k ← h.interrupt k c s
+    let (s, d) ← h.flow k c s d
+    return (k, s, d)
+
+/-- The flow of a cycle: a first segment, then any number of `resume`s. -/
+private theorem interruptedFlow_eq (h : HybridModel plant) (k : K) (c : C) (s : S) :
+    h.interruptedFlow k c s = (do
+      let (s, d) ← h.flow k c s 0
+      let n ← choose ℕ
+      repeatStep (h.resume c) n (k, s, d)) := by
+  simp only [interruptedFlow, ← forIn_range_repeat, resume, bind_assoc, pure_bind, Prod.mk.eta,
+    bind_pure]
+
+/-- The first segment alone is a flow of the cycle. -/
+theorem mem_interruptedFlow_first (h : HybridModel plant) {k : K} {c : C} {s s' : S} {d : ℝ}
+    (hf : (s', d) ∈ SetM.run (h.flow k c s 0)) :
+    (k, s', d) ∈ SetM.run (h.interruptedFlow k c s) := by
+  rw [interruptedFlow_eq]
+  simp only [mem_run_bind, mem_run_choose, true_and, Prod.exists]
+  exact ⟨s', d, hf, 0, by simp [repeatStep]⟩
+
+/-- A flow of the cycle, an interrupt and one more segment are a flow of the cycle. -/
+theorem mem_interruptedFlow_resume (h : HybridModel plant) {k k' k'' : K} {c : C}
+    {s s' s'' : S} {d' d'' : ℝ} (hp : (k', s', d') ∈ SetM.run (h.interruptedFlow k c s))
+    (hk : k'' ∈ SetM.run (h.interrupt k' c s'))
+    (hf : (s'', d'') ∈ SetM.run (h.flow k'' c s' d')) :
+    (k'', s'', d'') ∈ SetM.run (h.interruptedFlow k c s) := by
+  rw [interruptedFlow_eq] at hp ⊢
+  simp only [mem_run_bind, mem_run_choose, true_and, Prod.exists] at hp ⊢
+  obtain ⟨s₁, d₁, h₁, n, hn⟩ := hp
+  refine ⟨s₁, d₁, h₁, n + 1, ?_⟩
+  rw [repeatStep_add]
+  refine mem_run_bind_of hn ?_
+  simp only [repeatStep, resume, mem_run_bind, mem_run_pure, Prod.exists, bind_assoc, pure_bind]
+  exact ⟨k'', hk, s'', d'', hf, rfl⟩
+
+/-- The rule for the flow of a cycle: what holds where the first segment ends, and is kept by an
+interrupt followed by one more segment, holds wherever the flow stops. -/
+theorem interruptedFlow_induction (h : HybridModel plant) {k : K} {c : C} {s : S}
+    (P : K → S → ℝ → Prop)
+    (hFirst : ∀ s' d', (s', d') ∈ SetM.run (h.flow k c s 0) → P k s' d')
+    (hResume : ∀ k' s' d', P k' s' d' → ∀ k'' ∈ SetM.run (h.interrupt k' c s'),
+      ∀ s'' d'', (s'', d'') ∈ SetM.run (h.flow k'' c s' d') → P k'' s'' d'') :
+    ∀ k' s' d', (k', s', d') ∈ SetM.run (h.interruptedFlow k c s) → P k' s' d' := by
+  have hRepeat : ∀ n : ℕ, ∀ k₀ s₀ d₀, P k₀ s₀ d₀ → ∀ k' s' d',
+      (k', s', d') ∈ SetM.run (repeatStep (h.resume c) n (k₀, s₀, d₀)) → P k' s' d' := by
+    intro n
+    induction n with
+    | zero =>
+      intro k₀ s₀ d₀ hP k' s' d' hMem
+      simp only [repeatStep, mem_run_pure, Prod.mk.injEq] at hMem
+      obtain ⟨rfl, rfl, rfl⟩ := hMem
+      exact hP
+    | succ n ih =>
+      intro k₀ s₀ d₀ hP k' s' d' hMem
+      simp only [repeatStep, resume, mem_run_bind, mem_run_pure, Prod.exists, bind_assoc] at hMem
+      obtain ⟨k₁, hk₁, s₁, d₁, hf, k₂, s₂, d₂, hEq, hRest⟩ := hMem
+      simp only [Prod.mk.injEq] at hEq
+      obtain ⟨rfl, rfl, rfl⟩ := hEq
+      exact ih _ _ _ (hResume k₀ s₀ d₀ hP _ hk₁ _ _ hf) k' s' d' hRest
+  intro k' s' d' hMem
+  rw [interruptedFlow_eq] at hMem
+  simp only [mem_run_bind, mem_run_choose, true_and, Prod.exists] at hMem
+  obtain ⟨s₁, d₁, hf, n, hRest⟩ := hMem
+  exact hRepeat n k s₁ d₁ (hFirst s₁ d₁ hf) k' s' d' hRest
+
+/-- Without interrupts the flow of a cycle is its first segment, and the context stays. -/
+theorem mem_interruptedFlow_of_no_interrupt (h : HybridModel plant)
+    (hNone : h.interrupt = fun _ _ _ => abort) {k k' : K} {c : C} {s s' : S} {d' : ℝ} :
+    (k', s', d') ∈ SetM.run (h.interruptedFlow k c s) ↔
+      k' = k ∧ (s', d') ∈ SetM.run (h.flow k c s 0) := by
+  constructor
+  · refine h.interruptedFlow_induction (fun k' s' d' => k' = k ∧ (s', d') ∈ SetM.run
+      (h.flow k c s 0)) (fun s' d' hf => ⟨rfl, hf⟩) ?_ k' s' d'
+    intro _ _ _ _ k'' hk''
+    rw [hNone] at hk''
+    exact hk''.elim
+  · rintro ⟨rfl, hf⟩
+    exact h.mem_interruptedFlow_first hf
+
+/-- One cycle from its parts: an environment move, a decision, and a flow of that decision with
+its interrupts. -/
+theorem mem_step_of_interruptedFlow (h : HybridModel plant) {x : Config K C S} {k k' : K}
+    {c : C} {s : S} {d : ℝ} (hk : k ∈ SetM.run (h.environment x.context x.state))
+    (hc : c ∈ SetM.run (h.controller k x.command x.state x.time))
+    (hf : (k', s, d) ∈ SetM.run (h.interruptedFlow k c (h.reset k c x.state))) :
+    ⟨k', c, s, x.time + d⟩ ∈ SetM.run (h.step x) := by
+  simp only [step, mem_run_bind, mem_run_pure, Prod.exists]
+  exact ⟨k, hk, c, hc, k', s, d, hf, rfl⟩
+
+/-- One cycle from its parts: an environment move, a decision, and a flow of that decision
+without interrupts. -/
 theorem mem_step_of_flow (h : HybridModel plant) {x : Config K C S} {k : K} {c : C} {s : S}
     {d : ℝ} (hk : k ∈ SetM.run (h.environment x.context x.state))
     (hc : c ∈ SetM.run (h.controller k x.command x.state x.time))
-    (hf : (s, d) ∈ SetM.run (h.flow k c (h.reset k c x.state))) :
-    ⟨k, c, s, x.time + d⟩ ∈ SetM.run (h.step x) := by
-  simp only [step, mem_run_bind, mem_run_pure]
-  exact ⟨k, hk, c, hc, (s, d), hf, rfl⟩
+    (hf : (s, d) ∈ SetM.run (h.flow k c (h.reset k c x.state) 0)) :
+    ⟨k, c, s, x.time + d⟩ ∈ SetM.run (h.step x) :=
+  h.mem_step_of_interruptedFlow hk hc (h.mem_interruptedFlow_first hf)
 
-/-- Where the run continues, every decision can start its flow. -/
+/-- The cycles of a model without interrupts: an environment move, a decision, and a flow. -/
+theorem mem_step_iff_of_no_interrupt (h : HybridModel plant)
+    (hNone : h.interrupt = fun _ _ _ => abort) (x y : Config K C S) :
+    y ∈ SetM.run (h.step x) ↔ ∃ k ∈ SetM.run (h.environment x.context x.state),
+      ∃ c ∈ SetM.run (h.controller k x.command x.state x.time),
+        ∃ s d, (s, d) ∈ SetM.run (h.flow k c (h.reset k c x.state) 0) ∧
+          y = ⟨k, c, s, x.time + d⟩ := by
+  simp only [step, mem_run_bind, mem_run_pure, Prod.exists]
+  constructor
+  · rintro ⟨k, hk, c, hc, k', s, d, hf, rfl⟩
+    obtain ⟨rfl, hf⟩ := (h.mem_interruptedFlow_of_no_interrupt hNone).mp hf
+    exact ⟨_, hk, c, hc, s, d, hf, rfl⟩
+  · rintro ⟨k, hk, c, hc, s, d, hf, rfl⟩
+    exact ⟨k, hk, c, hc, k, s, d, h.mem_interruptedFlow_first hf, rfl⟩
+
+/-- Without interrupts, readiness is that every decision can start its flow. -/
+theorem ready_of_no_interrupt (h : HybridModel plant) (hNone : h.interrupt = fun _ _ _ => abort)
+    {x : Config K C S}
+    (hStart : ∀ k ∈ SetM.run (h.environment x.context x.state),
+      ∀ c ∈ SetM.run (h.controller k x.command x.state x.time),
+        (SetM.run (h.flow k c (h.reset k c x.state) 0)).Nonempty) :
+    h.Ready x := by
+  refine fun k hk c hc => ⟨hStart k hk c hc, fun _ _ _ _ k'' hk'' => ?_⟩
+  rw [hNone] at hk''
+  exact hk''.elim
+
+/-! ### Continuing runs -/
+
+/-- Where the run continues, every decision can start its flow and every interrupt can resume
+it. -/
 theorem Continues.ready {h : HybridModel plant} {x : Config K C S} (hx : h.Continues x) :
     h.Ready x := by
   intro k hk c hc
-  obtain ⟨y, hy, -⟩ := hx k hk c hc 0
-  simp only [mem_run_bind] at hy
-  obtain ⟨p, hp, -⟩ := hy
-  exact ⟨p, hp⟩
+  obtain ⟨hFirst, hInterrupt⟩ := hx k hk c hc
+  refine ⟨?_, fun k' s' d' hp k'' hk'' => ?_⟩
+  · obtain ⟨y, hy, -⟩ := hFirst 0
+    simp only [mem_run_bind] at hy
+    obtain ⟨p, hp, -⟩ := hy
+    exact ⟨p, hp⟩
+  · obtain ⟨y, hy, -⟩ := hInterrupt k' s' d' hp k'' hk'' 0
+    simp only [mem_run_bind] at hy
+    obtain ⟨p, hp, -⟩ := hy
+    exact ⟨p, hp⟩
 
 /-- Where the run continues, runs reach every time. -/
 theorem Continues.diverges {h : HybridModel plant} {x : Config K C S} (hx : h.Continues x) :
@@ -194,22 +348,30 @@ theorem Continues.diverges {h : HybridModel plant} {x : Config K C S} (hx : h.Co
   intro T
   obtain ⟨k, hk⟩ := h.toControlLoop.environment_total x.context x.state
   obtain ⟨c, hc⟩ := h.controller_total k x.command x.state x.time
-  obtain ⟨y, hy, hT⟩ := hx k hk c hc T
+  obtain ⟨y, hy, hT⟩ := (hx k hk c hc).1 T
   simp only [mem_run_bind] at hy
   obtain ⟨⟨s, d⟩, hf, hy⟩ := hy
   exact ⟨y, h.mem_program_trans
     (h.mem_program_step (h.mem_program_self x) (h.mem_step_of_flow hk hc hf)) hy, hT⟩
 
-/-- The run continues from `x` if every decision at `x` can start its flow and runs reach every
-time from wherever a cycle from `x` ends. -/
+/-- The run continues from `x` if every decision at `x` can start its flow, every interrupt of
+it can resume it, and runs reach every time from wherever a cycle from `x` ends. -/
 theorem continues_of_ready (h : HybridModel plant) {x : Config K C S} (hReady : h.Ready x)
     (hDiv : ∀ y ∈ SetM.run (h.step x), h.Diverges y) : h.Continues x := by
-  intro k hk c hc T
-  obtain ⟨⟨s, d⟩, hf⟩ := hReady k hk c hc
-  obtain ⟨z, hz, hT⟩ := hDiv _ (h.mem_step_of_flow hk hc hf) (T - d)
-  refine ⟨z, ?_, by simp only at hT; linarith⟩
-  simp only [mem_run_bind]
-  exact ⟨(s, d), hf, hz⟩
+  intro k hk c hc
+  obtain ⟨hFirst, hInterrupt⟩ := hReady k hk c hc
+  refine ⟨fun T => ?_, fun k' s' d' hp k'' hk'' T => ?_⟩
+  · obtain ⟨⟨s, d⟩, hf⟩ := hFirst
+    obtain ⟨z, hz, hT⟩ := hDiv _ (h.mem_step_of_flow hk hc hf) (T - d)
+    refine ⟨z, ?_, by simp only at hT; linarith⟩
+    simp only [mem_run_bind]
+    exact ⟨(s, d), hf, hz⟩
+  · obtain ⟨⟨s, d⟩, hf⟩ := hInterrupt k' s' d' hp k'' hk''
+    obtain ⟨z, hz, hT⟩ := hDiv _
+      (h.mem_step_of_interruptedFlow hk hc (h.mem_interruptedFlow_resume hp hk'' hf)) (T - d)
+    refine ⟨z, ?_, by simp only at hT; linarith⟩
+    simp only [mem_run_bind]
+    exact ⟨(s, d), hf, hz⟩
 
 /-- On the configurations a run reaches, `Continues` is exactly `Ready` and `Diverges`. -/
 theorem continues_iff (h : HybridModel plant) (x : Config K C S) :
@@ -275,22 +437,46 @@ namespace TriggeredModel
 variable {K S C D ι : Type} [TopologicalSpace S] [Evolvable D S] {plant : Plant K S C D}
 
 /-- The flow, unfolded. -/
-theorem flow_def (m : TriggeredModel plant ι) (k : K) (c : C) (s : S) :
-    m.flow k c s = (do
+theorem flow_def (m : TriggeredModel plant ι) (k : K) (c : C) (s : S) (d : ℝ) :
+    m.flow k c s d = (do
       let i ← choose ι
       evolve (plant.dynamics k c, timeODE)
-        (fun (s, d) => m.constraints i k c s d ∧ plant.domain k s) (s, 0)) := by
+        (fun (s, d) => m.constraints i k c s d ∧ plant.domain k s) (s, d)) := by
   rw [m.flow_eq]
   rfl
+
+/-- Wherever the flow of a cycle stops, some constraint and the domain hold, and the time since
+the decision is not negative. -/
+theorem domain_of_mem_interruptedFlow (m : TriggeredModel plant ι) {k k' : K} {c : C}
+    {s s' : S} {d' : ℝ} (hf : (k', s', d') ∈ SetM.run (m.interruptedFlow k c s)) :
+    (∃ i, m.constraints i k' c s' d') ∧ plant.domain k' s' ∧ 0 ≤ d' := by
+  have hSegment : ∀ k s d, 0 ≤ d → ∀ s' d', (s', d') ∈ SetM.run (m.flow k c s d) →
+      (∃ i, m.constraints i k c s' d') ∧ plant.domain k s' ∧ 0 ≤ d' := by
+    intro k s d hd s' d' hs
+    rw [flow_def] at hs
+    simp only [mem_run_bind, mem_run_choose, true_and] at hs
+    obtain ⟨i, hs⟩ := hs
+    have hEnd := SemanticODE.evolveSemantic_domain_at_end _ _ hs
+    exact ⟨⟨i, hEnd.1⟩, hEnd.2, hd.trans (clock_le_of_mem_evolve _ _ hs)⟩
+  exact m.interruptedFlow_induction
+    (fun k' s' d' => (∃ i, m.constraints i k' c s' d') ∧ plant.domain k' s' ∧ 0 ≤ d')
+    (hSegment k s 0 le_rfl) (fun _ _ _ h _ _ => hSegment _ _ _ h.2.2) k' s' d' hf
 
 /-- Every cycle ends in the plant's domain. -/
 theorem step_domain (m : TriggeredModel plant ι) (x : Config K C S) :
     ∀ y ∈ SetM.run (m.step x), plant.domain y.context y.state := by
   intro y hy
-  simp only [HybridModel.step, flow_def, mem_run_bind, mem_run_choose, true_and, mem_run_pure,
-    Prod.exists] at hy
-  obtain ⟨k, _, c, _, s, d, ⟨i, hs⟩, rfl⟩ := hy
-  exact (SemanticODE.evolveSemantic_domain_at_end _ _ hs).2
+  simp only [HybridModel.step, mem_run_bind, mem_run_pure, Prod.exists] at hy
+  obtain ⟨k, _, c, _, k', s, d, hf, rfl⟩ := hy
+  exact (m.domain_of_mem_interruptedFlow hf).2.1
+
+/-- No cycle goes back in time. -/
+theorem step_time (m : TriggeredModel plant ι) (x : Config K C S) :
+    ∀ y ∈ SetM.run (m.step x), x.time ≤ y.time := by
+  intro y hy
+  simp only [HybridModel.step, mem_run_bind, mem_run_pure, Prod.exists] at hy
+  obtain ⟨k, _, c, _, k', s, d, hf, rfl⟩ := hy
+  exact le_add_of_nonneg_right (m.domain_of_mem_interruptedFlow hf).2.2
 
 /-- A cycle given by a trajectory of the plant inside the domain and, at every time since the
 decision, inside the constraint `i`. -/
@@ -302,12 +488,12 @@ theorem mem_step_of_evolution (m : TriggeredModel plant ι) (x : Config K C S) {
       (m.reset k c x.state) d)
     (hConstraint : ∀ t ∈ Set.Icc 0 d, m.constraints i k c (traj t) t) :
     ⟨k, c, traj d, x.time + d⟩ ∈ SetM.run (m.step x) := by
-  simp only [HybridModel.step, flow_def, mem_run_bind, mem_run_choose, true_and, mem_run_pure,
-    Prod.exists]
-  refine ⟨k, hk, c, hc, traj d, d, ⟨i, ?_⟩, rfl⟩
-  exact SemanticODE.mem_evolveSemantic _ _ _ d (fun t => (traj t, t)) hd
+  refine m.mem_step_of_flow hk hc ?_
+  rw [flow_def]
+  simp only [mem_run_bind, mem_run_choose, true_and]
+  exact ⟨i, SemanticODE.mem_evolveSemantic _ _ _ d (fun t => (traj t, t)) hd
     ⟨Prod.ext hEvol.1 rfl, fun t ht => ⟨hConstraint t ht, hEvol.2.1 t ht⟩, hEvol.2.2,
-      fun t _ => (hasDerivAt_id t).hasDerivWithinAt⟩
+      fun t _ => (hasDerivAt_id t).hasDerivWithinAt⟩⟩
 
 /-- The run continues from `x` if every decision at `x` can start its flow (`flow_nonempty_iff`)
 and from every state of the domain some run gains `δ > 0`. -/
@@ -317,9 +503,21 @@ theorem continues_of_uniform (m : TriggeredModel plant ι) {δ : ℝ} (hδ : 0 <
     {x : Config K C S} (hReady : m.Ready x) : m.Continues x :=
   m.toHybridModel.continues_of_uniform m.step_domain hδ hGain hReady
 
-/-- A flow can start exactly where some constraint holds at time zero, and the domain. -/
-theorem flow_nonempty_iff (m : TriggeredModel plant ι) (k : K) (c : C) (s : S) :
-    (SetM.run (m.flow k c s)).Nonempty ↔ (∃ i, m.constraints i k c s 0) ∧ plant.domain k s := by
+/-- A gain of time from progress in a rank (`HybridModel.gain_of_rank`): from every state of the
+domain some cycle gains `δ` or lowers the rank. -/
+theorem gain_of_rank (m : TriggeredModel plant ι) {δ : ℝ} (rank : Config K C S → ℕ)
+    (hStep : ∀ x : Config K C S, plant.domain x.context x.state → ∃ y ∈ SetM.run (m.step x),
+      x.time + δ ≤ y.time ∨ rank y < rank x) :
+    ∀ x : Config K C S, plant.domain x.context x.state →
+      ∃ y ∈ SetM.run (m.program x), x.time + δ ≤ y.time :=
+  m.toHybridModel.gain_of_rank rank m.step_domain fun x hx => by
+    obtain ⟨y, hy, hProgress⟩ := hStep x hx
+    exact ⟨y, hy, m.step_time x y hy, hProgress⟩
+
+/-- A flow can start exactly where some constraint holds at the time since the decision, and the
+domain. -/
+theorem flow_nonempty_iff (m : TriggeredModel plant ι) (k : K) (c : C) (s : S) (d : ℝ) :
+    (SetM.run (m.flow k c s d)).Nonempty ↔ (∃ i, m.constraints i k c s d) ∧ plant.domain k s := by
   rw [flow_def]
   constructor
   · rintro ⟨p, hp⟩
@@ -329,13 +527,10 @@ theorem flow_nonempty_iff (m : TriggeredModel plant ι) (k : K) (c : C) (s : S) 
       (fun q : S × ℝ => m.constraints i k c q.1 q.2 ∧ plant.domain k q.1) hp
     exact ⟨⟨i, h.1⟩, h.2⟩
   · rintro ⟨⟨i, hi⟩, h⟩
-    refine ⟨(s, 0), ?_⟩
+    refine ⟨(s, d), ?_⟩
     simp only [mem_run_bind, mem_run_choose, true_and]
-    refine ⟨i, SemanticODE.mem_evolveSemantic _ _ _ 0 (fun t => (s, t)) le_rfl
-      ⟨rfl, fun t ht => ?_, Evolvable.zero_duration _ _,
-        fun t _ => (hasDerivAt_id t).hasDerivWithinAt⟩⟩
-    obtain rfl : t = 0 := le_antisymm ht.2 ht.1
-    exact ⟨hi, h⟩
+    exact ⟨i, SemanticODE.mem_evolveSemantic _ _ _ 0 (fun _ => (s, d)) le_rfl
+      ⟨rfl, fun _ _ => ⟨hi, h⟩, Evolvable.zero_duration _ _⟩⟩
 
 /-- Condition ② of Tan and Platzer, local progress: a trajectory of the state and the time since
 the decision that lies in an evolution domain right after `t₀` already lies in it at `t₀`,
@@ -369,30 +564,44 @@ theorem domain_of_exits (m : TriggeredModel plant ι) {i : ι} {k : K} {c : C}
 
 /-- A flow that stays in a region also stays in the plant's domain. -/
 theorem StaysIn.and_domain {m : TriggeredModel plant ι} {region : S → Prop} {k : K} {c : C}
-    {s : S} (h : m.StaysIn region k c s) :
-    m.StaysIn (fun s => region s ∧ plant.domain k s) k c s := by
+    {s : S} {since : ℝ} (h : m.StaysIn region k c s since) :
+    m.StaysIn (fun s => region s ∧ plant.domain k s) k c s since := by
   rintro i p hp ⟨s', t⟩ hq
   exact ⟨h i p hp (s', t) hq, (SemanticODE.evolveSemantic_domain_at_end _ _ hq).2⟩
 
-/-- One cycle keeps an invariant that every environment move keeps and that every flow after a
-decision stays in. The safety arguments of the kinds are this rule with named obligations. -/
+/-- One cycle keeps an invariant that every environment move keeps, that every flow after a
+decision stays in, and that every flow after an interrupt stays in. The safety arguments of the
+kinds are this rule with named obligations. -/
 theorem step_of_staysIn (m : TriggeredModel plant ι) {inv : K → C → S → Prop}
     (hEnvironment : ∀ k c s, inv k c s → ∀ k' ∈ SetM.run (m.environment k s), inv k' c s)
     (hController : ∀ k c s t, inv k c s → ∀ c' ∈ SetM.run (m.controller k c s t),
       m.StaysIn (inv k c') k c' (m.reset k c' s))
+    (hInterrupt : ∀ k c s d, 0 ≤ d → inv k c s → ∀ k' ∈ SetM.run (m.interrupt k c s),
+      m.StaysIn (inv k' c) k' c s d)
     (x : Config K C S) (hx : inv x.context x.command x.state) :
     ∀ y ∈ SetM.run (m.step x), inv y.context y.command y.state := by
   intro y hy
-  simp only [HybridModel.step, flow_def, mem_run_bind, mem_run_choose, true_and, mem_run_pure,
-    Prod.exists] at hy
-  obtain ⟨k, hk, c, hc, s, d, ⟨i, hs⟩, rfl⟩ := hy
-  exact hController _ _ _ _ (hEnvironment _ _ _ hx k hk) c hc i (_, 0) ⟨rfl, rfl⟩ (s, d) hs
+  simp only [HybridModel.step, mem_run_bind, mem_run_pure, Prod.exists] at hy
+  obtain ⟨k, hk, c, hc, k', s, d, hf, rfl⟩ := hy
+  have hStay := hController _ _ _ _ (hEnvironment _ _ _ hx k hk) c hc
+  refine (m.interruptedFlow_induction (fun k' s' d' => inv k' c s' ∧ 0 ≤ d') ?_ ?_ k' s d hf).1
+  · intro s' d' hs
+    rw [flow_def] at hs
+    simp only [mem_run_bind, mem_run_choose, true_and] at hs
+    obtain ⟨i, hs⟩ := hs
+    exact ⟨hStay i (_, 0) ⟨rfl, rfl⟩ (s', d') hs, clock_le_of_mem_evolve _ _ hs⟩
+  · rintro k₁ s₁ d₁ ⟨hInv, hd⟩ k₂ hk₂ s₂ d₂ hs
+    rw [flow_def] at hs
+    simp only [mem_run_bind, mem_run_choose, true_and] at hs
+    obtain ⟨i, hs⟩ := hs
+    exact ⟨hInterrupt _ _ _ _ hd hInv k₂ hk₂ i (_, _) ⟨rfl, rfl⟩ (s₂, d₂) hs,
+      hd.trans (clock_le_of_mem_evolve _ _ hs)⟩
 
 /-- One cycle of a model with a safety argument keeps the invariant. -/
 theorem Safety.step {m : TriggeredModel plant ι} {inv : K → C → S → Prop}
     (safety : m.Safety inv) (x : Config K C S) (hx : inv x.context x.command x.state) :
     ∀ y ∈ SetM.run (m.step x), inv y.context y.command y.state :=
-  m.step_of_staysIn safety.environment safety.controller x hx
+  m.step_of_staysIn safety.environment safety.controller safety.interrupt x hx
 
 /-- Every run of a model with a safety argument keeps the invariant. -/
 theorem Safety.ensures {m : TriggeredModel plant ι} {inv : K → C → S → Prop}
@@ -409,6 +618,7 @@ theorem Safety.and_domain {m : TriggeredModel plant ι} {inv : K → C → S →
   environment k c s h k' hk' :=
     ⟨safety.environment k c s h.1 k' hk', hEnvironment k s h.2 k' hk'⟩
   controller k c s t h c' hc' := (safety.controller k c s t h.1 c' hc').and_domain
+  interrupt k c s d hd h k' hk' := (safety.interrupt k c s d hd h.1 k' hk').and_domain
 
 end TriggeredModel
 
@@ -440,23 +650,50 @@ namespace SimpleTimeTriggeredModel
 variable {K S C D : Type} [TopologicalSpace S] [Evolvable D S] {plant : Plant K S C D}
 
 /-- The flow, unfolded. -/
-theorem flow_def (m : SimpleTimeTriggeredModel plant) (k : K) (c : C) (s : S) :
-    m.flow k c s = evolve (plant.dynamics k c, timeODE)
-      (fun (s, d) => d ≤ (m.period : ℝ) ∧ plant.domain k s) (s, 0) := by
+theorem flow_def (m : SimpleTimeTriggeredModel plant) (k : K) (c : C) (s : S) (d : ℝ) :
+    m.flow k c s d = evolve (plant.dynamics k c, timeODE)
+      (fun (s, d) => d ≤ (m.period : ℝ) ∧ plant.domain k s) (s, d) := by
   refine Set.ext fun p => ?_
-  change p ∈ SetM.run (m.flow k c s) ↔ p ∈ SetM.run (evolve _ _ _)
+  change p ∈ SetM.run (m.flow k c s d) ↔ p ∈ SetM.run (evolve _ _ _)
   rw [TriggeredModel.flow_def, m.constraints_eq, m.timeConstraint_eq]
   simp only [mem_run_bind, mem_run_choose, true_and, exists_const]
+
+omit [TopologicalSpace S] in
+/-- A flow that stays in a region for a period from the decision also stays in it when it starts
+later: from a time `d ≥ 0` since the decision it runs for less than a period. -/
+theorem _root_.CPSLib.Plant.StaysIn.of_clock {region : S → Prop} {period : PosReal}
+    {k : K} {c : C} {s : S} (h : plant.StaysIn region period k c s) {d : ℝ} (hd : 0 ≤ d)
+    {s' : S} {d' : ℝ} (hs : (s', d') ∈ SetM.run (evolve (plant.dynamics k c, timeODE)
+      (fun (s, t) => t ≤ (period : ℝ) ∧ plant.domain k s) (s, d))) :
+    region s' := by
+  obtain ⟨τ, hτ, traj, hEvol, hEnd⟩ := (mem_evolve_iff _ _ _ _).mp hs
+  refine h (s, 0) ⟨rfl, rfl⟩ (s', d' - d) ((mem_evolve_iff _ _ _ _).mpr
+    ⟨τ, hτ, fun t => ((traj t).1, (traj t).2 - d), ⟨?_, ?_, hEvol.2.2.1, ?_⟩, ?_⟩)
+  · simp [hEvol.1]
+  · intro t ht
+    exact ⟨by linarith [(hEvol.2.1 t ht).1], (hEvol.2.1 t ht).2⟩
+  · intro t ht
+    have h := (hEvol.2.2.2 t ht).sub_const d
+    simp only [timeODE] at h ⊢
+    exact h
+  · simp [hEnd]
 
 /-- One cycle of a safe time-triggered model keeps the invariant. -/
 theorem Safety.step {m : SimpleTimeTriggeredModel plant} {inv : K → C → S → Prop}
     (safety : m.Safety inv) (x : Config K C S) (hx : inv x.context x.command x.state) :
     ∀ y ∈ SetM.run (m.step x), inv y.context y.command y.state := by
   intro y hy
-  simp only [HybridModel.step, flow_def, mem_run_bind, mem_run_pure, Prod.exists] at hy
-  obtain ⟨k, hk, c, hc, s, d, hs, rfl⟩ := hy
-  exact safety.controller _ _ _ _ (safety.environment _ _ _ hx k hk) c hc (_, 0) ⟨rfl, rfl⟩ (s, d)
-    hs
+  simp only [HybridModel.step, mem_run_bind, mem_run_pure, Prod.exists] at hy
+  obtain ⟨k, hk, c, hc, k', s, d, hf, rfl⟩ := hy
+  have hStay := safety.controller _ _ _ _ (safety.environment _ _ _ hx k hk) c hc
+  refine (m.interruptedFlow_induction (fun k' s' d' => inv k' c s' ∧ 0 ≤ d') ?_ ?_ k' s d hf).1
+  · intro s' d' hs
+    rw [flow_def] at hs
+    exact ⟨hStay (_, 0) ⟨rfl, rfl⟩ (s', d') hs, clock_le_of_mem_evolve _ _ hs⟩
+  · rintro k₁ s₁ d₁ ⟨hInv, hd⟩ k₂ hk₂ s₂ d₂ hs
+    rw [flow_def] at hs
+    exact ⟨(safety.interrupt _ _ _ hInv k₂ hk₂).of_clock hd hs,
+      hd.trans (clock_le_of_mem_evolve _ _ hs)⟩
 
 /-- Every run of a safe time-triggered model keeps the invariant. -/
 theorem Safety.ensures {m : SimpleTimeTriggeredModel plant} {inv : K → C → S → Prop}
@@ -466,11 +703,17 @@ theorem Safety.ensures {m : SimpleTimeTriggeredModel plant} {inv : K → C → S
 
 /-- Every cycle ends in the plant's domain. -/
 theorem step_domain (m : SimpleTimeTriggeredModel plant) (x : Config K C S) :
-    ∀ y ∈ SetM.run (m.step x), plant.domain y.context y.state := by
-  intro y hy
-  simp only [HybridModel.step, flow_def, mem_run_bind, mem_run_pure, Prod.exists] at hy
-  obtain ⟨k, _, c, _, s, d, hs, rfl⟩ := hy
-  exact (SemanticODE.evolveSemantic_domain_at_end _ _ hs).2
+    ∀ y ∈ SetM.run (m.step x), plant.domain y.context y.state :=
+  m.toTriggeredModel.step_domain x
+
+/-- Wherever the flow of a cycle stops, at most a period has passed since the decision, and the
+domain holds. -/
+theorem domain_of_mem_interruptedFlow (m : SimpleTimeTriggeredModel plant) {k k' : K} {c : C}
+    {s s' : S} {d' : ℝ} (hf : (k', s', d') ∈ SetM.run (m.interruptedFlow k c s)) :
+    d' ≤ m.period ∧ plant.domain k' s' := by
+  obtain ⟨⟨i, hi⟩, hDomain, -⟩ := m.toTriggeredModel.domain_of_mem_interruptedFlow hf
+  rw [m.constraints_eq, m.timeConstraint_eq] at hi
+  exact ⟨hi, hDomain⟩
 
 /-- A cycle given by a trajectory of the plant that lasts at most one period. -/
 theorem mem_step_of_evolution (m : SimpleTimeTriggeredModel plant) (x : Config K C S)
@@ -481,36 +724,48 @@ theorem mem_step_of_evolution (m : SimpleTimeTriggeredModel plant) (x : Config K
     (hEvol : IsEvolution traj (Evolvable.denotation (plant.dynamics k c)) (plant.domain k)
       (m.reset k c x.state) d) :
     ⟨k, c, traj d, x.time + d⟩ ∈ SetM.run (m.step x) := by
-  simp only [HybridModel.step, flow_def, mem_run_bind, mem_run_pure, Prod.exists]
-  refine ⟨k, hk, c, hc, traj d, d, ?_, rfl⟩
+  refine m.mem_step_of_flow hk hc ?_
+  rw [flow_def]
   exact SemanticODE.mem_evolveSemantic _ _ _ d (fun t => (traj t, t)) hd
     ⟨Prod.ext hEvol.1 rfl, fun t ht => ⟨ht.2.trans hdPeriod, hEvol.2.1 t ht⟩, hEvol.2.2,
       fun t _ => (hasDerivAt_id t).hasDerivWithinAt⟩
 
-/-- A flow can start exactly where the plant's domain holds. -/
-theorem flow_nonempty_iff (m : SimpleTimeTriggeredModel plant) (k : K) (c : C) (s : S) :
-    (SetM.run (m.flow k c s)).Nonempty ↔ plant.domain k s := by
+/-- A flow can start exactly where at most a period has passed since the decision and the
+plant's domain holds. -/
+theorem flow_nonempty_iff (m : SimpleTimeTriggeredModel plant) (k : K) (c : C) (s : S) (d : ℝ) :
+    (SetM.run (m.flow k c s d)).Nonempty ↔ d ≤ m.period ∧ plant.domain k s := by
   rw [flow_def]
   constructor
   · rintro ⟨p, hp⟩
-    exact (SemanticODE.evolveSemantic_domain_at_start _ _ hp).2
+    exact SemanticODE.evolveSemantic_domain_at_start _
+      (fun q : S × ℝ => q.2 ≤ (m.period : ℝ) ∧ plant.domain k q.1) hp
   · intro h
-    refine ⟨(s, 0), SemanticODE.mem_evolveSemantic _ _ _ 0 (fun t => (s, t)) le_rfl
-      ⟨rfl, fun t ht => ⟨ht.2.trans m.period.2.le, h⟩, Evolvable.zero_duration _ _,
-        fun t _ => (hasDerivAt_id t).hasDerivWithinAt⟩⟩
+    exact ⟨(s, d), SemanticODE.mem_evolveSemantic _ _ _ 0 (fun _ => (s, d)) le_rfl
+      ⟨rfl, fun _ _ => h, Evolvable.zero_duration _ _⟩⟩
 
 /-- The run continues from `x` if every decision at `x` keeps the state in the plant's domain,
-so that its flow can start, and from every state of the domain some run gains `δ > 0`. -/
+so that its flow can start, every interrupt keeps the domain, so that the flow can go on, and
+from every state of the domain some run gains `δ > 0`. The condition on interrupts holds by
+default for a model without them. -/
 theorem continues_of_uniform (m : SimpleTimeTriggeredModel plant) {δ : ℝ} (hδ : 0 < δ)
     (hGain : ∀ x : Config K C S, plant.domain x.context x.state →
       ∃ y ∈ SetM.run (m.program x), x.time + δ ≤ y.time)
     {x : Config K C S}
     (hReady : ∀ k ∈ SetM.run (m.environment x.context x.state),
       ∀ c ∈ SetM.run (m.controller k x.command x.state x.time),
-        plant.domain k (m.reset k c x.state)) :
+        plant.domain k (m.reset k c x.state))
+    (hInterrupt : ∀ k c s, plant.domain k s →
+      ∀ k' ∈ SetM.run (m.interrupt k c s), plant.domain k' s := by
+      intro _ _ _ _ _ h
+      first
+        | exact (h : False).elim
+        | fail "the model has interrupts: show that they keep the plant's domain") :
     m.Continues x :=
-  m.toHybridModel.continues_of_uniform m.step_domain hδ hGain
-    fun k hk c hc => (m.flow_nonempty_iff _ _ _).mpr (hReady k hk c hc)
+  m.toHybridModel.continues_of_uniform m.step_domain hδ hGain fun k hk c hc =>
+    ⟨(m.flow_nonempty_iff _ _ _ _).mpr ⟨m.period.2.le, hReady k hk c hc⟩,
+      fun _ _ _ hp k'' hk'' =>
+        have hEnd := m.domain_of_mem_interruptedFlow hp
+        (m.flow_nonempty_iff _ _ _ _).mpr ⟨hEnd.1, hInterrupt _ _ _ hEnd.2 k'' hk''⟩⟩
 
 omit [TopologicalSpace S] in
 /-- The plant's domain holds along every flow, so it can be added to any region. -/
@@ -529,6 +784,7 @@ theorem Safety.and_domain {m : SimpleTimeTriggeredModel plant} {inv : K → C �
   environment k c s h k' hk' :=
     ⟨safety.environment k c s h.1 k' hk', hEnvironment k s h.2 k' hk'⟩
   controller k c s t h c' hc' := (safety.controller k c s t h.1 c' hc').and_domain
+  interrupt k c s h k' hk' := (safety.interrupt k c s h.1 k' hk').and_domain
 
 end SimpleTimeTriggeredModel
 
@@ -586,17 +842,17 @@ variable {K S C D E : Type} {Region : E → Type} [TopologicalSpace S] [Evolvabl
 
 /-- The flow, unfolded: one region of every event is chosen, and the plant evolves inside all of
 them and the plant's domain. -/
-theorem flow_def (m : EventTriggeredModel plant Region) (k : K) (c : C) (s : S) :
-    m.flow k c s = (do
+theorem flow_def (m : EventTriggeredModel plant Region) (k : K) (c : C) (s : S) (d : ℝ) :
+    m.flow k c s d = (do
       let regionOf ← choose ((e : E) → Region e)
       evolve (plant.dynamics k c, timeODE)
-        (fun (s, _) => (∀ e, m.regions e (regionOf e) k s) ∧ plant.domain k s) (s, 0)) := by
+        (fun (s, _) => (∀ e, m.regions e (regionOf e) k s) ∧ plant.domain k s) (s, d)) := by
   rw [TriggeredModel.flow_def, m.constraints_eq]
 
 /-- A flow can start exactly where the plant's domain holds: the regions of every event cover it,
 so the events never keep a flow from starting. -/
-theorem flow_nonempty_iff (m : EventTriggeredModel plant Region) (k : K) (c : C) (s : S) :
-    (SetM.run (m.flow k c s)).Nonempty ↔ plant.domain k s := by
+theorem flow_nonempty_iff (m : EventTriggeredModel plant Region) (k : K) (c : C) (s : S)
+    (d : ℝ) : (SetM.run (m.flow k c s d)).Nonempty ↔ plant.domain k s := by
   rw [TriggeredModel.flow_nonempty_iff, m.constraints_eq]
   exact and_iff_right_of_imp fun hs =>
     (Classical.skolem (p := fun e i => m.regions e i k s)).mp fun e => m.covers_whole e k s hs
@@ -669,25 +925,26 @@ theorem mem_beyond_of_closure_not_event (m : SimpleEventTriggeredModel plant E) 
 
 /-- The flow, unfolded: for every event the flow stays inside its event region (`inside e`) or
 along and beyond its boundary. -/
-theorem flow_def (m : SimpleEventTriggeredModel plant E) (k : K) (c : C) (s : S) :
-    m.flow k c s = (do
+theorem flow_def (m : SimpleEventTriggeredModel plant E) (k : K) (c : C) (s : S) (d : ℝ) :
+    m.flow k c s d = (do
       let inside ← choose (E → Bool)
       evolve (plant.dynamics k c, timeODE)
         (fun (s, _) =>
           (∀ e, if inside e then m.events e k s else m.beyond e k s) ∧ plant.domain k s)
-        (s, 0)) := by
+        (s, d)) := by
   rw [EventTriggeredModel.flow_def, m.regions_eq]
 
 /-- With one event, the flow runs inside the event region or along and beyond its boundary. -/
-theorem flow_def_single (m : SimpleEventTriggeredModel plant Unit) (k : K) (c : C) (s : S) :
-    m.flow k c s =
+theorem flow_def_single (m : SimpleEventTriggeredModel plant Unit) (k : K) (c : C) (s : S)
+    (d : ℝ) :
+    m.flow k c s d =
       (evolve (plant.dynamics k c, timeODE)
-        (fun (s, _) => m.events () k s ∧ plant.domain k s) (s, 0)
+        (fun (s, _) => m.events () k s ∧ plant.domain k s) (s, d)
       <|>
       evolve (plant.dynamics k c, timeODE)
-        (fun (s, _) => m.beyond () k s ∧ plant.domain k s) (s, 0)) := by
+        (fun (s, _) => m.beyond () k s ∧ plant.domain k s) (s, d)) := by
   refine Set.ext fun p => ?_
-  change p ∈ SetM.run (m.flow k c s) ↔ p ∈ SetM.run (_ <|> _)
+  change p ∈ SetM.run (m.flow k c s d) ↔ p ∈ SetM.run (_ <|> _)
   rw [flow_def]
   simp only [mem_run_bind, mem_run_choose, mem_run_orElse, true_and]
   constructor
@@ -704,9 +961,9 @@ theorem flow_def_single (m : SimpleEventTriggeredModel plant Unit) (k : K) (c : 
     · exact ⟨fun _ => false, mem_evolve_mono _ (fun _ hq => ⟨fun _ => hq.1, hq.2⟩) h⟩
 
 /-- A flow can start exactly where the plant's domain holds. -/
-theorem flow_nonempty_iff (m : SimpleEventTriggeredModel plant E) (k : K) (c : C) (s : S) :
-    (SetM.run (m.flow k c s)).Nonempty ↔ plant.domain k s :=
-  m.toEventTriggeredModel.flow_nonempty_iff k c s
+theorem flow_nonempty_iff (m : SimpleEventTriggeredModel plant E) (k : K) (c : C) (s : S)
+    (d : ℝ) : (SetM.run (m.flow k c s d)).Nonempty ↔ plant.domain k s :=
+  m.toEventTriggeredModel.flow_nonempty_iff k c s d
 
 /-- A command issued strictly inside the event region of `e` needs no further argument for `e`. -/
 theorem keepsRegion_of_inside (m : SimpleEventTriggeredModel plant E) (e : E) (k : K) (c : C)
@@ -721,9 +978,11 @@ theorem Safety.step {m : SimpleEventTriggeredModel plant E} (safety : m.Safety)
     (x : Config K C S) (hx : ∀ e, m.events e x.context x.state) :
     ∀ y ∈ SetM.run (m.step x), ∀ e, m.events e y.context y.state := by
   intro y hy e
-  simp only [HybridModel.step, flow_def, mem_run_bind, mem_run_choose, true_and, mem_run_pure,
-    Prod.exists] at hy
-  obtain ⟨k, hk, c, hc, s, d, ⟨inside, hs⟩, rfl⟩ := hy
+  rw [m.mem_step_iff_of_no_interrupt m.interrupt_eq] at hy
+  obtain ⟨k, hk, c, hc, s, d, hs, rfl⟩ := hy
+  rw [flow_def] at hs
+  simp only [mem_run_bind, mem_run_choose, true_and] at hs
+  obtain ⟨inside, hs⟩ := hs
   cases hInside : inside e
   · refine safety.controller _ _ _ _ (safety.environment _ _ hx k hk) c hc e _ rfl s
       (mem_evolve_of_clocked _ (fun s => m.beyond e k s ∧ plant.domain k s)
@@ -750,11 +1009,11 @@ theorem mem_step_of_evolution (m : SimpleEventTriggeredModel plant E) (x : Confi
       (fun s => (∀ e, if inside e then m.events e k s else m.beyond e k s) ∧ plant.domain k s)
       (m.reset k c x.state) d) :
     ⟨k, c, traj d, x.time + d⟩ ∈ SetM.run (m.step x) := by
-  simp only [HybridModel.step, flow_def, mem_run_bind, mem_run_choose, true_and, mem_run_pure,
-    Prod.exists]
-  refine ⟨k, hk, c, hc, traj d, d, ⟨inside, ?_⟩, rfl⟩
-  exact SemanticODE.mem_evolveSemantic _ _ _ d (fun t => (traj t, t)) hd
-    ⟨Prod.ext hEvol.1 rfl, hEvol.2.1, hEvol.2.2, fun t _ => (hasDerivAt_id t).hasDerivWithinAt⟩
+  refine m.mem_step_of_flow hk hc ?_
+  rw [flow_def]
+  simp only [mem_run_bind, mem_run_choose, true_and]
+  exact ⟨inside, SemanticODE.mem_evolveSemantic _ _ _ d (fun t => (traj t, t)) hd
+    ⟨Prod.ext hEvol.1 rfl, hEvol.2.1, hEvol.2.2, fun t _ => (hasDerivAt_id t).hasDerivWithinAt⟩⟩
 
 end SimpleEventTriggeredModel
 
@@ -771,7 +1030,7 @@ theorem flow_subset_event_flow (m : SimpleTimeTriggeredModel plant)
     {k : K} {c : C} {s : S} {region : S → Prop}
     (hStay : plant.StaysIn region m.period k c s)
     (hRegion : ∀ s, region s → ∀ i, e.events i k s) :
-    SetM.run (m.flow k c s) ⊆ SetM.run (e.flow k c s) := by
+    SetM.run (m.flow k c s 0) ⊆ SetM.run (e.flow k c s 0) := by
   intro p hp
   rw [m.flow_def] at hp
   rw [e.flow_def]
@@ -803,19 +1062,20 @@ theorem refines_event (m : SimpleTimeTriggeredModel plant) (e : SimpleEventTrigg
     (hController : ∀ k c s t, inv k c s →
       SetM.run (m.controller k c s t) ⊆ SetM.run (e.controller k c s t))
     (hReset : ∀ k c s, m.reset k c s = e.reset k c s)
-    (x : Config K C S) (hx : inv x.context x.command x.state) :
+    (x : Config K C S) (hx : inv x.context x.command x.state)
+    (hNoInterrupt : m.interrupt = fun _ _ _ => abort := by rfl) :
     SetM.run (m.program x) ⊆ SetM.run (e.program x) := by
   have hStep : ∀ z, (z ∈ SetM.run (e.program x) ∧ inv z.context z.command z.state) →
       ∀ w ∈ SetM.run (m.step z),
         w ∈ SetM.run (e.program x) ∧ inv w.context w.command w.state := by
     rintro z ⟨hzReach, hzInv⟩ w hw
     refine ⟨e.mem_program_step hzReach ?_, safety.step z hzInv w hw⟩
-    simp only [HybridModel.step, mem_run_bind, mem_run_pure, Prod.exists] at hw ⊢
+    rw [m.mem_step_iff_of_no_interrupt hNoInterrupt] at hw
     obtain ⟨k, hk, c, hc, s, d, hs, rfl⟩ := hw
     have hk' := safety.environment _ _ _ hzInv k hk
     have hStay : plant.StaysIn (inv k c) m.period k c (m.reset k c z.state) :=
       safety.controller _ _ _ _ hk' c hc
-    refine ⟨k, hEnvironment _ _ _ hzInv hk, c, hController _ _ _ _ hk' hc, s, d, ?_, rfl⟩
+    refine e.mem_step_of_flow (hEnvironment _ _ _ hzInv hk) (hController _ _ _ _ hk' hc) ?_
     rw [← hReset]
     exact m.flow_subset_event_flow e hStay (hRegion k c) hs
   intro y hy

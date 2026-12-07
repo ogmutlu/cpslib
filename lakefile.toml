@@ -30,11 +30,14 @@ name = "CPSLibCaseStudies"
 roots = [
   "CPSLib.Examples.FM09.Model",
   "CPSLib.Examples.FM09.Challenge",
-  "CPSLib.Examples.FM11.Model",
-  "CPSLib.Examples.FM11.Challenge",
+  "CPSLib.Examples.FM11.Defs",
+  "CPSLib.Examples.FM11.Direct.Model",
+  "CPSLib.Examples.FM11.Direct.Challenge",
+  "CPSLib.Examples.FM11.Structured.Model",
+  "CPSLib.Examples.FM11.Structured.Challenge",
   "CPSLib.Examples.FM11.Extra.llcEventTime",
-  "CPSLib.Examples.FM11.Extra.ghcEventTime",
-  "CPSLib.Examples.FM11.Extra.llcFM11",
+  "CPSLib.Examples.FM11.Extra.llcEquivalence",
+  "CPSLib.Examples.FM11.Extra.ghcEvent",
   "CPSLib.Examples.ACASX.Model",
   "CPSLib.Examples.ACASX.Challenge"
 ]

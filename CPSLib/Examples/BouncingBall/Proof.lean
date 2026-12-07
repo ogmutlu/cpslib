@@ -1,4 +1,4 @@
-import CPSLib.Core.ODE
+import CPSLib.Examples.BouncingBall.Model
 import CPSLib.Tactic.AutoDiff
 
 /-!
@@ -22,18 +22,6 @@ set_option experimental.vcgen true
 set_option experimental.intrinsic true
 
 namespace BouncingBall
-
-@[simp] def up (g r : ℝ) : ℝ × ℝ → ℝ × ℝ
-  | (_x, v) => (v, -g - r * v ^ 2)
-
-@[simp] def upDomain : ℝ × ℝ → Prop
-  | (x, v) => 0 ≤ x ∧ 0 ≤ v
-
-@[simp] def down (g r : ℝ) : ℝ × ℝ → ℝ × ℝ
-  | (_x, v) => (v, -g + r * v ^ 2)
-
-@[simp] def downDomain : ℝ × ℝ → Prop
-  | (x, v) => 0 ≤ x ∧ v ≤ 0
 
 @[simp] def energyGap (g H : ℝ) : ℝ × ℝ → ℝ
   | (x, v) => v ^ 2 + 2 * g * x - 2 * g * H
@@ -99,16 +87,6 @@ theorem bounce_preserves {g H c x v : ℝ} (hc : 0 ≤ c) (hc1 : c ≤ 1)
   refine ⟨?_⟩
   intro h st' hst' H hH
   exact continuous_preserves h st hH st' hst'
-
-def prog (g c r x v : ℝ) := do
-  let mut (x, v) := (x, v)
-  let n ← choose ℕ
-  for _ in [:n] do
-    if x = 0 then
-      v := -c * v
-    (x, v) ← (evolve (up g r) upDomain ∪
-              evolve (down g r) downDomain) (x, v)
-  return x
 
 def prog' (g c r x₀ v₀ : ℝ) : SetM ℝ
     given (H : ℝ)
