@@ -1,0 +1,15 @@
+{
+    "challenge_module": "CPSLib.Examples.FM09.Direct.Challenge",
+    "solution_module": "CPSLib.Examples.FM09.Direct.Proof",
+    "theorem_names": [
+        "FM09.Direct.ntrm_safe",
+        "FM09.Direct.ftrm_end_safe",
+        "FM09.Direct.ftrm_throughout_safe"
+    ],
+    "permitted_axioms": [
+        "propext",
+        "Quot.sound",
+        "Classical.choice"
+    ],
+    "enable_nanoda": false
+}

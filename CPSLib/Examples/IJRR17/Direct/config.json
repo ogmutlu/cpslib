@@ -1,0 +1,24 @@
+{
+    "challenge_module": "CPSLib.Examples.IJRR17.Direct.Challenge",
+    "solution_module": "CPSLib.Examples.IJRR17.Direct.Proof",
+    "theorem_names": [
+        "IJRR17.Direct.dynamicWindowSS_safe",
+        "IJRR17.Direct.dynamicWindowPS_safe",
+        "IJRR17.Direct.dynamicWindowPFS_safe",
+        "IJRR17.Direct.dynamicWindowPOS_safe",
+        "IJRR17.Direct.dynamicWindowPSA_safe",
+        "IJRR17.Direct.dynamicWindowPSLU_safe",
+        "IJRR17.Direct.dynamicWindowPSAP_safe",
+        "IJRR17.Direct.dynamicWindowPSVU_safe",
+        "IJRR17.Direct.dynamicWindowPSNS_safe",
+        "IJRR17.Direct.dynamicWindowNobs_safe",
+        "IJRR17.Direct.dynamicWindowWP_live",
+        "IJRR17.Direct.dynamicWindowCX_live"
+    ],
+    "permitted_axioms": [
+        "propext",
+        "Quot.sound",
+        "Classical.choice"
+    ],
+    "enable_nanoda": false
+}

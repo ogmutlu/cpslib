@@ -2,10 +2,10 @@
     "challenge_module": "CPSLib.Examples.IJRR17.Extra.Challenge",
     "solution_module": "CPSLib.Examples.IJRR17.Extra.Proof",
     "theorem_names": [
-        "IJRR17.dynamicWindowSS_imperfect_safe",
-        "IJRR17.dynamicWindowSS_imperfectNoDiv_safe",
-        "IJRR17.dynamicWindowPS_velocity_safe",
-        "IJRR17.dynamicWindowPOS_velocity_safe"
+        "IJRR17.Direct.dynamicWindowSS_imperfect_safe",
+        "IJRR17.Direct.dynamicWindowSS_imperfectNoDiv_safe",
+        "IJRR17.Direct.dynamicWindowPS_velocity_safe",
+        "IJRR17.Direct.dynamicWindowPOS_velocity_safe"
     ],
     "permitted_axioms": [
         "propext",

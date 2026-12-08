@@ -4,9 +4,6 @@ open CPSLib
 
 namespace ACASX
 
-@[reducible]
-def Bounds (rp hp rv alo : ℝ) : Prop := 0 ≤ rp ∧ 0 < hp ∧ 0 ≤ rv ∧ 0 < alo
-
 /-- The explicit lower region equals `LoSafeFor`. (see Lemma 1) -/
 theorem immediate_regions_equivalent :
     ∀ (rp hp rv alo : ℝ) (encounter : Encounter) (advisory : Advisory),

@@ -12,6 +12,8 @@ continuous flight domain. Parameter bounds are hypotheses of the equivalence pro
 
 open CPSLib
 
+open ACASX.Direct
+
 namespace ACASX.Extra.Safeable.Simulation
 
 /-- Exact rational Model 5 candidate with both nondeterministic loop counts supplied as lists. -/

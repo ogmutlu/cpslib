@@ -144,7 +144,7 @@ example (items : List ℕ) : ∀ (k : Finset ℕ) (_s : ℝ), k ∈ SetM.run (do
 /-! ### `regions_cover` -/
 
 /-- A tank whose context is a level. -/
-def tank : Plant ℝ (ℝ × ℝ) ℝ ((ℝ × ℝ) → (ℝ × ℝ)) where
+def tank : Plant ℝ (ℝ × ℝ) ℝ where
   dynamics _ u := fun (_, y) => (y, u)
   domain _ := fun (x, _) => x ≤ 10
 

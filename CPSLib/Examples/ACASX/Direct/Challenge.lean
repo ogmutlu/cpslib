@@ -1,4 +1,4 @@
-import CPSLib.Examples.ACASX.Model
+import CPSLib.Examples.ACASX.Direct.Model
 
 /-!
 # Safety specifications for the ACASX advisory models (STTT17)
@@ -6,10 +6,7 @@ import CPSLib.Examples.ACASX.Model
 
 open CPSLib
 
-namespace ACASX
-
-@[reducible]
-def Bounds (rp hp rv alo : ℝ) : Prop := 0 ≤ rp ∧ 0 < hp ∧ 0 ≤ rv ∧ 0 < alo
+namespace ACASX.Direct
 
 @[reducible]
 def NoNMAC (rp hp : ℝ) (encounter : Encounter) : Prop :=
@@ -101,4 +98,4 @@ theorem safeable_safe :
             res.advisory.SafeableFor
               res.encounter rp hp rv alo aup duration res.t vloEx vupEx := sorry
 
-end ACASX
+end ACASX.Direct

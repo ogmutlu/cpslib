@@ -9,6 +9,12 @@
 - [Ablations.lean](Ablations.lean): proved counterexamples for weakened safety assumptions.
   Model 5 covers removing the initial safeable region or the initial clock bound.
 
-Each file separates the models into `ACASX.Extra.Immediate` and `ACASX.Extra.Safeable`
-namespaces. Model 5 results here concern the original real-valued HP; they do not
-establish refinement of the rational simulator.
+- [SafeableTimeLock.lean](SafeableTimeLock.lean): a run of the structured Model 5
+  (`Structured.safeable`) that reaches the end of a horizon with no safeable advisory left and
+  stops in time, so Theorem 5 is not `Verified` (`safeable_not_verified`).
+
+Each file except `SafeableTimeLock.lean` separates the models into `ACASX.Extra.Immediate` and
+`ACASX.Extra.Safeable` namespaces. Model 5 results in those files concern the original
+real-valued HP; they do not establish refinement of the rational simulator.
+`SafeableTimeLock.lean` is in `ACASX.Structured.SafeableTimeLock` and builds on
+`Structured/Proof.lean`.

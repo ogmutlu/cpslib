@@ -63,10 +63,22 @@ selected_color = "#def"
 code_color = "#24292f"
 
 [[targets]]
-module = "CPSLib.Examples.FM09.Model"
+module = "CPSLib.Examples.FM09.Defs"
 
 [[targets]]
-module = "CPSLib.Examples.FM09.Challenge"
+module = "CPSLib.Examples.FM09.Direct.Model"
+
+[[targets]]
+module = "CPSLib.Examples.FM09.Direct.Challenge"
+
+[[targets]]
+module = "CPSLib.Examples.FM09.Structured.Model"
+
+[[targets]]
+module = "CPSLib.Examples.FM09.Structured.Challenge"
+
+[[targets]]
+module = "CPSLib.Examples.FM09.Structured.Sanity.Challenge"
 
 [[targets]]
 module = "CPSLib.Examples.FM11.Defs"
@@ -84,16 +96,31 @@ module = "CPSLib.Examples.FM11.Structured.Model"
 module = "CPSLib.Examples.FM11.Structured.Challenge"
 
 [[targets]]
+module = "CPSLib.Examples.FM11.Structured.Sanity.Challenge"
+
+[[targets]]
 module = "CPSLib.Examples.FM11.Extra.llcEventTime"
 
 [[targets]]
 module = "CPSLib.Examples.FM11.Extra.ghcEvent"
 
 [[targets]]
-module = "CPSLib.Examples.ACASX.Model"
+module = "CPSLib.Examples.ACASX.Defs"
 
 [[targets]]
-module = "CPSLib.Examples.ACASX.Challenge"
+module = "CPSLib.Examples.ACASX.Direct.Model"
+
+[[targets]]
+module = "CPSLib.Examples.ACASX.Direct.Challenge"
+
+[[targets]]
+module = "CPSLib.Examples.ACASX.Structured.Model"
+
+[[targets]]
+module = "CPSLib.Examples.ACASX.Structured.Challenge"
+
+[[targets]]
+module = "CPSLib.Examples.ACASX.Structured.Sanity.Challenge"
 
 [[targets]]
 module = "CPSLib.Stdlib.Models"
@@ -105,20 +132,38 @@ module = "CPSLib.Stdlib.ModelFacts"
 module = "CPSLib.Stdlib.Switched"
 
 [order_children]
-"CPSLib.Examples.FM09" = ["CPSLib.Examples.FM09.Model", "CPSLib.Examples.FM09.Challenge"]
+"CPSLib.Examples.FM09" = ["CPSLib.Examples.FM09.Defs"]
+"CPSLib.Examples.FM09.Direct" = ["CPSLib.Examples.FM09.Direct.Model", "CPSLib.Examples.FM09.Direct.Challenge"]
+"CPSLib.Examples.FM09.Structured" = ["CPSLib.Examples.FM09.Structured.Model", "CPSLib.Examples.FM09.Structured.Challenge"]
 "CPSLib.Examples.FM11" = ["CPSLib.Examples.FM11.Defs"]
 "CPSLib.Examples.FM11.Direct" = ["CPSLib.Examples.FM11.Direct.Model", "CPSLib.Examples.FM11.Direct.Challenge"]
 "CPSLib.Examples.FM11.Structured" = ["CPSLib.Examples.FM11.Structured.Model", "CPSLib.Examples.FM11.Structured.Challenge"]
 "CPSLib.Examples.FM11.Extra" = ["CPSLib.Examples.FM11.Extra.llcEventTime", "CPSLib.Examples.FM11.Extra.ghcEvent"]
-"CPSLib.Examples.ACASX" = ["CPSLib.Examples.ACASX.Model", "CPSLib.Examples.ACASX.Challenge"]
+"CPSLib.Examples.ACASX" = ["CPSLib.Examples.ACASX.Defs"]
+"CPSLib.Examples.ACASX.Direct" = ["CPSLib.Examples.ACASX.Direct.Model", "CPSLib.Examples.ACASX.Direct.Challenge"]
+"CPSLib.Examples.ACASX.Structured" = ["CPSLib.Examples.ACASX.Structured.Model", "CPSLib.Examples.ACASX.Structured.Challenge"]
 "CPSLib.Stdlib" = ["CPSLib.Stdlib.Models", "CPSLib.Stdlib.ModelFacts", "CPSLib.Stdlib.Switched"]
 
-[modules."CPSLib.Examples.FM09.Model"]
-title = "FM09: Roundabout models"
+[modules."CPSLib.Examples.FM09.Defs"]
+title = "FM09: Shared definitions"
+
+[modules."CPSLib.Examples.FM09.Direct.Model"]
+title = "FM09: Roundabout maneuvers as programs"
 hide_commands = ["import", "open", "set_option", "theorem", "lemma", "private theorem"]
 
-[modules."CPSLib.Examples.FM09.Challenge"]
-title = "FM09: Safety specifications"
+[modules."CPSLib.Examples.FM09.Direct.Challenge"]
+title = "FM09: Safety specifications of the programs"
+
+[modules."CPSLib.Examples.FM09.Structured.Model"]
+title = "FM09: Roundabout maneuvers as hybrid models"
+show_output = ["#check", "#show_hp"]
+hide_commands = ["import", "open", "set_option", "theorem", "lemma", "private theorem"]
+
+[modules."CPSLib.Examples.FM09.Structured.Challenge"]
+title = "FM09: Claims of the hybrid models"
+
+[modules."CPSLib.Examples.FM09.Structured.Sanity.Challenge"]
+title = "FM09: Sanity claims of the hybrid models"
 
 [modules."CPSLib.Examples.FM11.Defs"]
 title = "FM11: Shared definitions"
@@ -138,6 +183,9 @@ hide_commands = ["import", "open", "set_option", "theorem", "lemma", "private th
 [modules."CPSLib.Examples.FM11.Structured.Challenge"]
 title = "FM11: Verified claims of the hybrid models"
 
+[modules."CPSLib.Examples.FM11.Structured.Sanity.Challenge"]
+title = "FM11: Sanity claims of the hybrid models"
+
 [modules."CPSLib.Examples.FM11.Extra.ghcEvent"]
 title = "FM11: Event-triggered global highway control"
 show_output = ["#check", "#show_hp"]
@@ -146,12 +194,26 @@ show_output = ["#check", "#show_hp"]
 title = "FM11: Event- and time-triggered local lane control"
 show_output = ["#check", "#show_hp"]
 
-[modules."CPSLib.Examples.ACASX.Model"]
-title = "ACASX: Aircraft collision avoidance"
+[modules."CPSLib.Examples.ACASX.Defs"]
+title = "ACASX: Shared definitions"
+
+[modules."CPSLib.Examples.ACASX.Direct.Model"]
+title = "ACASX: Advisory models as programs"
 hide_commands = ["import", "open", "set_option", "theorem", "lemma", "private theorem"]
 
-[modules."CPSLib.Examples.ACASX.Challenge"]
-title = "ACASX: Safety specifications"
+[modules."CPSLib.Examples.ACASX.Direct.Challenge"]
+title = "ACASX: Safety specifications of the programs"
+
+[modules."CPSLib.Examples.ACASX.Structured.Model"]
+title = "ACASX: Advisory models as hybrid models"
+show_output = ["#check", "#show_hp"]
+hide_commands = ["import", "open", "set_option", "theorem", "lemma", "private theorem"]
+
+[modules."CPSLib.Examples.ACASX.Structured.Challenge"]
+title = "ACASX: Claims of the hybrid models"
+
+[modules."CPSLib.Examples.ACASX.Structured.Sanity.Challenge"]
+title = "ACASX: Sanity claims of the hybrid models"
 
 [modules."CPSLib.Stdlib.Models"]
 title = "Hybrid models: definitions"

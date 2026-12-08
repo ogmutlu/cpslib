@@ -1,11 +1,13 @@
 import CPSLib.Core.ODE
+import CPSLib.Stdlib.State
 import Mathlib.Analysis.Calculus.LocalExtr.Basic
 
 /-!
 # Helpers
 
 General facts used across the standard library and the examples: membership in an evolution,
-splitting an evolution at a time (`evolve_split`, `evolve_split_clocked`), an ODE no-crossing
+splitting an evolution at a time (`evolve_split`, `evolve_split_clocked`, and
+`ODEState.evolve_split_clocked` for a state with named fields), an ODE no-crossing
 rule, differential refinement (`dR`) and differential cut as an equivalence (`Equiv.dC`), closed
 sets given by predicates (`isClosed_and` and the others), two derivative facts, two facts about
 real functions on an interval (`le_start_of_deriv_nonpos`, `nonneg_until_zero`), lemmas about
@@ -118,6 +120,44 @@ theorem evolve_split_clocked {E : Type} [NormedAddCommGroup E] [NormedSpace ℝ 
     have hAt : HasDerivWithinAt (fun t => (trajectory t).2) 1 (Set.Icc 0 d) (u + τ) :=
       hTime (u + τ) (hMaps hu)
     have h := HasDerivWithinAt.comp (h := fun u : ℝ => u + τ) u hAt (hShift u) hMaps
+    rw [mul_one] at h
+    exact h
+  exact (mem_evolve_iff _ _ _ _).mpr ⟨d - τ, by linarith [hτ.2], fun u => trajectory (u + τ),
+    ⟨by simp, fun u hu => hAfter _ ⟨by linarith [hu.1], by linarith [hu.2]⟩, hState, hClock⟩,
+      by simp⟩
+
+/-- `evolve_split_clocked` for a state with named fields (`ODEState`): its ODE is the one on the
+tuple of its fields. -/
+theorem ODEState.evolve_split_clocked {S E : Type} [ODEState S E] [NormedAddCommGroup E]
+    [NormedSpace ℝ E] (ode : S → S) (before after : S × ℝ → Prop) (s : S × ℝ) (d τ : ℝ)
+    (trajectory : ℝ → S × ℝ) (hStart : trajectory 0 = s)
+    (hSolves : Evolvable.denotation (ode, timeODE) trajectory (Set.Icc 0 d))
+    (hτ : τ ∈ Set.Icc 0 d)
+    (hBefore : ∀ t ∈ Set.Icc 0 τ, before (trajectory t))
+    (hAfter : ∀ t ∈ Set.Icc τ d, after (trajectory t)) :
+    trajectory τ ∈ SetM.run (evolve (ode, timeODE) before s) ∧
+      trajectory d ∈ SetM.run (evolve (ode, timeODE) after (trajectory τ)) := by
+  refine ⟨(mem_evolve_iff _ _ _ _).mpr ⟨τ, hτ.1, trajectory, ⟨hStart, hBefore,
+    Evolvable.rest_closed (ode, timeODE) trajectory (Set.Icc_subset_Icc_right hτ.2) hSolves⟩,
+      rfl⟩, ?_⟩
+  have hMaps : Set.MapsTo (fun u : ℝ => u + τ) (Set.Icc 0 (d - τ)) (Set.Icc 0 d) :=
+    fun x hx => ⟨by linarith [hx.1, hτ.1], by linarith [hx.2]⟩
+  have hShift : ∀ u, HasDerivWithinAt (fun u : ℝ => u + τ) 1 (Set.Icc 0 (d - τ)) u :=
+    fun u => (hasDerivWithinAt_id u _).add_const τ
+  have hState : ∀ u ∈ Set.Icc 0 (d - τ),
+      HasDerivWithinAt (fun u => toFields (trajectory (u + τ)).1)
+        (toFields (ode (ofFields (toFields (trajectory (u + τ)).1)))) (Set.Icc 0 (d - τ)) u := by
+    intro u hu
+    have h := (hSolves.1 (u + τ) (hMaps hu)).scomp u (hShift u) hMaps
+    simp only [Function.comp_def, one_smul] at h
+    exact h
+  have hClock : ∀ u ∈ Set.Icc 0 (d - τ), HasDerivWithinAt (fun u => (trajectory (u + τ)).2)
+      1 (Set.Icc 0 (d - τ)) u := by
+    intro u hu
+    have hTime : ∀ t ∈ Set.Icc (0 : ℝ) d,
+        HasDerivWithinAt (fun t => (trajectory t).2) 1 (Set.Icc 0 d) t := hSolves.2
+    have h := HasDerivWithinAt.comp (h := fun u : ℝ => u + τ) u (hTime (u + τ) (hMaps hu))
+      (hShift u) hMaps
     rw [mul_one] at h
     exact h
   exact (mem_evolve_iff _ _ _ _).mpr ⟨d - τ, by linarith [hτ.2], fun u => trajectory (u + τ),

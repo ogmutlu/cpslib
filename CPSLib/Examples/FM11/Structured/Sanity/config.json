@@ -1,0 +1,24 @@
+{
+    "challenge_module": "CPSLib.Examples.FM11.Structured.Sanity.Challenge",
+    "solution_module": "CPSLib.Examples.FM11.Structured.Sanity.Proof",
+    "theorem_names": [
+        "FM11.Structured.llc_canReach_accelerate",
+        "FM11.Structured.llc_canReach_stay",
+        "FM11.Structured.llc_testNeeded",
+        "FM11.Structured.glc_canReach_accelerate",
+        "FM11.Structured.glc_canReach_stay",
+        "FM11.Structured.glc_testNeeded",
+        "FM11.Structured.lhc_canReach_accelerate",
+        "FM11.Structured.lhc_canReach_stay",
+        "FM11.Structured.lhc_testNeeded",
+        "FM11.Structured.ghc_canReach_accelerate",
+        "FM11.Structured.ghc_canReach_stay",
+        "FM11.Structured.ghc_testNeeded"
+    ],
+    "permitted_axioms": [
+        "propext",
+        "Quot.sound",
+        "Classical.choice"
+    ],
+    "enable_nanoda": false
+}

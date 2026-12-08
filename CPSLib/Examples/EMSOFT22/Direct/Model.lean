@@ -5,7 +5,8 @@ import CPSLib.Examples.EMSOFT22.Defs
 
 The paper's Models 1 to 5, transcribed directly: each controller is one hybrid program that
 repeats a control cycle followed by the train's dynamics. The abstract dynamics, the stopping
-distances and the FRA instantiation are those of `CPSLib.Examples.EMSOFT22.Defs`.
+distances and the FRA instantiation are those of `CPSLib.Examples.EMSOFT22.Defs`; the problem and
+the idea behind each stopping distance are explained in `Structured/Model.lean`.
 -/
 
 open CPSLib
@@ -119,6 +120,7 @@ def dynamics (params : Parameters) (track : Track) (train : Train) : SetM Train 
 ## Theorem IV.1: The Conservative Controller
 
 Model 1 with the conservative stopping distance `stopDistConservative`. (see Section IV-B)
+The idea behind this stopping distance is explained in `Structured/Model.lean`.
 -/
 
 /--
@@ -141,6 +143,7 @@ def conservativeProg (params : Parameters) (track : Track) (e : ℝ) (train : Tr
 ## Theorem V.1: Exploiting Track Slope and Curve
 
 Model 1 with the slope-and-curve stopping distance `stopDistSlope`. (see Sections V-A to V-C)
+The idea behind this stopping distance is explained in `Structured/Model.lean`.
 -/
 
 /--
@@ -163,6 +166,7 @@ def slopeProg (params : Parameters) (track : Track) (e : ℝ) (train : Train) : 
 
 Model 1 with the air-brake-aware stopping distance `stopDistAir`, followed by Model 3, a
 mode split of Model 2's dynamics. (see Section V-D)
+The idea behind this stopping distance is explained in `Structured/Model.lean`.
 
 ### Mode-split dynamics
 
@@ -239,6 +243,7 @@ def airBrakeProg (params : Parameters) (track : Track) (e : ℝ) (train : Train)
 
 Model 1 with the guarded Taylor stopping distance `stopDistGuardedTaylor`, followed by the
 mode-split Model 3 dynamics. (see Section V-E)
+The idea behind this stopping distance is explained in `Structured/Model.lean`.
 -/
 
 /--
@@ -305,6 +310,7 @@ def taylorModel2Prog (params : Parameters) (track : Track) (e : ℝ) (train : Tr
 
 The Taylor controller with the FRA forces substituted for the abstract accelerations
 (`Freight.parameters`, `Freight.track`). (see Section VI, Model 5)
+The FRA forces are explained in `Structured/Model.lean`.
 -/
 
 /--

@@ -1,0 +1,27 @@
+{
+    "challenge_module": "CPSLib.Examples.EMSOFT22.Structured.Sanity.Challenge",
+    "solution_module": "CPSLib.Examples.EMSOFT22.Structured.Sanity.Proof",
+    "theorem_names": [
+        "EMSOFT22.Structured.conservative_canReach_drive",
+        "EMSOFT22.Structured.conservative_canReach_hold",
+        "EMSOFT22.Structured.conservative_testNeeded",
+        "EMSOFT22.Structured.slope_canReach_drive",
+        "EMSOFT22.Structured.slope_canReach_hold",
+        "EMSOFT22.Structured.slope_testNeeded",
+        "EMSOFT22.Structured.airBrake_canReach_drive",
+        "EMSOFT22.Structured.airBrake_canReach_hold",
+        "EMSOFT22.Structured.airBrake_testNeeded",
+        "EMSOFT22.Structured.taylor_canReach_drive",
+        "EMSOFT22.Structured.taylor_canReach_hold",
+        "EMSOFT22.Structured.taylor_testNeeded",
+        "EMSOFT22.Structured.freight_canReach_drive",
+        "EMSOFT22.Structured.freight_canReach_hold",
+        "EMSOFT22.Structured.freight_testNeeded"
+    ],
+    "permitted_axioms": [
+        "propext",
+        "Quot.sound",
+        "Classical.choice"
+    ],
+    "enable_nanoda": false
+}

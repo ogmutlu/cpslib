@@ -126,6 +126,22 @@ theorem conservative_verified … :
 If `continues` cannot be proved, the model has a time-lock or a decision whose flow cannot
 start. Say so and show the state; do not weaken the claim to bare safety on your own.
 
+## Sanity claims
+
+`Sanity/Proof.lean` imports `Structured/Proof.lean` and reuses its flows, invariants and
+controller lemmas. Lemmas that only the sanity claims use belong in `Sanity/Proof.lean`.
+
+- `CanReach`: `CanReach.of_everywhere` when the trigger alone gives a run to the goal;
+  otherwise prove `reaches` for a configuration on a run, where `program_invariant` gives the
+  plant's domain. The run is usually one step: the environment keeps its context
+  (`environment_stays`), the controller takes the decision, and a flow of length `0` follows
+  (`mem_step_of_evolution`). `occurs` needs one configuration that satisfies `pre` and the
+  trigger.
+- `ControllerNeeded`: `relaxes` is a membership lemma for the two controllers. For
+  `counterexample`, build the model with the relaxed controller
+  (`{ m with controller := relaxed, controller_total := … }`), a start, and one run that leaves
+  `post`, usually one step with an explicit flow (ACASX `immediate_testNeeded`).
+
 ## Working method
 
 - Use the language server for goals and diagnostics, and try candidate tactics at a position

@@ -1,0 +1,22 @@
+{
+    "challenge_module": "CPSLib.Examples.ACASX.Structured.Sanity.Challenge",
+    "solution_module": "CPSLib.Examples.ACASX.Structured.Sanity.Proof",
+    "theorem_names": [
+        "ACASX.Structured.immediate_canReach_display",
+        "ACASX.Structured.immediate_testNeeded",
+        "ACASX.Structured.delayed_canReach_display",
+        "ACASX.Structured.delayed_testNeeded",
+        "ACASX.Structured.twoSided_canReach_display",
+        "ACASX.Structured.twoSided_testNeeded",
+        "ACASX.Structured.bounded_canReach_display",
+        "ACASX.Structured.bounded_testNeeded",
+        "ACASX.Structured.safeable_canReach_display",
+        "ACASX.Structured.safeable_testNeeded"
+    ],
+    "permitted_axioms": [
+        "propext",
+        "Quot.sound",
+        "Classical.choice"
+    ],
+    "enable_nanoda": false
+}

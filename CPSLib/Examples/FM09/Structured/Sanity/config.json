@@ -1,0 +1,16 @@
+{
+    "challenge_module": "CPSLib.Examples.FM09.Structured.Sanity.Challenge",
+    "solution_module": "CPSLib.Examples.FM09.Structured.Sanity.Proof",
+    "theorem_names": [
+        "FM09.Structured.ntrm_canReach_roundabout",
+        "FM09.Structured.ftrm_canReach_circle",
+        "FM09.Structured.ftrm_canReach_free",
+        "FM09.Structured.ftrm_farSeparationNeeded"
+    ],
+    "permitted_axioms": [
+        "propext",
+        "Quot.sound",
+        "Classical.choice"
+    ],
+    "enable_nanoda": false
+}

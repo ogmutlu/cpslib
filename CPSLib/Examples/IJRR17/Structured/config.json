@@ -1,0 +1,24 @@
+{
+    "challenge_module": "CPSLib.Examples.IJRR17.Structured.Challenge",
+    "solution_module": "CPSLib.Examples.IJRR17.Structured.Proof",
+    "theorem_names": [
+        "IJRR17.Structured.staticSafety_verified",
+        "IJRR17.Structured.passiveSafety_verified",
+        "IJRR17.Structured.passiveFriendlySafety_verified",
+        "IJRR17.Structured.passiveOrientationSafety_verified",
+        "IJRR17.Structured.actualAcceleration_verified",
+        "IJRR17.Structured.locationUncertainty_verified",
+        "IJRR17.Structured.actuatorUncertainty_verified",
+        "IJRR17.Structured.velocityUncertainty_verified",
+        "IJRR17.Structured.asynchronous_verified",
+        "IJRR17.Structured.multipleObstacles_verified",
+        "IJRR17.Structured.waypoint_verified",
+        "IJRR17.Structured.intersection_verified"
+    ],
+    "permitted_axioms": [
+        "propext",
+        "Quot.sound",
+        "Classical.choice"
+    ],
+    "enable_nanoda": false
+}

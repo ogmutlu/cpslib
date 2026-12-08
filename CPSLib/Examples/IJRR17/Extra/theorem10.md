@@ -5,7 +5,7 @@ The printed safety claim omits initial obstacle-velocity bounds.
 for the current Model 12, which uses the angular convention of Eq. (24).
 
 The main [`Proof.lean`](../Proof.lean) proves
-`IJRR17.dynamicWindowNobs_safe` with the additional premise
+`IJRR17.Direct.dynamicWindowNobs_safe` with the additional premise
 `∀ i ∈ obsIds, ‖vObs i‖ ≤ Vobs i`. The matching statement and benchmark
 target live in the main [`Challenge.lean`](../Challenge.lean) and
 [`config.json`](../config.json).
@@ -74,5 +74,5 @@ remain unconstrained and are outside the safety quantifiers.
 Build the corrected theorem and the counterexample with:
 
 ```sh
-lake build CPSLib.Examples.IJRR17.Proof CPSLib.Examples.IJRR17.Extra.Counterexample
+lake build CPSLib.Examples.IJRR17.Direct.Proof CPSLib.Examples.IJRR17.Extra.Counterexample
 ```

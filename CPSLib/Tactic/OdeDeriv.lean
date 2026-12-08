@@ -399,7 +399,7 @@ def runOdeDeriv (definitions : Array (TSyntax `term)) : TacticM Unit := do
   let suppliedSimpDefinitions ← definitions.mapM fun definition =>
     `(Lean.Parser.Tactic.simpLemma| $(definition):term)
   -- A structure state is differentiated through its tuple of fields (`CPSLib.Stdlib.State`).
-  let stateSimpDefinitions ← #[``HPState.toFields, ``HPState.ofFields].mapM fun definition =>
+  let stateSimpDefinitions ← #[``ODEState.toFields, ``ODEState.ofFields].mapM fun definition =>
     `(Lean.Parser.Tactic.simpLemma| $(mkCIdent definition):term)
   let simpDefinitions := inferredSimpDefinitions ++ suppliedSimpDefinitions ++ stateSimpDefinitions
   evalTactic (← `(tactic|

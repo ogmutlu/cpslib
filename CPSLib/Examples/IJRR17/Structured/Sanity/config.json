@@ -1,0 +1,26 @@
+{
+    "challenge_module": "CPSLib.Examples.IJRR17.Structured.Sanity.Challenge",
+    "solution_module": "CPSLib.Examples.IJRR17.Structured.Sanity.Proof",
+    "theorem_names": [
+        "IJRR17.Structured.waypoint_canReach",
+        "IJRR17.Structured.intersection_canReach",
+        "IJRR17.Structured.staticSafety_testNeeded",
+        "IJRR17.Structured.passiveSafety_testNeeded",
+        "IJRR17.Structured.passiveFriendlySafety_testNeeded",
+        "IJRR17.Structured.passiveOrientationSafety_testNeeded",
+        "IJRR17.Structured.actualAcceleration_testNeeded",
+        "IJRR17.Structured.locationUncertainty_testNeeded",
+        "IJRR17.Structured.actuatorUncertainty_testNeeded",
+        "IJRR17.Structured.velocityUncertainty_testNeeded",
+        "IJRR17.Structured.asynchronous_testNeeded",
+        "IJRR17.Structured.multipleObstacles_testNeeded",
+        "IJRR17.Structured.waypoint_testNeeded",
+        "IJRR17.Structured.intersection_testNeeded"
+    ],
+    "permitted_axioms": [
+        "propext",
+        "Quot.sound",
+        "Classical.choice"
+    ],
+    "enable_nanoda": false
+}

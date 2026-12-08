@@ -1,5 +1,6 @@
 import CPSLib.Core.ODE
 import CPSLib.Tactic.ModelObligations
+import CPSLib.Tactic.ShowHPTemplate
 
 /-!
 # Hybrid models: definitions
@@ -66,6 +67,9 @@ import CPSLib.Tactic.ModelObligations
   the tactic of the same name, which follows a run of the environment that changes nothing) and
   `HybridModel.ControllerNeeded` (relaxing the controller, by default to any command, makes the
   model unsafe).
+- `HybridModel.CanReach`: whenever a situation arises on a run, the run can go on to a goal, e.g.
+  a guarded decision is taken. `Verified` does not see a decision that can never be taken: a test
+  that never passes removes runs, and fewer runs are still safe and may still continue.
 - Controller combinators: `Controller.withFallback` (an always-available decision next to a
   nominal controller), `Controller.withGuard` (only the decisions a guard permits),
   `Controller.observing` (sensing), `Controller.forEach` (one agent per member of a population)
@@ -75,8 +79,9 @@ This file holds only definitions, so that it can be read as the reference of the
 contains everything a claim about a model mentions. The theorems about these definitions are in
 `CPSLib.Stdlib.ModelFacts`, which imports this file. Models import that one.
 
-`#show_hp m` (in `CPSLib.Tactic.ShowHP`) prints the hybrid program of a model as imperative code;
-`#show_hp (detail := .model) m` writes out the values of the model's and the plant's fields.
+`#show_hp m` (in `CPSLib.Tactic.ShowHP`) prints the hybrid program of a model as imperative code,
+with the values of the model's and the plant's fields written out; `#show_hp (detail := .fields) m`
+keeps the fields by name.
 
 Worked examples: `CPSLib/Examples/FM11/Structured/` and `CPSLib/Examples/EMSOFT22/Structured/`,
 and `CPSLib/Examples/FM11/Extra/llcEventTime.lean`.
@@ -92,8 +97,11 @@ abbrev PosReal := { ε : ℝ // 0 < ε }
 /-! ## Building blocks -/
 
 /-- Physics. `K` is discrete state that is fixed during a flow and owned by the environment
-(modes, populations, disturbance inputs). `C` is the controller's command. -/
-structure Plant (K S C D : Type) where
+(modes, populations, disturbance inputs). `C` is the controller's command.
+
+`D` is the kind of dynamics a command selects. By default it is an ODE `S → S` on the state.
+Only dynamics that need more name it. A QODE also says which indices move, `Set I × (S → S)` -/
+structure Plant (K S C : Type) (D : Type := S → S) where
   dynamics : K → C → D
   /-- Where the physics is valid, e.g. `0 ≤ v`. -/
   domain : K → S → Prop := fun _ _ => True
@@ -172,7 +180,7 @@ def program (h : HybridModel plant) (x : Config K C S) : SetM (Config K C S) := 
     k ← h.environment k s
     c ← h.controller k c s t
     s := h.reset k c s
-    let mut d := 0
+    let mut d : ℝ := 0
     (s, d) ← h.flow k c s d
     let m ← choose ℕ
     for _ in [:m] do
@@ -180,6 +188,9 @@ def program (h : HybridModel plant) (x : Config K C S) : SetM (Config K C S) := 
       (s, d) ← h.flow k c s d
     t := t + d
   return ⟨k, c, s, t⟩
+
+-- `#show_hp` prints the loop of a model from this source text.
+attribute [show_hp_template] program
 
 /-- The flow of one cycle under command `c`: a first segment from the decision, then any number
 of interrupts, each followed by another segment. It returns the context, the state and the time
@@ -286,6 +297,23 @@ structure ControllerNeeded (h : HybridModel plant) (pre post : Config K C S → 
     controller := relaxed
     controller_total := fun k c s t => (h.controller_total k c s t).mono (relaxes k c s t) } :
       HybridModel plant) x), ¬ post y
+
+/-- What the model can still do: whenever `trigger` holds on a run from `pre`, the run can go on
+and reach `goal`; and `trigger` holds on some run from `pre`. A test or an evolution domain can
+make a decision impossible, and `Verified` does not notice: a run that never takes a decision
+neither stops nor breaks safety. A claim per guarded decision rules this out, with the situation
+in which the guard should pass as `trigger` and the decision as `goal`.
+- `reaches`: from every configuration of a run from `pre` where `trigger` holds, some run reaches
+  `goal`. It may take several cycles, e.g. a flow that first has to reach the guard.
+- `occurs`: `trigger` holds on some run from `pre`, so `reaches` is not vacuous. With `reaches`
+  it gives a run from `pre` that reaches `goal` (`CanReach.exists_run`).
+
+Which decisions matter, and when they should be possible, is the claim's choice: the model
+cannot know which of its decisions are meant to be taken. -/
+structure CanReach (h : HybridModel plant) (pre trigger goal : Config K C S → Prop) : Prop where
+  reaches : ∀ x, pre x → ∀ y ∈ SetM.run (h.program x), trigger y →
+    ∃ z ∈ SetM.run (h.program y), goal z
+  occurs : ∃ x, pre x ∧ ∃ y ∈ SetM.run (h.program x), trigger y
 
 end HybridModel
 

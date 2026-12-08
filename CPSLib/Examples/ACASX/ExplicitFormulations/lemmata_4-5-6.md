@@ -79,7 +79,7 @@ Two changes are equivalent normalizations under the theorem assumptions:
 - Bounds 15/16 use the model's switching-time partition; both height formulas
   agree at the switch.
 - `v + w * maxI v w vup` equals `w * max (w * vup) (w * v)` for `(w = -1 ∨ w = 1)`, proved
-  by `Scalar.upper_speed` in the [base proof](../Proof.lean).
+  by `Scalar.upper_speed` in the [shared lemmas](../Lemmas.lean).
 
 Lemma 5's upper follow-up uses the upper endpoint, reversed sense, and `vupEx`,
 resolving the printed statement's ambiguous lower-target subscript. The same

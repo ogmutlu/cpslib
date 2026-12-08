@@ -9,6 +9,8 @@ Use `--output DIR` to export accepted executions of the exact Q program as JSON.
 Choices below are actual HP iterations, rather than a numerical sampling grid.
 -/
 
+open ACASX.Direct
+
 namespace ACASX.Extra.Immediate.Simulation
 
 /-! ## Visualization expressions

@@ -28,16 +28,25 @@ name = "CPSLib"
 [[lean_lib]]
 name = "CPSLibCaseStudies"
 roots = [
-  "CPSLib.Examples.FM09.Model",
-  "CPSLib.Examples.FM09.Challenge",
+  "CPSLib.Examples.FM09.Defs",
+  "CPSLib.Examples.FM09.Direct.Model",
+  "CPSLib.Examples.FM09.Direct.Challenge",
+  "CPSLib.Examples.FM09.Structured.Model",
+  "CPSLib.Examples.FM09.Structured.Challenge",
+  "CPSLib.Examples.FM09.Structured.Sanity.Challenge",
   "CPSLib.Examples.FM11.Defs",
   "CPSLib.Examples.FM11.Direct.Model",
   "CPSLib.Examples.FM11.Direct.Challenge",
   "CPSLib.Examples.FM11.Structured.Model",
   "CPSLib.Examples.FM11.Structured.Challenge",
+  "CPSLib.Examples.FM11.Structured.Sanity.Challenge",
   "CPSLib.Examples.FM11.Extra.llcEventTime",
   "CPSLib.Examples.FM11.Extra.llcEquivalence",
   "CPSLib.Examples.FM11.Extra.ghcEvent",
-  "CPSLib.Examples.ACASX.Model",
-  "CPSLib.Examples.ACASX.Challenge"
+  "CPSLib.Examples.ACASX.Defs",
+  "CPSLib.Examples.ACASX.Direct.Model",
+  "CPSLib.Examples.ACASX.Direct.Challenge",
+  "CPSLib.Examples.ACASX.Structured.Model",
+  "CPSLib.Examples.ACASX.Structured.Challenge",
+  "CPSLib.Examples.ACASX.Structured.Sanity.Challenge"
 ]

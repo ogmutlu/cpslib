@@ -1,6 +1,6 @@
 ---
 name: cpslib
-description: Formalize a cyber-physical systems case study in CPSLib and prove it. Covers the case-study layout (Defs, Lemmas, Direct, Structured, Extra, DEVIATIONS.md), writing models and claims, proving them, and checking the result with Lean Comparator. Use when adding, restructuring, modelling or proving anything under CPSLib/Examples. Not for general Lean or Mathlib work.
+description: Formalize a cyber-physical systems case study in CPSLib and prove it. Covers the case-study layout (Defs, Lemmas, Direct, Structured, Structured/Sanity, Extra, DEVIATIONS.md), writing models and claims, proving them, and checking the result with Lean Comparator. Use when adding, restructuring, modelling or proving anything under CPSLib/Examples. Not for general Lean or Mathlib work.
 ---
 
 # CPSLib case studies
@@ -14,9 +14,12 @@ Reference case studies, in this order:
 - `CPSLib/Examples/EMSOFT22/`: the full layout, with `DEVIATIONS.md` and a time-triggered model.
 - `CPSLib/Examples/FM11/`: quantified dynamics, intrinsic contracts, an event-triggered model
   and a refinement between two models.
+- `CPSLib/Examples/FM09/`: triggered models whose evolution domain depends on the command, the
+  environment as pilots, a command that is the phase of a maneuver (FTRM), and `CanReach`
+  claims for a `Verified` model and for one that is only safe.
 
 Read the files of one of them before writing a new file of the same kind. Older case studies
-(FM09, ACASX, IJRR17, and the small examples) keep `Model.lean`, `Challenge.lean` and `Proof.lean`
+(the small examples) keep `Model.lean`, `Challenge.lean` and `Proof.lean`
 directly in their folder. Leave their layout alone unless asked to restructure them.
 
 ## Layout
@@ -36,6 +39,10 @@ CPSLib/Examples/NAME/
     Challenge.lean
     Proof.lean
     config.json
+    Sanity/          claims that the structured model is not vacuous
+      Challenge.lean
+      Proof.lean
+      config.json
   Extra/             anything else: derivations, ablations, equivalences, counterexamples
 ```
 
@@ -46,29 +53,38 @@ CPSLib/Examples/NAME/
 | `*/Model.lean` | Programs or models. No claim, no `sorry` | `Defs` | `NAME.Direct`, `NAME.Structured` |
 | `*/Challenge.lean` | The spec predicates and the claims, each `:= sorry` | its `Model` | same as its model |
 | `*/Proof.lean` | The same predicates and claims, proved | its `Model`, `Lemmas` | same as its model |
+| `Structured/Sanity/Challenge.lean` | `CanReach` and `ControllerNeeded` claims, their predicates and relaxed controllers, each claim `:= sorry` | `Structured/Challenge` | `NAME.Structured` |
+| `Structured/Sanity/Proof.lean` | The same, proved, with the lemmas only they use | `Structured/Proof` | `NAME.Structured` |
 | `Extra/*.lean` | Results outside the claims | whatever it needs | `NAME.Topic` |
 
 Rules that follow from how Comparator judges:
 
 - `Proof.lean` never imports `Challenge.lean`. It repeats the spec predicates and the theorem
   statements word for word, under the same namespace and names.
-- Everything a claim mentions, other than the spec predicates, is defined once, in `Model.lean`
-  or `Defs.lean`, so both files refer to the same constants. A program written out in both
-  files can be rejected even when the text is the same (see Checking).
+- `Sanity/Challenge.lean` imports `Structured/Challenge.lean` and uses its spec predicates.
+  `Sanity/Proof.lean` imports `Structured/Proof.lean`, which repeats them, and repeats only the
+  predicates and relaxed controllers that `Sanity/Challenge.lean` adds.
+- Everything a claim mentions, other than the spec predicates and the relaxed controllers of
+  `ControllerNeeded` claims, is defined once, in `Model.lean` or `Defs.lean`, so both files
+  refer to the same constants. A program written out in both files can be rejected even when
+  the text is the same (see Checking).
 - `config.json` lists the challenge module, the proof module (as `solution_module`), the full
   names of the claims, and the permitted axioms `propext`, `Quot.sound`, `Classical.choice`.
 
 `Direct` and `Structured` are two formulations of one system. `Direct` stays as close to the
 paper as Lean allows, so a reader can compare it line by line. `Structured` may claim more:
-a `Verified` claim also says that runs continue. Each difference between the two is written in
+a `Verified` claim also says that runs continue, and `Structured/Sanity/` claims that the model
+is not vacuous: its guarded decisions can be taken (`CanReach`) and its tests are needed
+(`ControllerNeeded`). Each difference between the two is written in
 the header of `Structured/Model.lean` and in `DEVIATIONS.md`. What both formulations use goes
 to `Defs.lean`, controllers and dynamics included (FM11: `l_ctrl`, `f_ctrl`, `dyn`). A theorem
 that relates a structured model to a direct program goes to `Extra/`
 (`FM11/Extra/llcEquivalence.lean`).
 
-A new case study is registered in `CPSLib.lean` (its `Proof` modules). If it should appear on
-the literate site, its `Defs`, `Model` and `Challenge` modules are also added to
-`CPSLibCaseStudies` in `lakefile.toml` and to `literate.toml`.
+A new case study is registered in `CPSLib.lean` (its `Proof` modules, `Sanity.Proof` included).
+If it should appear on the literate site, its `Defs`, `Model` and `Challenge` modules
+(`Sanity.Challenge` included) are also added to `CPSLibCaseStudies` in `lakefile.toml` and to
+`literate.toml`.
 
 ## Order of work
 
@@ -76,7 +92,9 @@ the literate site, its `Defs`, `Model` and `Challenge` modules are also added to
    `DEVIATIONS.md` with that row. The default is the artifact, since it is what was proved.
 2. `Defs.lean`: types, dynamics, the controller's estimates, the assumptions on constants.
 3. `Direct/Model.lean`, then `Direct/Challenge.lean`. See [modelling.md](modelling.md).
-4. `Structured/Model.lean`, then `Structured/Challenge.lean`.
+4. `Structured/Model.lean`, then `Structured/Challenge.lean`, then
+   `Structured/Sanity/Challenge.lean`: a `CanReach` claim per guarded decision and a
+   `ControllerNeeded` claim per test. See [modelling.md](modelling.md).
 5. Have the user read the models and the claims before proving. A claim that is proved and then
    found to be wrong costs more than the review.
 6. `Proof.lean` for each formulation, moving what both need into `Lemmas.lean`.
@@ -135,7 +153,8 @@ a file that imports it: a stale `.olean` gives stale errors.
 When a proof file has no errors:
 
 ```sh
-lake build CPSLib.Examples.NAME.Direct.Proof CPSLib.Examples.NAME.Structured.Proof
+lake build CPSLib.Examples.NAME.Direct.Proof CPSLib.Examples.NAME.Structured.Proof \
+  CPSLib.Examples.NAME.Structured.Sanity.Proof
 scripts/check-examples.sh CPSLib/Examples/NAME
 ```
 
@@ -152,4 +171,6 @@ type class instance or another auxiliary matcher. (`BouncingBall.prog` was such 
 proof's extra import changed the `NormedSpace ℝ ℝ` instance inside `evolve`.) Move the
 definition to `Model.lean` or `Defs.lean`. For the spec predicates, which have to be in both
 files, keep them first in `Proof.lean`, in the order of `Challenge.lean`, and built only from
-constants of the model.
+constants of the model. The same holds for the predicates and relaxed controllers of
+`Sanity/Proof.lean`. (IJRR17's `Structured/Proof.lean` once defined its spec predicates after
+an invariant with the same pattern match, so `Initial` reused the invariant's matcher.)

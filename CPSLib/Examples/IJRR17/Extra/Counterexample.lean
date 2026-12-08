@@ -1,4 +1,4 @@
-import CPSLib.Examples.IJRR17.Proof
+import CPSLib.Examples.IJRR17.Direct.Proof
 
 /-!
 # Counterexample to the Printed Journal Theorem 10
@@ -12,7 +12,7 @@ open CPSLib Std.WP
 set_option experimental.vcgen true
 set_option experimental.intrinsic true
 
-namespace IJRR17
+namespace IJRR17.Direct
 namespace Theorem10
 
 noncomputable def e₀ : Vec2 := !₂[1, 0]
@@ -156,4 +156,4 @@ theorem journal_claim_false : ¬(
   simp [infNorm] at h
 
 end Theorem10
-end IJRR17
+end IJRR17.Direct

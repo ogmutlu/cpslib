@@ -9,10 +9,10 @@ A continuous state can be a structure instead of a tuple, so that its components
 structure Ball where
   x : ℝ
   v : ℝ
-  deriving HPState
+  deriving ODEState
 ```
 
-`HPState S F` says that `S` is the tuple `F` of its fields, up to renaming: `toFields` and
+`ODEState S F` says that `S` is the tuple `F` of its fields, up to renaming: `toFields` and
 `ofFields` convert between the two. Everything a state needs is then read through the tuple, by the
 instances below:
 
@@ -24,16 +24,16 @@ instances below:
 Each applies exactly when the tuple has the corresponding instance, so a ball with `x v : ℝ` gets
 ODEs and a lane with `x v : Car → ℝ` gets quantified ODEs.
 
-`deriving HPState` (in `CPSLib.Tactic.DeriveState`) writes the `HPState` instance and one
+`deriving ODEState` (in `CPSLib.Tactic.DeriveState`) writes the `ODEState` instance and one
 continuity lemma per field for `fun_prop`. Then a structure state works with `evolve`,
 `ode_deriv`, `event_closed` and `controller_total` exactly as the tuple of its fields would.
 -/
 
 namespace CPSLib
 
-/-- A hybrid-program state with named fields: a structure `S` that is the tuple `F` of its
+/-- A state that ODEs evolve, with named fields: a structure `S` that is the tuple `F` of its
 fields, up to renaming. `F` is determined by `S`. -/
-class HPState (S : Type) (F : outParam Type) where
+class ODEState (S : Type) (F : outParam Type) where
   toFields : S → F
   ofFields : F → S
   ofFields_toFields : ∀ s, ofFields (toFields s) = s
@@ -65,9 +65,9 @@ abbrev IndexedDeriv.induced {I S F : Type} [IndexedDeriv I F] (f : S → F) : In
     IndexedDeriv.mono indices (fun τ => f (trajectory τ)) (f rhs) t h
   zero_duration indices st rhs := IndexedDeriv.zero_duration indices (f st) (f rhs)
 
-namespace HPState
+namespace ODEState
 
-variable {S F : Type} [HPState S F]
+variable {S F : Type} [ODEState S F]
 
 /-- An autonomous ODE on a state is the ODE on the tuple of its fields. -/
 instance evolvable [Evolvable (F → F) F] : Evolvable (S → S) S :=
@@ -85,6 +85,6 @@ instance indexedDeriv {I : Type} [IndexedDeriv I F] : IndexedDeriv I S :=
 instance topologicalSpace [TopologicalSpace F] : TopologicalSpace S :=
   TopologicalSpace.induced (toFields : S → F) inferInstance
 
-end HPState
+end ODEState
 
 end CPSLib

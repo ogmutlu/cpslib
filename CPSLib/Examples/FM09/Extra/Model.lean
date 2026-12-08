@@ -1,4 +1,4 @@
-import CPSLib.Examples.FM09.Model
+import CPSLib.Examples.FM09.Direct.Model
 
 noncomputable section
 
@@ -55,7 +55,8 @@ def ExitReadyPair (x₀ d₀ y₀ e₀ : Vec2) := fun (x, d, y, e) =>
 /-- The entry flight equations `F(-ω)` and `G(-ω)` (Fig. 10). -/
 def entryEvol (ω : ℝ) := evolve (flight (-ω) (-ω)) (fun _ => True)
 
-/-- Circular flight with the `do ... until` domain (Section 3 and Fig. 10). -/
+/-- Circular flight with the `do ... until` domain (Section 3 and Fig. 10). After an entry, this
+evolution stops before `ExitReadyPair` holds (`circ_f_never_ends`). -/
 def circEvol (ω : ℝ) (x₀ d₀ y₀ e₀ : Vec2) :=
   evolve
     (flight ω ω)
@@ -118,12 +119,15 @@ def ntrm (p : ℝ) (x d y e : Vec2) : SetM Result := do
   let m ← choose ℕ
   for _ in [:m] do
     (x, d, y, e) ← free p x d y e
-    let (ω, c) ← agree
+    let (ω, c) ← Direct.agree
     (d, e) := entry_n ω c x y
     (x, d, y, e) ← evolve (flight ω ω) (fun _ => True) (x, d, y, e)
   return { x, y }
 
-/-- Two-aircraft FTRM (Fig. 10), without the final far-separation test. -/
+/-- Two-aircraft FTRM (Fig. 10), without the final far-separation test.
+Its circle never passes the exit-readiness test after an entry (`circ_f_never_ends`), so from
+equal speeds every run completes zero iterations. `Direct` uses the circle of the paper's
+KeYmaera X model (`FTRM.key`) instead. -/
 def ftrm (p r : ℝ) (x d y e : Vec2) : SetM FtrmPairResult := do
   let mut (x, d, y, e) := (x, d, y, e)
   let mut r := r

@@ -8,15 +8,7 @@ These corollaries cover imperfect trajectories and instantaneous velocity contro
 
 open CPSLib
 
-namespace IJRR17
-
-/-- The robot's heading is a unit vector. -/
-@[reducible]
-def UnitDirection (dir : Vec2) : Prop := ‖dir‖ = 1
-
-/-- Bounds shared by archive Theorems 1--9. `Ω` only bounds steering choices. -/
-@[reducible]
-def Bounds (A b Vobs ε : ℝ) : Prop := 0 ≤ A ∧ 0 < b ∧ 0 ≤ Vobs ∧ 0 < ε
+namespace IJRR17.Direct
 
 /-- The robot is stopped, apart from the obstacle, with a unit heading: the initial state of
 archive Theorems 1, 2 and 5--9. -/
@@ -71,4 +63,4 @@ theorem dynamicWindowPOS_velocity_safe :
             (res.visible = false ∧ |res.β| < γ) := sorry
 
 
-end IJRR17
+end IJRR17.Direct

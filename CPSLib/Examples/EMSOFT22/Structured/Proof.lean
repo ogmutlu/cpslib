@@ -27,12 +27,12 @@ noncomputable section
 
 /-- The train is strictly before the end of its movement authority `e`. -/
 def WithinAuthority (e : ℝ) : TrainState → Prop
-  | (p, _, _) => 0 < e - p
+  | { p, .. } => 0 < e - p
 
 /-- The train moves forward with released air brakes, and braking now it stops before `e`
 according to the braking distance `brakeDist`. -/
 def Initial (brakeDist : ℝ → ℝ) (e : ℝ) : TrainState → Prop
-  | (p, v, ab) => 0 ≤ v ∧ ab = 0 ∧ brakeDist v < e - p
+  | { p, v, ab } => 0 ≤ v ∧ ab = 0 ∧ brakeDist v < e - p
 
 /-! ## Safety
 
@@ -55,16 +55,16 @@ The facts about braking distances and track bounds that do not involve the model
 
 /-- The conservative braking margin of Theorems IV.1 and V.1. -/
 def ConservativeInvariant (params : Parameters) (e : ℝ) : TrainState → Prop
-  | (p, v, ab) => 0 ≤ v ∧ ab ≤ 0 ∧ v ^ 2 + 2 * (params.bmax - params.ms) * (p - e) < 0
+  | { p, v, ab } => 0 ≤ v ∧ ab ≤ 0 ∧ v ^ 2 + 2 * (params.bmax - params.ms) * (p - e) < 0
 
 /-- The air-brake margin of Theorems V.2 and V.3. -/
 def AirInvariant (params : Parameters) (e : ℝ) : TrainState → Prop
-  | (p, v, ab) => 0 ≤ v ∧ ab ≤ 0 ∧ brakeDistAir params v (max ab params.abmax) + p - e < 0
+  | { p, v, ab } => 0 ≤ v ∧ ab ≤ 0 ∧ brakeDistAir params v (max ab params.abmax) + p - e < 0
 
 /-! ### The decisions -/
 
 /-- A decision drives after a passed stopping test, brakes, or holds a stopped train. -/
-private theorem decision_cases (params : Parameters) (stopDist : ℝ → ℝ → ℝ) (e p v : ℝ)
+theorem decision_cases (params : Parameters) (stopDist : ℝ → ℝ → ℝ) (e p v : ℝ)
     (c : Decision) (hc : c ∈ SetM.run (trainController params stopDist e p v)) :
     (∃ al, c = .drive al ∧ stopDist p v < e - p ∧ -params.bmax ≤ al ∧ al < params.amax) ∨
       c = .brake ∨ (c = .hold ∧ v = 0) := by
@@ -79,11 +79,11 @@ private theorem hold_staysIn (params : Parameters) (track : Track) (region : Tra
     (trainPlant params track).StaysIn region period () .hold s := by
   obtain ⟨p₀, v₀, ab₀⟩ := s
   unfold Plant.StaysIn
-  refine dC (dIeq (fun ((p, v, ab), _) => (p - p₀) ^ 2 + (v - v₀) ^ 2 + (ab - ab₀) ^ 2)
+  refine dC (dIeq (fun ({ p, v, ab }, _) => (p - p₀) ^ 2 + (v - v₀) ^ 2 + (ab - ab₀) ^ 2)
     (fun _ => 0) ?_ ?_ ?_) ?_
   · ode_deriv [trainPlant]
   · rintro ⟨⟨p, v, ab⟩, t⟩ ⟨hs, -⟩
-    simp only [Prod.mk.injEq] at hs
+    simp only [TrainState.mk.injEq] at hs
     obtain ⟨rfl, rfl, rfl⟩ := hs
     simp
   · intro _ _
@@ -102,9 +102,9 @@ private theorem hold_staysIn (params : Parameters) (track : Track) (region : Tra
 private theorem trainModel_safety (params : Parameters) (track : Track) (hT : 0 < params.T)
     (stopDist : ℝ → ℝ → ℝ) (e : ℝ) (inv : TrainState → Prop)
     (hBrake : ∀ s, inv s → (trainPlant params track).StaysIn inv ⟨params.T, hT⟩ () .brake s)
-    (hDrive : ∀ p v ab, inv (p, v, ab) → stopDist p v < e - p → ∀ al, -params.bmax ≤ al →
+    (hDrive : ∀ p v ab, inv ⟨p, v, ab⟩ → stopDist p v < e - p → ∀ al, -params.bmax ≤ al →
       al < params.amax →
-        (trainPlant params track).StaysIn inv ⟨params.T, hT⟩ () (.drive al) (p, v, 0)) :
+        (trainPlant params track).StaysIn inv ⟨params.T, hT⟩ () (.drive al) ⟨p, v, 0⟩) :
     (trainModel params track hT stopDist e).Safety (fun _ _ s => inv s) where
   controller := by
     rintro ⟨⟩ c ⟨p, v, ab⟩ t hInv c' hc'
@@ -125,21 +125,21 @@ private theorem conservative_braking (params : Parameters) (track : Track) (e : 
   obtain ⟨-, hab₀, hMargin₀⟩ := hInv
   have hm := hB.2.2.2.2.2.2.2.2.1
   unfold Plant.StaysIn
-  refine dC (dIle (fun ((_, _, ab), _) => ab) (fun _ => params.mp) ?_ ?_ ?_) ?_
+  refine dC (dIle (fun ({ ab, .. }, _) => ab) (fun _ => params.mp) ?_ ?_ ?_) ?_
   · ode_deriv [trainPlant, trainODE]
   · rintro ⟨⟨p, v, ab⟩, t⟩ ⟨hs, -⟩
-    simp only [Prod.mk.injEq] at hs
+    simp only [TrainState.mk.injEq] at hs
     obtain ⟨rfl, rfl, rfl⟩ := hs
     exact hab₀
   · intro _ _
     exact hm.le
-  refine dC (dIlt (fun ((p, v, _), _) => v ^ 2 + 2 * (params.bmax - params.ms) * (p - e))
-      (fun ((p, v, ab), _) => 2 * v *
+  refine dC (dIlt (fun ({ p, v, .. }, _) => v ^ 2 + 2 * (params.bmax - params.ms) * (p - e))
+      (fun ({ p, v, ab }, _) => 2 * v *
         acceleration params track (-params.bmax + max ab params.abmax) p v +
           2 * (params.bmax - params.ms) * v) ?_ ?_ ?_) ?_
   · ode_deriv [trainPlant, trainODE]
   · rintro ⟨⟨p, v, ab⟩, t⟩ ⟨hs, -⟩
-    simp only [Prod.mk.injEq] at hs
+    simp only [TrainState.mk.injEq] at hs
     obtain ⟨rfl, rfl, rfl⟩ := hs
     exact hMargin₀
   · rintro ⟨⟨p, v, ab⟩, t⟩ ⟨⟨-, hv⟩, hab⟩
@@ -161,14 +161,14 @@ private theorem free_bounds (params : Parameters) (track : Track) (al c p₀ v�
     (hbound : ∀ p v, 0 ≤ v → acceleration params track al p v ≤ c) :
     Ensures (evolve ((trainPlant params track).dynamics () (.drive al), timeODE)
         (fun (s, t) => t ≤ (period : ℝ) ∧ (trainPlant params track).domain () s))
-      (fun (s, t) => s = (p₀, v₀, 0) ∧ t = 0)
-      (fun ((p, v, ab), t) => ab = 0 ∧ 0 ≤ t ∧ t ≤ period ∧ 0 ≤ v ∧ v ≤ v₀ + c * t ∧
+      (fun (s, t) => s = ⟨p₀, v₀, 0⟩ ∧ t = 0)
+      (fun ({ p, v, ab }, t) => ab = 0 ∧ 0 ≤ t ∧ t ≤ period ∧ 0 ≤ v ∧ v ≤ v₀ + c * t ∧
         p ≤ p₀ + v₀ * t + c / 2 * t ^ 2) := by
   have hStart : ∀ st : TrainState × ℝ,
-      (fun ((s, t) : TrainState × ℝ) => s = (p₀, v₀, 0) ∧ t = 0) st → st = ((p₀, v₀, 0), 0) := by
+      (fun ((s, t) : TrainState × ℝ) => s = ⟨p₀, v₀, 0⟩ ∧ t = 0) st → st = (⟨p₀, v₀, 0⟩, 0) := by
     rintro ⟨s, t⟩ ⟨rfl, rfl⟩
     rfl
-  refine dC (dIeq (fun ((_, _, ab), _) => ab) (fun _ => 0) ?_ ?_ ?_) ?_
+  refine dC (dIeq (fun ({ ab, .. }, _) => ab) (fun _ => 0) ?_ ?_ ?_) ?_
   · ode_deriv [trainPlant, trainODE]
   · intro st hst
     rw [hStart st hst]
@@ -180,8 +180,8 @@ private theorem free_bounds (params : Parameters) (track : Track) (al c p₀ v�
     rw [hStart st hst]
   · intro _ _
     norm_num
-  refine dC (dIle (fun ((_, v, _), t) => v - v₀ - c * t)
-    (fun ((p, v, ab), _) => acceleration params track (al + max ab params.abmax) p v - c)
+  refine dC (dIle (fun ({ v, .. }, t) => v - v₀ - c * t)
+    (fun ({ p, v, ab }, _) => acceleration params track (al + max ab params.abmax) p v - c)
       ?_ ?_ ?_) ?_
   · ode_deriv [trainPlant, trainODE]
   · intro st hst
@@ -194,8 +194,8 @@ private theorem free_bounds (params : Parameters) (track : Track) (al c p₀ v�
     dsimp only
     rw [max_eq_left habmax, add_zero]
     linarith [hbound p v hv]
-  refine dC (dIle (fun ((p, _, _), t) => p - p₀ - v₀ * t - c / 2 * t ^ 2)
-    (fun ((_, v, _), t) => v - v₀ - c * t) ?_ ?_ ?_) ?_
+  refine dC (dIle (fun ({ p, .. }, t) => p - p₀ - v₀ * t - c / 2 * t ^ 2)
+    (fun ({ v, .. }, t) => v - v₀ - c * t) ?_ ?_ ?_) ?_
   · ode_deriv [trainPlant, trainODE, timeODE]
   · intro st hst
     rw [hStart st hst]
@@ -215,7 +215,7 @@ private theorem conservative_free (params : Parameters) (track : Track) (hT : 0 
     (hguard : v₀ * params.T + c / 2 * params.T ^ 2 +
       brakeDistConservative params (v₀ + c * params.T) < e - p₀) :
     (trainPlant params track).StaysIn (ConservativeInvariant params e) ⟨params.T, hT⟩ ()
-      (.drive al) (p₀, v₀, 0) := by
+      (.drive al) ⟨p₀, v₀, 0⟩ := by
   unfold Plant.StaysIn
   refine dC (free_bounds params track al c p₀ v₀ ⟨params.T, hT⟩ hB.2.2.2.2.2.2.2.1.le hbound) ?_
   apply dW
@@ -227,16 +227,16 @@ private theorem conservative_free (params : Parameters) (track : Track) (hT : 0 
 the speed is at least `v₀`. -/
 private theorem speed_bound (params : Parameters) (track : Track) (al : ℝ)
     (domain pre : TrainState × ℝ → Prop) (v₀ q : ℝ) (hq : 0 ≤ q)
-    (hpre : ∀ st : TrainState × ℝ, pre st → 0 ≤ st.2 ∧ st.1.2.1 ≤ v₀ + q * st.2)
-    (hbound : ∀ st : TrainState × ℝ, domain st → v₀ ≤ st.1.2.1 →
-      acceleration params track (al + max st.1.2.2 params.abmax) st.1.1 st.1.2.1 ≤ q) :
+    (hpre : ∀ st : TrainState × ℝ, pre st → 0 ≤ st.2 ∧ st.1.v ≤ v₀ + q * st.2)
+    (hbound : ∀ st : TrainState × ℝ, domain st → v₀ ≤ st.1.v →
+      acceleration params track (al + max st.1.ab params.abmax) st.1.p st.1.v ≤ q) :
     Ensures (evolve (trainODE params track al 0, timeODE) domain) pre
-      (fun ((_, v, _), t) => v ≤ v₀ + q * t) := by
+      (fun ({ v, .. }, t) => v ≤ v₀ + q * t) := by
   intro initial hinit final hfinal
   obtain ⟨d, hd, path, hevol, rfl⟩ := (mem_evolve_iff _ _ _ _).mp hfinal
-  have hv : ∀ t ∈ Set.Icc (0 : ℝ) d, HasDerivWithinAt (fun t => (path t).1.2.1)
-      (acceleration params track (al + max (path t).1.2.2 params.abmax) (path t).1.1
-        (path t).1.2.1) (Set.Icc 0 d) t :=
+  have hv : ∀ t ∈ Set.Icc (0 : ℝ) d, HasDerivWithinAt (fun t => (path t).1.v)
+      (acceleration params track (al + max (path t).1.ab params.abmax) (path t).1.p
+        (path t).1.v) (Set.Icc 0 d) t :=
     fun t ht => OdeDeriv.hasDerivWithinAt_fst (OdeDeriv.hasDerivWithinAt_snd (hevol.2.2.1 t ht))
   have hClock : ∀ t ∈ Set.Icc (0 : ℝ) d,
       HasDerivWithinAt (fun t => (path t).2 - t) 0 (Set.Icc 0 d) t := by
@@ -252,7 +252,7 @@ private theorem speed_bound (params : Parameters) (track : Track) (al : ℝ)
     (fun t ht hle => hbound (path t) (hevol.2.1 t ht) hle)
   rw [hStart] at hTime
   simp only [sub_zero] at hTime
-  change (path d).1.2.1 ≤ v₀ + q * (path d).2
+  change (path d).1.v ≤ v₀ + q * (path d).2
   rw [show (path d).2 = initial.2 + d by linarith]
   exact hVel
 
@@ -270,8 +270,8 @@ private theorem track_free (params : Parameters) (track : Track)
         acceleration params track al p v ≤ q) :
     Ensures (evolve ((trainPlant params track).dynamics () (.drive al), timeODE)
         (fun (s, t) => t ≤ params.T ∧ (trainPlant params track).domain () s))
-      (fun (s, t) => s = (p₀, v₀, 0) ∧ t = 0)
-      (fun ((p, v, ab), t) => ab = 0 ∧ 0 ≤ t ∧ t ≤ params.T ∧ 0 ≤ v ∧ v ≤ v₀ + q * t ∧
+      (fun (s, t) => s = ⟨p₀, v₀, 0⟩ ∧ t = 0)
+      (fun ({ p, v, ab }, t) => ab = 0 ∧ 0 ≤ t ∧ t ≤ params.T ∧ 0 ≤ v ∧ v ≤ v₀ + q * t ∧
         p ≤ p₀ + v₀ * t + c / 2 * t ^ 2) := by
   obtain ⟨hB, -, -, hh, -, hcc, -, hslope, hcurve⟩ := hT
   have hms := hB.2.2.2.2.1
@@ -282,10 +282,10 @@ private theorem track_free (params : Parameters) (track : Track)
     dsimp [baseUpperVelocity]
     positivity
   have hStart : ∀ st : TrainState × ℝ,
-      (fun ((s, t) : TrainState × ℝ) => s = (p₀, v₀, 0) ∧ t = 0) st → st = ((p₀, v₀, 0), 0) := by
+      (fun ((s, t) : TrainState × ℝ) => s = ⟨p₀, v₀, 0⟩ ∧ t = 0) st → st = (⟨p₀, v₀, 0⟩, 0) := by
     rintro ⟨s, t⟩ ⟨rfl, rfl⟩
     rfl
-  refine dC (dIeq (fun ((_, _, ab), _) => ab) (fun _ => 0) ?_ ?_ ?_) ?_
+  refine dC (dIeq (fun ({ ab, .. }, _) => ab) (fun _ => 0) ?_ ?_ ?_) ?_
   · ode_deriv [trainPlant, trainODE]
   · intro st hst
     rw [hStart st hst]
@@ -298,8 +298,8 @@ private theorem track_free (params : Parameters) (track : Track)
   · intro _ _
     norm_num
   -- The conservative speed bound.
-  refine dC (dIle (fun ((_, v, _), t) => v - v₀ - (params.amax + params.ms) * t)
-    (fun ((p, v, ab), _) =>
+  refine dC (dIle (fun ({ v, .. }, t) => v - v₀ - (params.amax + params.ms) * t)
+    (fun ({ p, v, ab }, _) =>
       acceleration params track (al + max ab params.abmax) p v - (params.amax + params.ms))
       ?_ ?_ ?_) ?_
   · ode_deriv [trainPlant, trainODE]
@@ -314,7 +314,7 @@ private theorem track_free (params : Parameters) (track : Track)
     rw [max_eq_left hmax.le, add_zero]
     linarith [acceleration_base_le params track hB al p v hv]
   -- The train stays between `p₀` and `p₀ + baseUpperVelocity * t`.
-  refine dC (dIle (fun ((p, _, _), _) => p₀ - p) (fun ((_, v, _), _) => -v) ?_ ?_ ?_) ?_
+  refine dC (dIle (fun ({ p, .. }, _) => p₀ - p) (fun ({ v, .. }, _) => -v) ?_ ?_ ?_) ?_
   · ode_deriv [trainPlant, trainODE]
   · intro st hst
     rw [hStart st hst]
@@ -323,8 +323,8 @@ private theorem track_free (params : Parameters) (track : Track)
     change 0 ≤ v at hv
     dsimp only
     linarith
-  refine dC (dIle (fun ((p, _, _), t) => p - p₀ - baseUpperVelocity params v₀ * t)
-    (fun ((_, v, _), _) => v - baseUpperVelocity params v₀) ?_ ?_ ?_) ?_
+  refine dC (dIle (fun ({ p, .. }, t) => p - p₀ - baseUpperVelocity params v₀ * t)
+    (fun ({ v, .. }, _) => v - baseUpperVelocity params v₀) ?_ ?_ ?_) ?_
   · ode_deriv [trainPlant, trainODE]
   · intro st hst
     rw [hStart st hst]
@@ -349,8 +349,8 @@ private theorem track_free (params : Parameters) (track : Track)
     rw [max_eq_left hmax.le, add_zero]
     exact hacc p v hle hs' hc'
   -- The position bound for `c`.
-  refine dC (dIle (fun ((p, _, _), t) => p - p₀ - v₀ * t - c / 2 * t ^ 2)
-    (fun ((_, v, _), t) => v - v₀ - c * t) ?_ ?_ ?_) ?_
+  refine dC (dIle (fun ({ p, .. }, t) => p - p₀ - v₀ * t - c / 2 * t ^ 2)
+    (fun ({ v, .. }, t) => v - v₀ - c * t) ?_ ?_ ?_) ?_
   · ode_deriv [trainPlant, trainODE, timeODE]
   · intro st hst
     rw [hStart st hst]
@@ -369,7 +369,7 @@ private theorem slope_free (params : Parameters) (track : Track) (hT : 0 < param
     (hBounds : TrackBounds params track) (al p₀ v₀ : ℝ) (hal : al ≤ params.amax) (hv₀ : 0 ≤ v₀)
     (hguard : stopDistSlope params track p₀ v₀ < e - p₀) :
     (trainPlant params track).StaysIn (ConservativeInvariant params e) ⟨params.T, hT⟩ ()
-      (.drive al) (p₀, v₀, 0) := by
+      (.drive al) ⟨p₀, v₀, 0⟩ := by
   have hB := hBounds.1
   set c := upperAcceleration params track p₀ v₀ with hc_def
   have hc := upperAcceleration_pos params track hBounds p₀ v₀ hv₀
@@ -402,7 +402,7 @@ theorem conservative_safe (params : Parameters) (track : Track) (hT : 0 < params
   rintro ⟨k, c, ⟨p, v, ab⟩, t⟩ ⟨hv, hab, hMargin⟩ y hy
   have hd : 0 < 2 * (params.bmax - params.ms) := by positivity
   have hm := (div_lt_iff₀ hd).mp hMargin
-  have hInv := hSafety.ensures ⟨k, c, (p, v, ab), t⟩ ⟨hv, hab.le, by nlinarith⟩ y hy
+  have hInv := hSafety.ensures ⟨k, c, ⟨p, v, ab⟩, t⟩ ⟨hv, hab.le, by nlinarith⟩ y hy
   obtain ⟨k', c', ⟨p', v', ab'⟩, t'⟩ := y
   obtain ⟨-, -, hm'⟩ := hInv
   change 0 < e - p'
@@ -423,7 +423,7 @@ theorem slope_safe (params : Parameters) (track : Track) (hT : 0 < params.T) (e 
   rintro ⟨k, c, ⟨p, v, ab⟩, t⟩ ⟨hv, hab, hMargin⟩ y hy
   have hd : 0 < 2 * (params.bmax - params.ms) := by positivity
   have hm := (div_lt_iff₀ hd).mp hMargin
-  have hInv := hSafety.ensures ⟨k, c, (p, v, ab), t⟩ ⟨hv, hab.le, by nlinarith⟩ y hy
+  have hInv := hSafety.ensures ⟨k, c, ⟨p, v, ab⟩, t⟩ ⟨hv, hab.le, by nlinarith⟩ y hy
   obtain ⟨k', c', ⟨p', v', ab'⟩, t'⟩ := y
   obtain ⟨-, -, hm'⟩ := hInv
   change 0 < e - p'
@@ -434,20 +434,20 @@ theorem slope_safe (params : Parameters) (track : Track) (hT : 0 < params.T) (e 
 /-- Braking while the air brakes build up (`abmax ≤ ab`) keeps the air-brake margin. -/
 private theorem air_ramp_braking (params : Parameters) (track : Track) (e : ℝ)
     (domain : TrainState × ℝ → Prop) (hB : Bounds params track)
-    (hdom : ∀ st : TrainState × ℝ, domain st → 0 ≤ st.1.2.1 ∧ params.abmax ≤ st.1.2.2) :
+    (hdom : ∀ st : TrainState × ℝ, domain st → 0 ≤ st.1.v ∧ params.abmax ≤ st.1.ab) :
     Ensures (evolve (trainODE params track (-params.bmax) params.mp, timeODE) domain)
       (fun (s, _) => AirInvariant params e s) (fun (s, _) => AirInvariant params e s) := by
   have hb := hB.2.2.2.2.2.2.1
   have hm := hB.2.2.2.2.2.2.2.2.1
   have hmax := hB.2.2.2.2.2.2.2.1
-  refine dC (dIle (fun ((_, _, ab), _) => ab) (fun _ => params.mp) ?_ ?_ ?_) ?_
+  refine dC (dIle (fun ({ ab, .. }, _) => ab) (fun _ => params.mp) ?_ ?_ ?_) ?_
   · ode_deriv [trainODE]
   · rintro ⟨⟨p, v, ab⟩, t⟩ ⟨-, hab, -⟩
     exact hab
   · intro _ _
     exact hm.le
-  refine dC (dIlt (fun ((p, v, ab), _) => brakeDistAir params v (max ab params.abmax) + p - e)
-    (fun ((p, v, ab), _) => Braking.speedGradient params v ab *
+  refine dC (dIlt (fun ({ p, v, ab }, _) => brakeDistAir params v (max ab params.abmax) + p - e)
+    (fun ({ p, v, ab }, _) => Braking.speedGradient params v ab *
       acceleration params track (-params.bmax + max ab params.abmax) p v +
         Braking.airGradient params v ab * params.mp + v) ?_ ?_ ?_) ?_
   · intro path interval hODE hDomain t ht
@@ -481,15 +481,15 @@ private theorem air_ramp_braking (params : Parameters) (track : Track) (e : ℝ)
 /-- Braking with saturated air brakes (`ab ≤ abmax`) keeps the air-brake margin. -/
 private theorem air_saturated_braking (params : Parameters) (track : Track) (e : ℝ)
     (domain : TrainState × ℝ → Prop) (hB : Bounds params track)
-    (hdom : ∀ st : TrainState × ℝ, domain st → 0 ≤ st.1.2.1 ∧ st.1.2.2 ≤ params.abmax) :
+    (hdom : ∀ st : TrainState × ℝ, domain st → 0 ≤ st.1.v ∧ st.1.ab ≤ params.abmax) :
     Ensures (evolve (trainODE params track (-params.bmax) params.mp, timeODE) domain)
       (fun (s, _) => AirInvariant params e s) (fun (s, _) => AirInvariant params e s) := by
   have hb := hB.2.2.2.2.2.2.1
   have hm := hB.2.2.2.2.2.2.2.2.1
   have hmax := hB.2.2.2.2.2.2.2.1
   have hfull : 0 < params.bmax - params.ms - params.abmax := by linarith
-  refine dC (dIlt (fun ((p, v, ab), _) => brakeDistAir params v (max ab params.abmax) + p - e)
-    (fun ((p, v, ab), _) => 2 * v *
+  refine dC (dIlt (fun ({ p, v, ab }, _) => brakeDistAir params v (max ab params.abmax) + p - e)
+    (fun ({ p, v, ab }, _) => 2 * v *
       acceleration params track (-params.bmax + max ab params.abmax) p v /
         (2 * (params.bmax - params.ms - params.abmax)) + v) ?_ ?_ ?_) ?_
   · intro path interval hODE hDomain t ht
@@ -532,10 +532,10 @@ private theorem airBrake_along (params : Parameters) (track : Track)
     (hEvolution : IsEvolution path
       (Evolvable.denotation (trainODE params track (-params.bmax) params.mp, timeODE))
       domain s₀ d) :
-    ∀ t ∈ Set.Icc 0 d, (path t).1.2.2 = s₀.1.2.2 + params.mp * t := by
+    ∀ t ∈ Set.Icc 0 d, (path t).1.ab = s₀.1.ab + params.mp * t := by
   intro t ht
   have hRate : ∀ u ∈ Set.Icc (0 : ℝ) t,
-      HasDerivWithinAt (fun u => (path u).1.2.2 - params.mp * u) 0 (Set.Icc 0 t) u := by
+      HasDerivWithinAt (fun u => (path u).1.ab - params.mp * u) 0 (Set.Icc 0 t) u := by
     intro u hu
     have hInterval : Set.Icc (0 : ℝ) t ⊆ Set.Icc 0 d := Set.Icc_subset_Icc_right ht.2
     have h := (OdeDeriv.hasDerivWithinAt_snd (OdeDeriv.hasDerivWithinAt_snd
@@ -543,8 +543,8 @@ private theorem airBrake_along (params : Parameters) (track : Track)
     have hSub := h.sub ((hasDerivWithinAt_id u (Set.Icc 0 t)).const_mul params.mp)
     convert hSub using 1
     · funext u
-      simp
-    · simp [trainODE]
+      simp [ODEState.toFields]
+    · simp [trainODE, ODEState.toFields]
   have hConst := SemanticODE.preservedByDerivative_eq t ht.1 _ (fun _ => 0) hRate
     (fun _ _ => rfl)
   rw [hEvolution.1] at hConst
@@ -559,20 +559,20 @@ private theorem air_braking (params : Parameters) (track : Track) (e : ℝ)
   have hm := hB.2.2.2.2.2.2.2.2.1
   let domain : TrainState × ℝ → Prop := fun (s, t) =>
     t ≤ (period : ℝ) ∧ (trainPlant params track).domain () s
-  have hSpeed : ∀ st, domain st → 0 ≤ st.1.2.1 := by
+  have hSpeed : ∀ st, domain st → 0 ≤ st.1.v := by
     rintro ⟨⟨p, v, ab⟩, t⟩ ⟨-, hv⟩
     exact hv
   have hRamp := air_ramp_braking params track e
-    (fun st => domain st ∧ params.abmax ≤ st.1.2.2) hB
+    (fun st => domain st ∧ params.abmax ≤ st.1.ab) hB
     (fun st h => ⟨hSpeed st h.1, h.2⟩)
   have hSaturated := air_saturated_braking params track e
-    (fun st => domain st ∧ st.1.2.2 ≤ params.abmax) hB
+    (fun st => domain st ∧ st.1.ab ≤ params.abmax) hB
     (fun st h => ⟨hSpeed st h.1, h.2⟩)
   unfold Plant.StaysIn
   rintro ⟨s₁, t₁⟩ ⟨rfl, rfl⟩ st hst
   obtain ⟨d, hd, path, hEvolution, rfl⟩ := (mem_evolve_iff _ _ _ _).mp hst
   have hAb := airBrake_along params track _ _ d path hEvolution
-  by_cases hSat₀ : s₁.2.2 ≤ params.abmax
+  by_cases hSat₀ : s₁.ab ≤ params.abmax
   · -- Already saturated: the whole flow is saturated braking.
     refine hSaturated (s₁, 0) hInv _ ((mem_evolve_iff _ _ _ _).mpr ⟨d, hd, path,
       ⟨hEvolution.1, fun t ht => ⟨hEvolution.2.1 t ht, ?_⟩, hEvolution.2.2⟩, rfl⟩)
@@ -580,11 +580,11 @@ private theorem air_braking (params : Parameters) (track : Track) (e : ℝ)
     nlinarith [ht.1]
   · -- Still building up: saturation at `tₐ`, possibly after the flow ends.
     push Not at hSat₀
-    set tₐ := (params.abmax - s₁.2.2) / params.mp with htₐ
-    have hRateₐ : params.mp * tₐ = params.abmax - s₁.2.2 := by
+    set tₐ := (params.abmax - s₁.ab) / params.mp with htₐ
+    have hRateₐ : params.mp * tₐ = params.abmax - s₁.ab := by
       rw [htₐ, ← mul_div_assoc]
       exact mul_div_cancel_left₀ _ hm.ne
-    have hRampUntil : ∀ t, t ≤ tₐ → params.abmax ≤ s₁.2.2 + params.mp * t := by
+    have hRampUntil : ∀ t, t ≤ tₐ → params.abmax ≤ s₁.ab + params.mp * t := by
       intro t ht
       nlinarith [mul_le_mul_of_nonpos_left ht hm.le]
     by_cases hShort : d ≤ tₐ
@@ -596,9 +596,9 @@ private theorem air_braking (params : Parameters) (track : Track) (e : ℝ)
       have htₐ₀ : 0 ≤ tₐ := by
         rw [htₐ]
         exact div_nonneg_of_nonpos (by linarith) hm.le
-      have hSplit := evolve_split_clocked (trainODE params track (-params.bmax) params.mp)
-        (fun st => domain st ∧ params.abmax ≤ st.1.2.2)
-        (fun st => domain st ∧ st.1.2.2 ≤ params.abmax) (s₁, 0) d tₐ path
+      have hSplit := ODEState.evolve_split_clocked (trainODE params track (-params.bmax) params.mp)
+        (fun st => domain st ∧ params.abmax ≤ st.1.ab)
+        (fun st => domain st ∧ st.1.ab ≤ params.abmax) (s₁, 0) d tₐ path
         hEvolution.1 hEvolution.2.2 ⟨htₐ₀, hShort.le⟩
         (fun t ht => ⟨hEvolution.2.1 t ⟨ht.1, ht.2.trans hShort.le⟩, by
           rw [hAb t ⟨ht.1, ht.2.trans hShort.le⟩]
@@ -613,7 +613,7 @@ private theorem air_free (params : Parameters) (track : Track) (hT : 0 < params.
     (hBounds : TrackBounds params track) (al p₀ v₀ : ℝ) (hal : al ≤ params.amax) (hv₀ : 0 ≤ v₀)
     (hChoice : FreeChoice params track e p₀ v₀) :
     (trainPlant params track).StaysIn (AirInvariant params e) ⟨params.T, hT⟩ ()
-      (.drive al) (p₀, v₀, 0) := by
+      (.drive al) ⟨p₀, v₀, 0⟩ := by
   have hB := hBounds.1
   have hb := hB.2.2.2.2.2.2.1
   have hm := hB.2.2.2.2.2.2.2.2.1
@@ -650,12 +650,12 @@ private theorem air_safe (params : Parameters) (track : Track) (hT : 0 < params.
     (fun p v ab hInv htest al _ hal => air_free params track hT e hBounds al p v hal.le hInv.1
       (hChoice p v hInv.1 htest))
   rintro ⟨k, c, ⟨p, v, ab⟩, t⟩ ⟨hv, hab, hMargin⟩ y hy
-  have hInit : AirInvariant params e (p, v, ab) := by
+  have hInit : AirInvariant params e ⟨p, v, ab⟩ := by
     refine ⟨hv, hab.le, ?_⟩
     dsimp only at hab hMargin ⊢
     rw [hab, max_eq_left hmax.le]
     linarith
-  have hInv := hSafety.ensures ⟨k, c, (p, v, ab), t⟩ hInit y hy
+  have hInv := hSafety.ensures ⟨k, c, ⟨p, v, ab⟩, t⟩ hInit y hy
   obtain ⟨k', c', ⟨p', v', ab'⟩, t'⟩ := y
   obtain ⟨hv', hab', hm'⟩ := hInv
   have hNonneg := (Braking.air_facts params v' (max ab' params.abmax) hb hm hmax hv'
@@ -713,8 +713,8 @@ private theorem braking_flow (params : Parameters) (track : Track) (hB : Bounds 
     (hG : GradualTrack params track) (p₀ v₀ ab₀ : ℝ) (hv : 0 ≤ v₀) :
     ∃ τ ∈ Set.Icc 0 params.T, ∃ traj : ℝ → TrainState,
       IsEvolution traj (Evolvable.denotation ((trainPlant params track).dynamics () .brake))
-        ((trainPlant params track).domain ()) (p₀, v₀, ab₀) τ ∧
-      (τ = params.T ∨ ∃ p ab, traj τ = (p, 0, ab)) := by
+        ((trainPlant params track).domain ()) ⟨p₀, v₀, ab₀⟩ τ ∧
+      (τ = params.T ∨ ∃ p ab, traj τ = ⟨p, 0, ab⟩) := by
   obtain ⟨_, hbmax, ha1, ha2, hms, hT, hbms, habmax, hmp, hSlope, hCurve⟩ := hB
   obtain ⟨hSlopeLip, hCurveLip⟩ := hG
   -- A bound on the speed while braking, and on the curve acceleration on the way.
@@ -902,7 +902,7 @@ private theorem braking_flow (params : Parameters) (track : Track) (hB : Bounds 
   obtain ⟨τ, hτ, hNonneg, hEnd⟩ := nonneg_until_zero hT.le (fun t => (α t).2)
     (fun t ht => (hVelocity t ht).continuousWithinAt) (by simp [hα0, hv])
   have hSub : Set.Icc 0 τ ⊆ Set.Icc 0 params.T := Set.Icc_subset_Icc_right hτ.2
-  refine ⟨τ, hτ, fun t => ((α t).1, (α t).2, ab₀ + params.mp * t), ⟨?_, ?_, ?_⟩, ?_⟩
+  refine ⟨τ, hτ, fun t => ⟨(α t).1, (α t).2, ab₀ + params.mp * t⟩, ⟨?_, ?_, ?_⟩, ?_⟩
   · simp [hα0]
   · exact hNonneg
   · intro t ht
@@ -917,7 +917,8 @@ private theorem braking_flow (params : Parameters) (track : Track) (hB : Bounds 
     have hCurveEq : max (track.curve (α t).1) (-M) = track.curve (α t).1 :=
       max_eq_left (hCurveLow t (hSub ht))
     convert hD using 1
-    simp only [trainPlant, trainODE, acceleration, f, hClampEq, hCurveEq]
+    simp only [trainPlant, trainODE, acceleration, f, hClampEq, hCurveEq, ODEState.toFields,
+      ODEState.ofFields]
   · rcases hEnd with h | h
     · exact Or.inl h
     · exact Or.inr ⟨(α τ).1, ab₀ + params.mp * τ, by simp [h]⟩
@@ -931,7 +932,7 @@ private theorem brake_mem (params : Parameters) (stopDist : ℝ → ℝ → ℝ)
   exact ⟨false, by simp⟩
 
 /-- A stopped train may hold. -/
-private theorem hold_mem (params : Parameters) (stopDist : ℝ → ℝ → ℝ) (e p : ℝ) :
+theorem hold_mem (params : Parameters) (stopDist : ℝ → ℝ → ℝ) (e p : ℝ) :
     Decision.hold ∈ SetM.run (trainController params stopDist e p 0) := by
   simp only [trainController, mem_run_bind, mem_run_choose, true_and]
   refine ⟨false, ?_⟩
@@ -947,12 +948,12 @@ private theorem gain_period (params : Parameters) (track : Track) (hT : 0 < para
       ∃ y ∈ SetM.run ((trainModel params track hT stopDist e).program x),
         x.time + params.T ≤ y.time := by
   let m := trainModel params track hT stopDist e
-  refine m.gain_of_rank (fun ⟨_, _, (_, v, _), _⟩ => if v = 0 then 0 else 1) ?_
+  refine m.gain_of_rank (fun ⟨_, _, { v, .. }, _⟩ => if v = 0 then 0 else 1) ?_
   rintro ⟨⟨⟩, c, ⟨p₀, v₀, ab₀⟩, t₀⟩ hv
   by_cases hStopped : v₀ = 0
   · subst hStopped
-    refine ⟨⟨(), .hold, (p₀, 0, ab₀), t₀ + params.T⟩, ?_, Or.inl le_rfl⟩
-    refine m.mem_step_of_evolution _ (k := ()) (c := .hold) (traj := fun _ => (p₀, 0, ab₀)) ?_ ?_
+    refine ⟨⟨(), .hold, ⟨p₀, 0, ab₀⟩, t₀ + params.T⟩, ?_, Or.inl le_rfl⟩
+    refine m.mem_step_of_evolution _ (k := ()) (c := .hold) (traj := fun _ => ⟨p₀, 0, ab₀⟩) ?_ ?_
       hT.le le_rfl ⟨rfl, fun _ _ => le_rfl, fun t _ => ?_⟩
     · exact Set.mem_singleton _
     · exact hold_mem params stopDist e p₀
@@ -995,7 +996,7 @@ movement authority. -/
 theorem initial_and_beyond (brakeDist : ℝ → ℝ) (e : ℝ) :
     ∃ x y : Config Unit Decision TrainState,
       Initial brakeDist e x.state ∧ ¬ WithinAuthority e y.state := by
-  refine ⟨⟨(), .brake, (e - (brakeDist 0 + 1), 0, 0), 0⟩, ⟨(), .brake, (e, 0, 0), 0⟩, ?_, ?_⟩
+  refine ⟨⟨(), .brake, ⟨e - (brakeDist 0 + 1), 0, 0⟩, 0⟩, ⟨(), .brake, ⟨e, 0, 0⟩, 0⟩, ?_, ?_⟩
   · dsimp only [Initial]
     exact ⟨le_rfl, rfl, by linarith⟩
   · simp [WithinAuthority]

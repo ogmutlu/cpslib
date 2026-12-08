@@ -101,7 +101,7 @@ def llc (A b B : ℝ) (ε : PosReal) (hA : 0 ≤ A) (hb : 0 < b) (hbB : b ≤ B)
     let a ← l_ctrl A B l a
     f_ctrl A b B ε f l x v a
 
-#show_hp (detail := .model) llc
+#show_hp llc
 
 /-! ## Model 2: global lane control -/
 

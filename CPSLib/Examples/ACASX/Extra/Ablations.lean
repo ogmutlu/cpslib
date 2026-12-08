@@ -11,6 +11,8 @@ used as evidence of falsity, and no challenge proof is used.
 
 open CPSLib
 
+open ACASX.Direct
+
 namespace ACASX.Extra.Immediate
 
 /-- Remove the initial safe-region assumption from the collision-avoidance conclusion. -/

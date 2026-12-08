@@ -1,4 +1,4 @@
-import CPSLib.Examples.ACASX.Model
+import CPSLib.Examples.ACASX.Direct.Model
 import Mathlib.Data.Rat.Cast.Order
 
 /-!
@@ -8,6 +8,8 @@ States, supplied choices, parameter bounds, the explicit replacement guard, and
 flight compliance. Read `immediateResponseProgQ` in `Progs.lean` for the executable
 program. The reference update and `finish` support proofs and trace consumers.
 -/
+
+open ACASX.Direct
 
 namespace ACASX.Extra.Immediate.Simulation
 

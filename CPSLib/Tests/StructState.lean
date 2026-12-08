@@ -15,7 +15,7 @@ abbrev Car := ℕ
 structure LaneState where
   x : Car → ℝ
   v : Car → ℝ
-  deriving HPState
+  deriving ODEState
 
 noncomputable example : IndexedDeriv Car LaneState := inferInstance
 noncomputable example : TopologicalSpace LaneState := inferInstance
@@ -26,7 +26,7 @@ structure Point3 where
   x : ℝ
   y : ℝ
   z : ℝ
-  deriving HPState
+  deriving ODEState
 
 example : Continuous Point3.y := Point3.continuous_y
 example : Continuous Point3.z := Point3.continuous_z
@@ -37,7 +37,7 @@ example : Continuous Point3.z := Point3.continuous_z
 structure Ball where
   x : ℝ
   v : ℝ
-  deriving HPState
+  deriving ODEState
 
 def fall (g : ℝ) : Ball → Ball := fun ⟨_x, v⟩ => ⟨v, -g⟩
 

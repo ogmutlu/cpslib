@@ -18,7 +18,8 @@
         "FM09.AC6",
         "FM09.AC6_feasible",
         "FM09.AC7",
-        "FM09.AC7_live"
+        "FM09.AC7_live",
+        "FM09.circ_f_never_ends"
     ],
     "permitted_axioms": [
         "propext",

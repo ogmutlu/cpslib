@@ -8,15 +8,16 @@ Theorems IV.1, V.1–V.3 and Corollary VI.1. Where the printed equations and the
 Lean follows the artifacts, unless noted otherwise below.
 
 `Structured/` states the same controllers as hybrid models and claims more than the paper:
-the claims are `Verified`, so runs also continue in time. Its differences from the paper's
-models are listed at the end.
+the claims are `Verified`, so runs also continue in time, and `Structured/Sanity/` claims that
+free driving and holding can be taken (`CanReach`) and that the stopping-distance test is needed
+(`ControllerNeeded`). Its differences from the paper's models are listed at the end.
 
 ## Models
 
 | Item | Paper | Artifact | Lean |
 |---|---|---|---|
 | Slope-and-curve stopping distance (8) | Subtracts the braking-distance term | Adds it | As the artifact (`stopDistSlope`). The printed sign is a misprint |
-| Velocity bound (7) | `v4(t) = v0 + (al + ās + āc)·T` | — | `upperVelocity` is the bound at the end of the period, `v0 + (amax + ās + āc)·T`. The printed `v4(t)` with `T` is a misprint for `v4(T)` |
+| Velocity bound (7) | `v4(t) = v0 + (al + ās + āc)·T`, used in (8) with `al = amax` | The bound at the end of the period: `upperVel(a0, vel, …) = vel + (a0 + maxSlopeAcc + maxCurveAcc)·T` | As the artifact (`upperVelocity`). The printed `v4(t)` with `T` is a misprint for `v4(T)` |
 | Air-brake deceleration (10)–(12) | `bmax - ms + ab`; the ODE before (10) also drops the minus: `v' = bmax - ms + ab` | `bmax - ms - ab` (`ab ≤ 0` while braking) | As the artifact (`buildupStoppingTime`, `brakeDistAir`). The printed signs are misprints |
 | Stopping time `tp` (11), Model 3 | No square root around the discriminant | `abs(discriminant^(1/2))` | As the artifact: `\|Real.sqrt …\|`. The missing root is a misprint; the absolute value is redundant but kept |
 | Model 3 modes | Line 2: `ta ≥ tp`; line 3: `ta ≤ tp` | — | Modes named by what happens first: `saturationFirst` is `ta ≤ tp`, `stopFirst` is `ta ≥ tp`. Same three modes |
@@ -45,3 +46,26 @@ models are listed at the end.
 | Bookkeeping `ab0` | Set before Model 3's inner loop | Left out: no model reads it, only the proof of Theorem V.2 for Model 3 does |
 | Stopped train | Assumed informally to stay stopped | An explicit decision `.hold`, allowed only at `v = 0`. Without it a train standing closer to `e` than its stopping distance could only brake, braking at `v = 0` has no flow of positive length, and time could not pass |
 | Claims | Safety | `Verified`: safety, continuation of every run, and nontrivial pre- and postconditions. Continuation needs `GradualTrack`, also for Theorem IV.1, whose safety needs only `Bounds` |
+| Free driving and holding | Not stated | `CanReach` for every controller: whenever on a run the stopping distance fits before `e`, the train can drive with any acceleration in `[-bmax, amax)`; whenever it is stopped, it can hold |
+| Stopping-distance test | Not stated | `ControllerNeeded` for every controller: without the test (`uncheckedController`), a train at rest just before `e` drives past it. Assumes `TrackBounds`, also for Theorem IV.1: on a track that climbs everywhere more steeply than the locomotive pulls, every train stops before `e`, with or without the test |
+
+```
+-- deriving ODEState automatically generates:
+-- /-- A train state is the tuple `(p, v, ab)` of its fields. ODEs on `TrainState`, their
+-- derivatives and its topology are those of `ℝ × ℝ × ℝ` (`CPSLib.Stdlib.State`). -/
+-- instance : ODEState TrainState (ℝ × ℝ × ℝ) where
+--   toFields s := (s.p, s.v, s.ab)
+--   ofFields := fun (p, v, ab) => { p, v, ab }
+--   ofFields_toFields _ := rfl
+
+-- /-! The fields are continuous in the topology of the tuple, for `fun_prop`. -/
+
+-- @[fun_prop] theorem TrainState.continuous_p : Continuous TrainState.p :=
+--   (continuous_induced_dom (f := (ODEState.toFields : TrainState → _))).fst
+
+-- @[fun_prop] theorem TrainState.continuous_v : Continuous TrainState.v :=
+--   (continuous_induced_dom (f := (ODEState.toFields : TrainState → _))).snd.fst
+
+-- @[fun_prop] theorem TrainState.continuous_ab : Continuous TrainState.ab :=
+--   (continuous_induced_dom (f := (ODEState.toFields : TrainState → _))).snd.snd
+```

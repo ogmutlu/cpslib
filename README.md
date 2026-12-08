@@ -108,5 +108,5 @@ You can check the example proofs directly with Lean Comparator, included in the
 project's Lean toolchain. From the repository root, pass an example's config:
 
 ```sh
-lake comparator --config=CPSLib/Examples/ACASX/config.json
+lake comparator --config=CPSLib/Examples/ACASX/Direct/config.json
 ```

@@ -1,0 +1,17 @@
+{
+    "challenge_module": "CPSLib.Examples.ACASX.Structured.Challenge",
+    "solution_module": "CPSLib.Examples.ACASX.Structured.Proof",
+    "theorem_names": [
+        "ACASX.Structured.immediate_verified",
+        "ACASX.Structured.delayed_verified",
+        "ACASX.Structured.twoSided_verified",
+        "ACASX.Structured.bounded_safe",
+        "ACASX.Structured.safeable_safe"
+    ],
+    "permitted_axioms": [
+        "propext",
+        "Quot.sound",
+        "Classical.choice"
+    ],
+    "enable_nanoda": false
+}

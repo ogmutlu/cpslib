@@ -17,6 +17,8 @@ noncomputable section
 
 open CPSLib
 
+open ACASX.Direct
+
 namespace ACASX.Extra.Immediate.Simulation
 
 /-! ## Rational arithmetic and loop equations -/

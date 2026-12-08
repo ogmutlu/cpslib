@@ -11,7 +11,8 @@ theorem ntrm_pair_safe :
         Separated p res.x res.y := sorry
 
 /-- Initially separated aircraft remain separated after any FTRM run. But this
-does not establish safety throughout every moment of the FTRM run. -/
+does not establish safety throughout every moment of the FTRM run. By `circ_f_never_ends`,
+the only runs complete zero iterations. -/
 theorem ftrm_pair_end_safe :
     ∀ (p r : ℝ) (x d y e : Vec2),
       0 ≤ p ∧ ‖d‖ = ‖e‖ ∧ 0 < r ∧ Separated (far p r) x y →
@@ -160,5 +161,14 @@ theorem AC7_live :
       R ω c x d y e ∧ d ≠ e →
         ∀ a : ℝ, ∃ x' d' y' e', (x', d', y', e') ∈ SetM.run (exitEvol (x, d, y, e)) ∧
           a ^ 2 < ‖x' - y'‖ ^ 2 := sorry
+
+/-- The circle of Fig. 10 never ends after an entry: `do F(ω) until ExitReady` has no run that
+passes its exit-readiness test. Its domain `¬ExitReady ∨ ∂ExitReady` stops the circle before
+the rays of the aircraft meet their original rays, and the test then fails. -/
+theorem circ_f_never_ends :
+    ∀ (r ω : ℝ) (c x d y e : Vec2),
+      0 < r ∧ C r x d y e c ∧ (r * ω) ^ 2 = ‖d‖ ^ 2 ∧ ‖e‖ = ‖d‖ →
+        ∀ x₁ d₁ y₁ e₁, (x₁, d₁, y₁, e₁) ∈ SetM.run (entry_f ω r c x d y e) →
+          SetM.run (circ_f ω x d y e x₁ d₁ y₁ e₁) = ∅ := sorry
 
 end FM09

@@ -131,3 +131,43 @@ theorem conservative_verified (params : Parameters) (track : Track) (hT : 0 < pa
 - If a claim needs an assumption the paper does not state, the claim says so in its doc
   comment and `DEVIATIONS.md` gets a row.
 - Add every claim's full name to `config.json`.
+
+## `Structured/Sanity/Challenge.lean`: sanity claims
+
+`Verified` does not notice a guarded decision that can never be taken: a run that never takes
+it neither stops nor breaks safety. Nor does it notice a test that never matters. Two kinds of
+claims check the structured model for this:
+
+- `CanReach pre trigger goal`, one per guarded decision: whenever on a run from `pre` the
+  situation `trigger` arises, in which the guard passes, some run goes on to `goal`, the
+  decision taken; and `trigger` arises on some run.
+- `ControllerNeeded pre post relaxed`, one per test: with `relaxed`, the model's controller
+  without the test, some run from `pre` leaves `post`. Name the relaxed controller: the default,
+  any command, is the weakest claim.
+
+```lean
+theorem conservative_canReach_drive (params : Parameters) (track : Track) (hT : 0 < params.T)
+    (e : ℝ) (hBounds : Bounds params track) (hGradual : GradualTrack params track) (al : ℝ)
+    (hal : -params.bmax ≤ al ∧ al < params.amax) :
+    (conservative params track hT e).CanReach
+      (pre := fun x => Initial (brakeDistConservative params) e x.state)
+      (trigger := fun x => Fits (fun _ v => stopDistConservative params v) e x.state)
+      (goal := fun x => x.command = .drive al) := sorry
+
+theorem conservative_testNeeded (params : Parameters) (track : Track) (hT : 0 < params.T)
+    (e : ℝ) (hBounds : TrackBounds params track) :
+    (conservative params track hT e).ControllerNeeded
+      (pre := fun x => Initial (brakeDistConservative params) e x.state)
+      (post := fun x => WithinAuthority e x.state)
+      (relaxed := uncheckedController params) := sorry
+```
+
+- `pre` and `post` are those of the model's `Verified` claim (or of its safety claim).
+- The trigger is the guard as a predicate on the state (`Fits`), and the goal is the decision
+  (`x.command = .drive al`). Which decisions should be possible, and when, is the claim's
+  choice: the model cannot know which of its decisions are meant to be taken.
+- A claim makes the assumptions of the model's `Verified` claim. If it needs more, its doc
+  comment says why (EMSOFT22: `TrackBounds`, so that a train at rest can start).
+- The relaxed controller is the model's controller with the test removed and nothing else
+  changed, defined in `Sanity/Challenge.lean` after the predicates.
+- Add the claims' full names to `Sanity/config.json`.

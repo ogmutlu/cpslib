@@ -1,8 +1,9 @@
 # ACASX: differences from the paper
 
-The Lean models (`Model.lean`) and statements (`Challenge.lean`) transcribe Jeannin, Ghorbal,
-Kouskoulas, Schmidt, Gardner, Mitsch and Platzer, *A Formally Verified Hybrid System for Safe
-Advisories in the Next-Generation Airborne Collision Avoidance System*, STTT 19(6), 2017. The
+The Lean models (`Defs.lean`, `Direct/Model.lean`) and statements (`Direct/Challenge.lean`)
+transcribe Jeannin, Ghorbal, Kouskoulas, Schmidt, Gardner, Mitsch and Platzer, *A Formally
+Verified Hybrid System for Safe Advisories in the Next-Generation Airborne Collision Avoidance
+System*, STTT 19(6), 2017. The
 artifacts are in `keymaera/ACASX/`: `acasx.kyx` (Theorem 1) and `acasxtwosided.kyx` (Theorem 3)
 from the KeYmaera X projects repository, and from the journal supplement
 `safe_delay_implicit.kyx` (Theorem 2), `bounded_implicit.kyx` (Theorem 4) and
@@ -48,3 +49,20 @@ Lemmas 1–6 and Proposition 1 are in `ExplicitFormulations/`; see `lemmata_4-5-
 | 4: postcondition | No NMAC | No NMAC, the clock bound, and the region for the remaining time | As the artifact |
 | 5: initial state | Safeable for the full horizon (clock `0`) | Any clock `to ≤ tl`, safeable for the remaining time | As the artifact (`safeable_safe`). Clock `0` recovers the paper |
 | 5: postcondition | No NMAC | No NMAC, the clock bound, and the safeable region | As the artifact. A preservation theorem; it does not claim that a safeable advisory always exists |
+
+## The hybrid models (`Structured/`)
+
+| Item | Paper | Lean |
+|---|---|---|
+| Pilot's acceleration | `a := *` after the advisory choice, then an evolution whose domain requires that `a` follows the advisory | Part of the command: the controller picks the advisory, then the pilot an acceleration that follows it at the decision. The same runs remain: an acceleration that does not follow the advisory has no evolution in the paper. Without the test a decision could have no flow, and no claim would be `Verified` |
+| Delay and clock | Program variables, `d' = -1` and `t' = 1` | State components beside the encounter. The command records the value from the decision on (the running one if the advisory is kept), and `reset` writes it into the state |
+| Model 2 domain | `d ≤ 0 → compliant` | Its closure `0 ≤ d ∨ compliant`. A flow under an acceleration that does not follow the advisory may reach `d = 0`, where the paper's domain stops it just before. Triggered models require closed domains, so that no run misses a boundary |
+| Model 2 period | `ε ≥ 0` | `ε > 0`: with `ε = 0` no flow has positive length |
+| Models 1 and 3 | No time bound on a flow | No time bound: the flow ends when the pilot's acceleration stops following the advisory, for example at the upper target of a two-sided advisory. That boundary depends on the state, so the models are triggered models and not time-triggered ones |
+| Two-sided advisories, Models 3 to 5 | Any targets `vlo`, `vup` | Only consistent ones, `w·vlo ≤ w·vup` (`ConsistentAdvisory`). A pilot below both targets of an inconsistent advisory can follow neither, so the paper's runs end there |
+| `alo ≤ aup`, Models 3 to 5 | Theorem 3 assumes it; the artifact of Theorem 4 assumes only `aup > 0` | An argument of the models: below the lower target the pilot must accelerate by at least `alo` and at most `aup`. With `aup < alo` the paper's runs end there, so Theorem 4 holds there only because no run goes on |
+| Models 4 and 5, loop | Eqs. (8) and (9): nested loops | One loop that keeps the advisory or selects one and resets the clock, as the artifacts. The initial advisory may be kept |
+| Claims | Safety | `Verified` for Models 1, 2 and 3: safety, continuation of every run, and nontrivial pre- and postconditions. Models 4 and 5 are claimed safe only (`bounded_safe`, `safeable_safe`): when a horizon ends, a new advisory must pass the model's test for a whole horizon and there need not be one, so a run can stop in time. For Model 5 see the next row |
+| Model 5, continuation | Safeability keeps a safe follow-up available at the end of the horizon (Section 5.3) | False with the fixed targets `vloEx`, `vupEx`, which do not depend on the advisory's direction. Take `rp = 0`, `hp = 1`, `rv = 0`, `alo = aup = 1`, a horizon of `1`, `vloEx = 1` and `vupEx = -1`. The encounter `(0, 5/2, 0)` with `{up, 0, 1}` is safeable through the reversal `{down, -1}`. After one second of climbing at `a = 1`, the encounter `(0, 2, 1)` has no safeable advisory, so the run stops in time. The reversal is safe there, but its own strengthening `{down, vloEx}` climbs. With a horizon of `0` no run gains time at all. `Extra/SafeableTimeLock.lean` proves the run (`safeable_not_verified`) |
+| Reachability | Not stated | `CanReach` for every model (`Structured/Sanity/`): whenever a run's encounter passes the safety test for an advisory (and, in Model 2, a delay `δ` or `δ + ε`), the controller can display it |
+| Safety tests | Not stated | `ControllerNeeded` for every model (`Structured/Sanity/`): with the test removed from the controller, a run from the region ends in an NMAC. Models 4 and 5 need a horizon longer than `0` |

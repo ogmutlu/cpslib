@@ -1,4 +1,4 @@
-import CPSLib.Examples.IJRR17.Proof
+import CPSLib.Examples.IJRR17.Direct.Proof
 import CPSLib.Examples.IJRR17.Extra.Model
 
 /-!
@@ -11,7 +11,7 @@ open CPSLib Std.WP
 set_option experimental.vcgen true
 set_option experimental.intrinsic true
 
-namespace IJRR17
+namespace IJRR17.Direct
 
 /-- Archive "Corollary 1.2: Static safety with margin for imperfect trajectories":
 the squared direction length is within `Δd` of one. -/
@@ -520,7 +520,7 @@ theorem dynamicWindowPOS_velocity_safe_sq :
 
 /-! ## The challenge statements
 
-The challenge states the corollaries with the journal's norms; `IJRR17.Proof` translates. -/
+The challenge states the corollaries with the journal's norms; `IJRR17.Direct.Proof` translates. -/
 
 @[reducible]
 def ImperfectInitial (Δd : ℝ) (robot : Robot) (posObs : Vec2) : Prop :=
@@ -570,4 +570,4 @@ theorem dynamicWindowPOS_velocity_safe :
   exact (dynamicWindowPOS_velocity_safe_sq V ε γ p d o v s ω r β vis hB ⟨initial_sq hI.1, hI.2⟩
     res hres hs).imp_left (norm_sub_pos_iff _ _).mpr
 
-end IJRR17
+end IJRR17.Direct

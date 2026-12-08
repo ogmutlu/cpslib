@@ -1,11 +1,18 @@
 # IJRR17: differences from the paper
 
-The Lean models (`Model.lean`) and statements (`Challenge.lean`) transcribe Mitsch, Ghorbal,
+The Lean definitions (`Defs.lean`), models (`Direct/Model.lean`) and statements
+(`Direct/Challenge.lean`) transcribe Mitsch, Ghorbal,
 Vogelbacher and Platzer, *Formal verification of obstacle avoidance and navigation of ground
 robots*, IJRR 2017. The authors' KeYmaera X archive `robix.kyx`
 (`keymaera/IJRR17/keYmaeraX/`) holds the proved versions of Theorems 1–9, 11 and 12. Where the
 printed equations and the archive differ, Lean follows the archive, unless noted otherwise
 below. Model 12 (Theorem 10) is not in the archive: the paper proved it in the older KeYmaera.
+
+`Structured/` states the same models as hybrid models and claims more than the paper: the claims
+are `Verified`, so runs also continue in time, and every controller's tests are shown to be needed
+(`ControllerNeeded`, with the liveness claims in `Structured/Sanity/`). `Structured/Proof.lean`
+and `Structured/Sanity/Proof.lean` prove every claim. Its differences from the paper's models are
+listed at the end.
 
 Equation numbers refer to the journal article.
 
@@ -13,7 +20,7 @@ Equation numbers refer to the journal article.
 
 - Distances, headings and velocity bounds in the statements use the Euclidean norm, as the
   paper does: `0 < ‖pos - posObs‖`, `‖dir‖ = 1`, `‖vObs‖ ≤ Vobs`. The archive writes the same
-  conditions with squares, e.g. `(x-xo)^2 + (y-yo)^2 > 0`. `Proof.lean` proves the squared
+  conditions with squares, e.g. `(x-xo)^2 + (y-yo)^2 > 0`. `Direct/Proof.lean` proves the squared
   forms and translates.
 - `infNorm` is the paper's `‖·‖∞`, used in all clearance guards.
 - Visibility in Model 6 is a `Bool`. The paper and the archive use a real number that is
@@ -46,3 +53,20 @@ Equation numbers refer to the journal article.
 | 10: initial state | (59): stopped, `r ≠ 0`, unit heading | Not in the archive | Adds `‖vObs i‖ ≤ Vobs i` for tracked obstacles. Without it the printed theorem is false: `Extra/Counterexample.lean` |
 | 11: parameters | (69): `0 < Vg` and `Vg·ε + Vg²/(2b) < 2Δg` | `2Aε ≤ Vg` and `Vg·ε + Vg²/(2b) < Δg` | As the archive (`WaypointBounds`) |
 | 12: intersection | At `(xr, xo)` | At `0` on both paths | As the archive |
+
+## The hybrid models (`Structured/`)
+
+| Item | Paper | Lean |
+|---|---|---|
+| Obstacle velocity | Chosen before every decision with `‖vObs‖ ≤ V`; the initial value is arbitrary | Part of the context (`Disturbance`), bounded by its type. The initial value is bounded too; in the paper it is replaced before any motion |
+| Static obstacle (Model 2) | No velocity | A velocity of speed at most `0`, which is `0` |
+| Actuator perturbation (Model 9) | Applied after the decision (49) | Set by the environment before the decision, in the context. The controller does not read it, so its decisions are the same |
+| Sensing (Models 8, 10) | Before every decision | Only before a new curve. Braking and staying stopped do not read the measurement, so braking is available whatever the sensor |
+| Asynchronous obstacle (Model 11) | Inner loop after the decision: velocity, then motion, any number of times, possibly none | The first velocity before the decision, then interrupts. Every cycle has a first segment, which may last no time |
+| Refined obstacle (Model 5) | A program | Kept as the program `obstacleProg` of `Defs.lean`, used only in the statement of Theorem 3. As a model its controller would not be total: no acceleration passes its test once the obstacle is faster than `V + bObs·ε` |
+| Theorem 10: tracked obstacles | Any set | At least one tracked obstacle. Without one no state violates the postcondition, so no claim is `Verified` |
+| Theorems 11, 12: liveness | Some run from the initial states reaches the goal | `CanReach`: from every state of every run, some run goes on to the goal. The paper's claim follows (`CanReach.exists_run`) |
+| Claims | Safety | `Verified`: safety, continuation of every run, and nontrivial pre- and postconditions |
+| Safety tests | Not stated | `ControllerNeeded` for every model: with the controller's tests removed (`uncheckedController`, `orientationUnchecked`, `nobsUnchecked`, `anyAcceleration`), a run from the initial states breaks safety. The robot models (2–4, 6–12) accelerate fully from rest towards an obstacle point where the robot will be one period later; Model 13 accelerates past the waypoint region; in Model 14 the robot and the obstacle reach the intersection together |
+| Assumptions of the `ControllerNeeded` claims | — | Those of the `Verified` claim. The robot models add `0 < A` and `0 ≤ Ω`: without the tests, a robot that cannot accelerate never leaves rest, and one with `Ω < 0` cannot take a new curve; either way passive safety holds. Static safety (Model 2) needs only `0 ≤ Ω`, as a new curve may take the robot's own position as obstacle point |
+| Unused assumptions | Theorem 4 assumes `0 < γ`, Theorem 8 `0 ≤ Δs` | Kept in the claims, although the proofs of the hybrid models do not use them. The `ControllerNeeded` claims repeat their `Verified` claim's assumptions, and some of their proofs do not use them either: `Bounds` (Model 2), `0 < γ` (Model 6), `0 ≤ Δp` (Model 8), `0 < Δa` (Model 9), `0 ≤ Δs` (Model 10), `0 < Vmin` (Model 14) |

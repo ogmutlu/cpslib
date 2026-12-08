@@ -1,24 +1,17 @@
-import CPSLib.Examples.IJRR17.Model
+import CPSLib.Examples.IJRR17.Direct.Model
 
 /-!
-# Safety and Liveness Specifications for the IJRR17 Robot Models
+# Ground-Robot Obstacle Avoidance and Navigation (IJRR17): claims of the programs
 
 Distances, headings and velocity bounds use the Euclidean norm, as the journal does. Where the
 archive's assumptions differ from the printed ones, the statements follow the archive; the
-differences are listed in `DEVIATIONS.md`.
+differences are listed in `DEVIATIONS.md`. The assumptions on the constants (`Bounds`,
+`WaypointBounds`) and `UnitDirection` are in `CPSLib.Examples.IJRR17.Defs`.
 -/
 
 open CPSLib
 
-namespace IJRR17
-
-/-- The robot's heading is a unit vector. -/
-@[reducible]
-def UnitDirection (dir : Vec2) : Prop := ‖dir‖ = 1
-
-/-- Bounds shared by archive Theorems 1--9. `Ω` only bounds steering choices. -/
-@[reducible]
-def Bounds (A b Vobs ε : ℝ) : Prop := 0 ≤ A ∧ 0 < b ∧ 0 ≤ Vobs ∧ 0 < ε
+namespace IJRR17.Direct
 
 /-- The robot is stopped, apart from the obstacle, with a unit heading: the initial state of
 archive Theorems 1, 2 and 5--9. -/
@@ -50,11 +43,6 @@ def PassiveFriendlySafe (bObs τ Vobs ε : ℝ) (robot : Robot) (posObs vObs : V
       friendlyMargin bObs τ Vobs < ‖robot.pos - posObs‖ →
       ∃ res ∈ SetM.run (obstacleProg bObs Vobs ε dirObs posObs speedObs),
         0 < ‖robot.pos - res.1‖ ∧ res.2 = 0)
-
-/-- The parameter conditions of archive Theorem 11. -/
-@[reducible]
-def WaypointBounds (A b ε Δg Vg : ℝ) : Prop :=
-  0 < A ∧ 0 < b ∧ 0 < ε ∧ 2 * A * ε ≤ Vg ∧ Vg * ε + stopDist b Vg < Δg
 
 /-- Journal Theorem 1 / archive "Theorem 1: Static safety". -/
 theorem dynamicWindowSS_safe :
@@ -151,4 +139,4 @@ theorem dynamicWindowCX_live :
         (∃ res ∈ SetM.run (dynamicWindowCX A b Vmin ε pos speed posObs vObs),
           0 < res.pos) := sorry
 
-end IJRR17
+end IJRR17.Direct

@@ -424,6 +424,23 @@ theorem ControllerNeeded.of_relaxed {h : HybridModel plant} {pre post : Config K
           (h.controller_total k c s t).mono (Set.subset_univ _) } : HybridModel plant)
       relaxed _ x (fun _ _ _ _ => Set.subset_univ _) hy, hPost⟩
 
+/-- The goal of a `CanReach` claim is reached on some run from `pre`. -/
+theorem CanReach.exists_run {h : HybridModel plant} {pre trigger goal : Config K C S → Prop}
+    (hm : h.CanReach pre trigger goal) :
+    ∃ x, pre x ∧ ∃ z ∈ SetM.run (h.program x), goal z := by
+  obtain ⟨x, hx, y, hy, hTrigger⟩ := hm.occurs
+  obtain ⟨z, hz, hGoal⟩ := hm.reaches x hx y hy hTrigger
+  exact ⟨x, hx, z, h.mem_program_trans hy hz, hGoal⟩
+
+/-- A `CanReach` claim from a configuration: if from every configuration where `trigger` holds,
+reached or not, some run reaches `goal`, then so does every one a run reaches. -/
+theorem CanReach.of_everywhere {h : HybridModel plant} {pre trigger goal : Config K C S → Prop}
+    (hReach : ∀ y, trigger y → ∃ z ∈ SetM.run (h.program y), goal z)
+    (hOccurs : ∃ x, pre x ∧ ∃ y ∈ SetM.run (h.program x), trigger y) :
+    h.CanReach pre trigger goal where
+  reaches _ _ y _ hy := hReach y hy
+  occurs := hOccurs
+
 end HybridModel
 
 /-! ## Triggered models
@@ -440,10 +457,13 @@ variable {K S C D ι : Type} [TopologicalSpace S] [Evolvable D S] {plant : Plant
 theorem flow_def (m : TriggeredModel plant ι) (k : K) (c : C) (s : S) (d : ℝ) :
     m.flow k c s d = (do
       let i ← choose ι
-      evolve (plant.dynamics k c, timeODE)
-        (fun (s, d) => m.constraints i k c s d ∧ plant.domain k s) (s, d)) := by
+      evolve (ode := (plant.dynamics k c, timeODE))
+        (domain := fun (s, d) => m.constraints i k c s d ∧ plant.domain k s) (s, d)) := by
   rw [m.flow_eq]
   rfl
+
+-- `#show_hp` prints the flow of a model of this kind from this statement, as do the next ones.
+attribute [show_hp_template] flow_def
 
 /-- Wherever the flow of a cycle stops, some constraint and the domain hold, and the time since
 the decision is not negative. -/
@@ -628,6 +648,17 @@ namespace TimeTriggeredModel
 
 variable {K S C D : Type} [TopologicalSpace S] [Evolvable D S] {plant : Plant K S C D}
 
+/-- The flow, unfolded. -/
+theorem flow_def (m : TimeTriggeredModel plant) (k : K) (c : C) (s : S) (d : ℝ) :
+    m.flow k c s d = evolve (ode := (plant.dynamics k c, timeODE))
+      (domain := fun (s, d) => m.timeConstraint k c d ∧ plant.domain k s) (s, d) := by
+  refine Set.ext fun p => ?_
+  change p ∈ SetM.run (m.flow k c s d) ↔ p ∈ SetM.run (evolve _ _ _)
+  rw [TriggeredModel.flow_def, m.constraints_eq]
+  simp only [mem_run_bind, mem_run_choose, true_and, exists_const]
+
+attribute [show_hp_template] flow_def
+
 /-- A cycle given by a trajectory of the plant inside the domain and, at every time since the
 decision, inside the time constraint. -/
 theorem mem_step_of_evolution (m : TimeTriggeredModel plant) (x : Config K C S) {k : K} {c : C}
@@ -651,12 +682,14 @@ variable {K S C D : Type} [TopologicalSpace S] [Evolvable D S] {plant : Plant K 
 
 /-- The flow, unfolded. -/
 theorem flow_def (m : SimpleTimeTriggeredModel plant) (k : K) (c : C) (s : S) (d : ℝ) :
-    m.flow k c s d = evolve (plant.dynamics k c, timeODE)
-      (fun (s, d) => d ≤ (m.period : ℝ) ∧ plant.domain k s) (s, d) := by
+    m.flow k c s d = evolve (ode := (plant.dynamics k c, timeODE))
+      (domain := fun (s, d) => d ≤ (m.period : ℝ) ∧ plant.domain k s) (s, d) := by
   refine Set.ext fun p => ?_
   change p ∈ SetM.run (m.flow k c s d) ↔ p ∈ SetM.run (evolve _ _ _)
   rw [TriggeredModel.flow_def, m.constraints_eq, m.timeConstraint_eq]
   simp only [mem_run_bind, mem_run_choose, true_and, exists_const]
+
+attribute [show_hp_template] flow_def
 
 omit [TopologicalSpace S] in
 /-- A flow that stays in a region for a period from the decision also stays in it when it starts
@@ -845,9 +878,12 @@ them and the plant's domain. -/
 theorem flow_def (m : EventTriggeredModel plant Region) (k : K) (c : C) (s : S) (d : ℝ) :
     m.flow k c s d = (do
       let regionOf ← choose ((e : E) → Region e)
-      evolve (plant.dynamics k c, timeODE)
-        (fun (s, _) => (∀ e, m.regions e (regionOf e) k s) ∧ plant.domain k s) (s, d)) := by
+      evolve (ode := (plant.dynamics k c, timeODE))
+        (domain := fun (s, _) => (∀ e, m.regions e (regionOf e) k s) ∧ plant.domain k s)
+        (s, d)) := by
   rw [TriggeredModel.flow_def, m.constraints_eq]
+
+attribute [show_hp_template] flow_def
 
 /-- A flow can start exactly where the plant's domain holds: the regions of every event cover it,
 so the events never keep a flow from starting. -/
@@ -928,21 +964,23 @@ along and beyond its boundary. -/
 theorem flow_def (m : SimpleEventTriggeredModel plant E) (k : K) (c : C) (s : S) (d : ℝ) :
     m.flow k c s d = (do
       let inside ← choose (E → Bool)
-      evolve (plant.dynamics k c, timeODE)
-        (fun (s, _) =>
+      evolve (ode := (plant.dynamics k c, timeODE))
+        (domain := fun (s, _) =>
           (∀ e, if inside e then m.events e k s else m.beyond e k s) ∧ plant.domain k s)
         (s, d)) := by
   rw [EventTriggeredModel.flow_def, m.regions_eq]
+
+attribute [show_hp_template] flow_def
 
 /-- With one event, the flow runs inside the event region or along and beyond its boundary. -/
 theorem flow_def_single (m : SimpleEventTriggeredModel plant Unit) (k : K) (c : C) (s : S)
     (d : ℝ) :
     m.flow k c s d =
-      (evolve (plant.dynamics k c, timeODE)
-        (fun (s, _) => m.events () k s ∧ plant.domain k s) (s, d)
+      (evolve (ode := (plant.dynamics k c, timeODE))
+        (domain := fun (s, _) => m.events () k s ∧ plant.domain k s) (s, d)
       <|>
-      evolve (plant.dynamics k c, timeODE)
-        (fun (s, _) => m.beyond () k s ∧ plant.domain k s) (s, d)) := by
+      evolve (ode := (plant.dynamics k c, timeODE))
+        (domain := fun (s, _) => m.beyond () k s ∧ plant.domain k s) (s, d)) := by
   refine Set.ext fun p => ?_
   change p ∈ SetM.run (m.flow k c s d) ↔ p ∈ SetM.run (_ <|> _)
   rw [flow_def]
@@ -959,6 +997,8 @@ theorem flow_def_single (m : SimpleEventTriggeredModel plant Unit) (k : K) (c : 
   · rintro (h | h)
     · exact ⟨fun _ => true, mem_evolve_mono _ (fun _ hq => ⟨fun _ => hq.1, hq.2⟩) h⟩
     · exact ⟨fun _ => false, mem_evolve_mono _ (fun _ hq => ⟨fun _ => hq.1, hq.2⟩) h⟩
+
+attribute [show_hp_template] flow_def_single
 
 /-- A flow can start exactly where the plant's domain holds. -/
 theorem flow_nonempty_iff (m : SimpleEventTriggeredModel plant E) (k : K) (c : C) (s : S)

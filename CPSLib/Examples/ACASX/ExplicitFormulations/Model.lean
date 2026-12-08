@@ -1,4 +1,4 @@
-import CPSLib.Examples.ACASX.Model
+import CPSLib.Examples.ACASX.Defs
 
 open CPSLib
 

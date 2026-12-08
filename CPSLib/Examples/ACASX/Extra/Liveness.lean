@@ -1,4 +1,4 @@
-import CPSLib.Examples.ACASX.Model
+import CPSLib.Examples.ACASX.Direct.Model
 import Mathlib.Analysis.Calculus.Deriv.Pow
 import Mathlib.Analysis.Calculus.Deriv.Prod
 
@@ -11,6 +11,8 @@ The polynomial path is certified over the entire real interval, independently of
 -/
 
 open CPSLib
+
+open ACASX.Direct
 
 namespace ACASX.Extra.Immediate
 

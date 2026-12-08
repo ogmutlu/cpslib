@@ -1,5 +1,5 @@
 import CPSLib.Examples.FM09.Extra.Model
-import CPSLib.Examples.FM09.Proof
+import CPSLib.Examples.FM09.Direct.Proof
 
 noncomputable section
 
@@ -11,7 +11,7 @@ set_option experimental.intrinsic true
 
 namespace FM09
 
-open Defs
+open TwoAircraft
 
 theorem AC1_circ :
     ∀ (p ω : ℝ) (c : Vec2) (domain : Vec2 × Vec2 × Vec2 × Vec2 → Prop) (x d y e : Vec2),
@@ -85,26 +85,26 @@ theorem equalSpeedsMany_pair (d e : Vec2) :
 
 theorem ntrm_many_two_safe (p : ℝ) (x d y e : Vec2)
     (h : Separated p x y) :
-    ∀ res ∈ SetM.run (ntrmProg p ![x, y] ![d, e]), Separated p (res 0) (res 1) := by
+    ∀ res ∈ SetM.run (Direct.ntrmProg p ![x, y] ![d, e]), Separated p (res 0) (res 1) := by
   intro res hrun
-  exact ntrm_safe 2 p ![x, y] ![d, e] ((separatedMany_pair p x y).2 h)
+  exact Direct.ntrm_safe 2 p ![x, y] ![d, e] ((separatedMany_pair p x y).2 h)
     res hrun 0 1 (by decide)
 
 theorem ftrm_many_two_end_safe (p r : ℝ) (x d y e : Vec2)
     (h : 0 ≤ p ∧ ‖d‖ = ‖e‖ ∧ 0 < r ∧ Separated (far p r) x y) :
-    ∀ res ∈ SetM.run (ftrmProg p r ![x, y] ![d, e]), Separated p (res.x 0) (res.x 1) := by
+    ∀ res ∈ SetM.run (Direct.ftrmProg p r ![x, y] ![d, e]), Separated p (res.x 0) (res.x 1) := by
   intro res hrun
-  exact ftrm_end_safe 2 p r ![x, y] ![d, e]
+  exact Direct.ftrm_end_safe p r ![x, y] ![d, e]
     ⟨h.1, (equalSpeedsMany_pair d e).2 h.2.1, h.2.2.1,
       (separatedMany_pair (far p r) x y).2 h.2.2.2⟩ res hrun 0 1 (by decide)
 
 theorem ftrm_many_two_throughout_safe (p r : ℝ) (x d y e : Vec2)
     (h : 0 ≤ p ∧ ‖d‖ = ‖e‖ ∧ 0 < r ∧ Separated (far p r) x y) :
-    ∀ st ∈ SetM.run (ftrmProg p r ![x, y] ![d, e]), ∀ k : Fin 5,
-      ∀ res ∈ SetM.run (ftrmPrefixProg p st.r k st.x st.d),
+    ∀ st ∈ SetM.run (Direct.ftrmProg p r ![x, y] ![d, e]), ∀ k : Fin 5,
+      ∀ res ∈ SetM.run (Direct.ftrmPrefixProg p st.r k st.x st.d),
         Separated p (res 0) (res 1) := by
   intro st hrun k res hprefix
-  exact ftrm_throughout_safe 2 p r ![x, y] ![d, e]
+  exact Direct.ftrm_throughout_safe p r ![x, y] ![d, e]
     ⟨h.1, (equalSpeedsMany_pair d e).2 h.2.1, h.2.2.1,
       (separatedMany_pair (far p r) x y).2 h.2.2.2⟩ st hrun k res hprefix 0 1 (by decide)
 
@@ -385,7 +385,7 @@ def ntrm' (p : ℝ) (x d y e : Vec2) : SetM Result
   for _ in [:n]
       invariant _pref _suff => Separated p x y do
     (x, d, y, e) ← free' p x d y e
-    let (ω, c) ← agree
+    let (ω, c) ← Direct.agree
     (d, e) := entry_n ω c x y
     (x, d, y, e) ← circStep p ω c x d y e
   return { x, y }
@@ -634,5 +634,308 @@ theorem ftrm_modified_throughout_safe :
       st hrun
     (ftrmModifiedPrefix_spec entry bound p st.r k st.x st.d st.y st.e).le_wp
       ⟨hcontract, hp, hs.1, hs.2.1, hs.2.2⟩ res hprefix
+
+/-!
+## The circle of Fig. 10 never ends after an entry
+
+`circ_f` flies `F(ω)` in the domain `¬ExitReady ∨ ∂ExitReady` and then tests `ExitReady`.
+After an entry, the rays of the aircraft first meet their original rays when the circle has
+turned more than `π / 3`, and from then on the state lies in the interior of the ready set.
+The domain excludes these states, so the evolution stops before the test can pass.
+
+The proof follows one aircraft in the frame of its original heading `d`. Its offset `l` along
+`d` satisfies `l * |ω| = √3`, the entry ends after a turn of `π / 3`, and the circle then moves
+it by the angle `ψ = |ω| * t - π / 3`. The open set `RayCross` lies inside the ready set and
+contains the state at every `ψ` in `(0, π / 2)`.
+-/
+
+theorem inner_perp_coord (a b : Vec2) : ⟪a, perp b⟫ = a 1 * b 0 - a 0 * b 1 := by
+  simp [PiLp.inner_apply, Fin.sum_univ_two, perp]
+  ring
+
+/-- An open condition under which the ray from `x` along `d` meets the open ray from `x₀`
+along `d₀`. -/
+def RayCross (x₀ d₀ x d : Vec2) : Prop :=
+  0 < ⟪d, perp d₀⟫ * ⟪x₀ - x, perp d₀⟫ ∧ 0 < ⟪d, perp d₀⟫ * ⟪x₀ - x, perp d⟫
+
+theorem rays_meet_of_rayCross {x₀ d₀ x d : Vec2} (h : RayCross x₀ d₀ x d) :
+    ∃ l m : ℝ, 0 ≤ l ∧ 0 < m ∧ x + l • d = x₀ + m • d₀ := by
+  obtain ⟨h1, h2⟩ := h
+  have hj : ⟪d, perp d₀⟫ ≠ 0 := by
+    intro hj
+    rw [hj, zero_mul] at h1
+    exact lt_irrefl 0 h1
+  refine ⟨⟪x₀ - x, perp d₀⟫ / ⟪d, perp d₀⟫, ⟪x₀ - x, perp d⟫ / ⟪d, perp d₀⟫, ?_, ?_, ?_⟩
+  · have hsq : 0 < ⟪d, perp d₀⟫ * ⟪d, perp d₀⟫ := mul_self_pos.mpr hj
+    have : ⟪x₀ - x, perp d₀⟫ / ⟪d, perp d₀⟫ =
+        ⟪d, perp d₀⟫ * ⟪x₀ - x, perp d₀⟫ / (⟪d, perp d₀⟫ * ⟪d, perp d₀⟫) := by
+      field_simp
+    rw [this]
+    exact (div_pos h1 hsq).le
+  · have hsq : 0 < ⟪d, perp d₀⟫ * ⟪d, perp d₀⟫ := mul_self_pos.mpr hj
+    have : ⟪x₀ - x, perp d⟫ / ⟪d, perp d₀⟫ =
+        ⟪d, perp d₀⟫ * ⟪x₀ - x, perp d⟫ / (⟪d, perp d₀⟫ * ⟪d, perp d₀⟫) := by
+      field_simp
+    rw [this]
+    exact div_pos h2 hsq
+  · rw [inner_perp_coord] at hj
+    have hj' : d₀ 0 * d 1 - d₀ 1 * d 0 ≠ 0 := fun h => hj (by linarith)
+    simp only [inner_perp_coord]
+    ext i
+    fin_cases i <;> simp <;> field_simp <;> ring
+
+theorem isOpen_rayCross_pair (x₀ d₀ y₀ e₀ : Vec2) :
+    IsOpen {st : Vec2 × Vec2 × Vec2 × Vec2 |
+      RayCross x₀ d₀ st.1 st.2.1 ∧ RayCross y₀ e₀ st.2.2.1 st.2.2.2} := by
+  simp only [RayCross, inner_perp_coord, Set.ofPred_and]
+  apply_rules [IsOpen.inter, isOpen_lt] <;> fun_prop
+
+/-- The circle after an entry that reached the radius, in the frame of the original heading `e`
+(Eq. (2) and Fig. 10). -/
+theorem circle_frame (c x₀ e : Vec2) (l ω T₁ t : ℝ) (hω : ω ≠ 0)
+    (hx₀ : x₀ + l • e = c) (hC₁ : Real.cos (ω * T₁) = 1 / 2)
+    (hS₁ : Real.sin (ω * T₁) = l * ω / 2) :
+    x₀ + displacement (-ω) T₁ e + displacement ω t (rotate (-ω) T₁ e) =
+      c + ((Real.sin (ω * t) - l * ω * Real.cos (ω * t)) / 2 / ω) • e -
+        ((Real.cos (ω * t) + l * ω * Real.sin (ω * t)) / 2 / ω) • perp e ∧
+    rotate ω t (rotate (-ω) T₁ e) =
+      ((Real.cos (ω * t) + l * ω * Real.sin (ω * t)) / 2) • e +
+        ((Real.sin (ω * t) - l * ω * Real.cos (ω * t)) / 2) • perp e := by
+  have hx : ∀ i, x₀ i = c i - l * e i := by
+    intro i
+    rw [← hx₀]
+    simp
+  constructor <;> ext i <;> fin_cases i <;>
+    simp [displacement, rotate, perp, neg_mul, Real.cos_neg, Real.sin_neg, hC₁, hS₁, hx] <;>
+    field_simp <;> ring
+
+theorem not_ready_of_frame (c x₀ e X D : Vec2) (l ω γ δ : ℝ) (hl : 0 < l) (hω : ω ≠ 0)
+    (he : e ≠ 0) (hx₀ : x₀ + l • e = c)
+    (hX : X = c + (δ / ω) • e - (γ / ω) • perp e) (hD : D = γ • e + δ • perp e)
+    (hready : ∃ l' m : ℝ, 0 ≤ l' ∧ 0 < m ∧ X + l' • D = x₀ + m • e) :
+    ¬(0 < γ ∧ l * ω * δ ≤ 0) := by
+  rintro ⟨hγ, hδ⟩
+  obtain ⟨l', m, hl', -, hmeet⟩ := hready
+  have hs : 0 < ‖e‖ ^ 2 := by positivity
+  subst hx₀ hX hD
+  have hperp := congrArg (fun v => ⟪v, perp e⟫) hmeet
+  simp only [inner_add_left, inner_sub_left, real_inner_smul_left, inner_perp_self,
+    real_inner_self_eq_norm_sq, norm_perp] at hperp
+  have hbal : γ = l' * ω * δ := by
+    field_simp at hperp
+    nlinarith
+  nlinarith [mul_nonneg hl' (neg_nonneg.mpr hδ)]
+
+theorem rayCross_of_frame (c x₀ e X D : Vec2) (l ω γ δ : ℝ) (hl : 0 < l) (hω : ω ≠ 0)
+    (he : e ≠ 0) (hx₀ : x₀ + l • e = c)
+    (hX : X = c + (δ / ω) • e - (γ / ω) • perp e) (hD : D = γ • e + δ • perp e)
+    (hγ : 0 < γ) (hδ : 0 < l * ω * δ) : RayCross x₀ e X D := by
+  have hturn : 0 < δ / ω := by
+    have : δ / ω = l * ω * δ / (l * ω ^ 2) := by field_simp
+    rw [this]
+    exact div_pos hδ (by positivity)
+  have hs : 0 < e 0 ^ 2 + e 1 ^ 2 := by
+    have : 0 < ‖e‖ ^ 2 := by positivity
+    simpa [EuclideanSpace.norm_sq_eq, Fin.sum_univ_two] using this
+  subst hx₀ hX hD
+  have key1 : ⟪γ • e + δ • perp e, perp e⟫ * ⟪x₀ - (x₀ + l • e + (δ / ω) • e - (γ / ω) • perp e),
+      perp e⟫ = (e 0 ^ 2 + e 1 ^ 2) ^ 2 * (γ * (δ / ω)) := by
+    simp only [inner_perp_coord]
+    simp [perp]
+    ring
+  have key2 : ⟪γ • e + δ • perp e, perp e⟫ * ⟪x₀ - (x₀ + l • e + (δ / ω) • e - (γ / ω) • perp e),
+      perp (γ • e + δ • perp e)⟫ =
+        (e 0 ^ 2 + e 1 ^ 2) ^ 2 * (l * δ ^ 2 + δ / ω * (δ ^ 2 + γ ^ 2)) := by
+    simp only [inner_perp_coord]
+    simp [perp]
+    ring
+  refine ⟨?_, ?_⟩
+  · rw [key1]
+    positivity
+  · rw [key2]
+    have : 0 < δ ^ 2 + γ ^ 2 := by positivity
+    positivity
+
+theorem turn_sin (l ω t : ℝ) (hl : l * |ω| = √3) :
+    l * ω * Real.sin (ω * t) = √3 * Real.sin (|ω| * t) := by
+  rcases le_or_gt 0 ω with h | h
+  · rw [abs_of_nonneg h] at hl ⊢
+    rw [hl]
+  · rw [abs_of_neg h] at hl ⊢
+    have : l * ω = -√3 := by linarith
+    rw [this, neg_mul ω t, Real.sin_neg]
+    ring
+
+theorem frame_angles (l ω t : ℝ) (hl : l * |ω| = √3) :
+    (Real.cos (ω * t) + l * ω * Real.sin (ω * t)) / 2 = Real.cos (|ω| * t - Real.pi / 3) ∧
+    l * ω * ((Real.sin (ω * t) - l * ω * Real.cos (ω * t)) / 2) =
+      √3 * Real.sin (|ω| * t - Real.pi / 3) := by
+  have hs := turn_sin l ω t hl
+  have h3 : √3 ^ 2 = 3 := Real.sq_sqrt (by norm_num)
+  have hq : (l * ω) ^ 2 = 3 := by rw [mul_pow, ← sq_abs ω, ← mul_pow, hl, h3]
+  rw [Real.cos_sub, Real.sin_sub, Real.cos_pi_div_three, Real.sin_pi_div_three,
+    ← cos_abs_mul ω t]
+  constructor
+  · rw [hs]
+    ring
+  · have : l * ω * ((Real.sin (ω * t) - l * ω * Real.cos (ω * t)) / 2) =
+        (l * ω * Real.sin (ω * t) - (l * ω) ^ 2 * Real.cos (ω * t)) / 2 := by ring
+    rw [this, hs, hq, cos_abs_mul ω t]
+    linear_combination (Real.cos (|ω| * t) / 2) * h3
+
+theorem circ_f_never_ends :
+    ∀ (r ω : ℝ) (c x d y e : Vec2),
+      0 < r ∧ C r x d y e c ∧ (r * ω) ^ 2 = ‖d‖ ^ 2 ∧ ‖e‖ = ‖d‖ →
+        ∀ x₁ d₁ y₁ e₁, (x₁, d₁, y₁, e₁) ∈ SetM.run (entry_f ω r c x d y e) →
+          SetM.run (circ_f ω x d y e x₁ d₁ y₁ e₁) = ∅ := by
+  rintro r ω c x d y e ⟨hr, ⟨hxc, lx, hlx, hx, hyc, ly, hly, hy⟩, hspeed, hed⟩
+    x₁ d₁ y₁ e₁ hentry
+  -- the negotiated geometry
+  have h3 : (0 : ℝ) < √3 := Real.sqrt_pos.mpr (by norm_num)
+  have h3sq : √3 ^ 2 = 3 := Real.sq_sqrt (by norm_num)
+  have hd : ‖d‖ = r * |ω| := speed_radius r ω d hr.le hspeed
+  have hoff : ∀ (z v : Vec2) (l : ℝ), 0 ≤ l → z + l • v = c → ‖z - c‖ = l * ‖v‖ := by
+    intro z v l hl hz
+    rw [← hz, sub_add_cancel_left, norm_neg, norm_smul, Real.norm_eq_abs, abs_of_nonneg hl]
+  have hxl := hoff x d lx hlx hx
+  have hyl := hoff y e ly hly hy
+  rw [hxc, hd] at hxl
+  rw [hyc, hed, hd] at hyl
+  have hlx' : lx * |ω| = √3 :=
+    mul_right_cancel₀ hr.ne' (by linarith : lx * |ω| * r = √3 * r)
+  have hly' : ly * |ω| = √3 :=
+    mul_right_cancel₀ hr.ne' (by linarith : ly * |ω| * r = √3 * r)
+  have hωpos : 0 < |ω| := by
+    by_contra h
+    have h0 : |ω| = 0 := le_antisymm (not_lt.mp h) (abs_nonneg ω)
+    rw [h0, mul_zero] at hlx'
+    linarith
+  have hω : ω ≠ 0 := abs_pos.mp hωpos
+  have hlpos : 0 < lx := by
+    by_contra h
+    nlinarith [mul_nonneg (neg_nonneg.mpr (not_lt.mp h)) hωpos.le]
+  obtain rfl : lx = ly := mul_right_cancel₀ hωpos.ne' (by linarith)
+  have hd0 : d ≠ 0 := norm_ne_zero_iff.mp (by rw [hd]; positivity)
+  have he0 : e ≠ 0 := norm_ne_zero_iff.mp (by rw [hed, hd]; positivity)
+  -- the end of the entry is the tangent point reached after a turn of `π / 3`
+  simp only [entry_f, entryEvol, mem_run_bind] at hentry
+  obtain ⟨⟨xa, da, ya, ea⟩, hevo₁, hrest⟩ := hentry
+  by_cases hrad : ‖xa - c‖ ^ 2 = r ^ 2
+  swap
+  · simp only [hrad, ↓reduceIte, mem_run_bind] at hrest
+    obtain ⟨_, h, _⟩ := hrest
+    exact h.elim
+  simp only [hrad, ↓reduceIte, mem_run_pure, Prod.mk.injEq] at hrest
+  obtain ⟨rfl, rfl, rfl, rfl⟩ := hrest
+  obtain ⟨T₁, hT₁, path₁, ⟨hinit₁, -, hODE₁⟩, hend₁⟩ := (mem_evolve_iff _ _ _ _).mp hevo₁
+  have hsol₁ := flight_solution (-ω) T₁ path₁ x d y e (neg_ne_zero.mpr hω) hT₁ hinit₁ hODE₁
+  rw [hend₁] at hsol₁
+  simp only [circularTrajectory, Prod.mk.injEq] at hsol₁
+  obtain ⟨rfl, rfl, rfl, rfl⟩ := hsol₁
+  rw [entry_motion_norm_sq r ω T₁ x d c hω hxc ⟨lx, hlx, hx⟩ hd] at hrad
+  have hsum : Real.cos (|ω| * T₁) + √3 * Real.sin (|ω| * T₁) = 2 := by
+    have := mul_left_cancel₀ (pow_ne_zero 2 hr.ne') (hrad.trans (mul_one (r ^ 2)).symm)
+    linarith
+  have hcs := Real.sin_sq_add_cos_sq (|ω| * T₁)
+  have hsq : (Real.cos (|ω| * T₁) - 1 / 2) ^ 2 + (Real.sin (|ω| * T₁) - √3 / 2) ^ 2 = 0 := by
+    linear_combination hcs - hsum + h3sq / 4
+  have hcos₁ : Real.cos (|ω| * T₁) = 1 / 2 := by
+    have : (Real.cos (|ω| * T₁) - 1 / 2) ^ 2 = 0 := by
+      nlinarith [sq_nonneg (Real.cos (|ω| * T₁) - 1 / 2), sq_nonneg (Real.sin (|ω| * T₁) - √3 / 2)]
+    linarith [pow_eq_zero_iff (n := 2) two_ne_zero |>.mp this]
+  have hsin₁ : Real.sin (|ω| * T₁) = √3 / 2 := by
+    have : (Real.sin (|ω| * T₁) - √3 / 2) ^ 2 = 0 := by
+      nlinarith [sq_nonneg (Real.cos (|ω| * T₁) - 1 / 2), sq_nonneg (Real.sin (|ω| * T₁) - √3 / 2)]
+    linarith [pow_eq_zero_iff (n := 2) two_ne_zero |>.mp this]
+  have hq : (lx * ω) ^ 2 = 3 := by rw [mul_pow, ← sq_abs ω, ← mul_pow, hlx', h3sq]
+  have hC₁ : Real.cos (ω * T₁) = 1 / 2 := by rw [cos_abs_mul]; exact hcos₁
+  have hS₁ : Real.sin (ω * T₁) = lx * ω / 2 := by
+    have hturn := turn_sin lx ω T₁ hlx'
+    rw [hsin₁] at hturn
+    have hq0 : lx * ω ≠ 0 := mul_ne_zero hlpos.ne' hω
+    apply mul_left_cancel₀ hq0
+    linear_combination hturn + h3sq / 2 - hq / 2
+  -- the circle and its end test
+  rw [Set.eq_empty_iff_forall_notMem]
+  intro res hres
+  simp only [circ_f, circEvol, mem_run_bind] at hres
+  obtain ⟨⟨xb, db, yb, eb⟩, hevo, hfin⟩ := hres
+  have hready : ExitReadyPair x d y e (xb, db, yb, eb) := by
+    obtain ⟨_, h, -⟩ := hfin
+    exact h
+  obtain ⟨T, hT, path, ⟨hinit, hdom, hODE⟩, hend⟩ := (mem_evolve_iff _ _ _ _).mp hevo
+  have hpath : ∀ t ∈ Set.Icc 0 T, path t = circularTrajectory ω
+      (x + displacement (-ω) T₁ d) (rotate (-ω) T₁ d)
+      (y + displacement (-ω) T₁ e) (rotate (-ω) T₁ e) t := by
+    intro t ht
+    exact flight_solution ω t path _ _ _ _ hω ht.1 hinit
+      (fun τ hτ => (hODE τ ⟨hτ.1, hτ.2.trans ht.2⟩).mono (Set.Icc_subset_Icc_right ht.2))
+  -- at the end, the test forces a turn of more than `π / 3` on the circle
+  have hfinal := (hpath T ⟨hT, le_rfl⟩).symm.trans hend
+  simp only [circularTrajectory, Prod.mk.injEq] at hfinal
+  obtain ⟨hxb, hdb, -, -⟩ := hfinal
+  obtain ⟨hXT, hDT⟩ := circle_frame c x d lx ω T₁ T hω hx hC₁ hS₁
+  obtain ⟨l', m, hl', hm, hmeet, -⟩ := hready
+  have hnot := not_ready_of_frame c x d xb db lx ω _ _ hlpos hω hd0 hx (hxb.symm.trans hXT)
+    (hdb.symm.trans hDT) ⟨l', m, hl', hm, hmeet⟩
+  obtain ⟨hγT, hδT⟩ := frame_angles lx ω T hlx'
+  rw [hγT, hδT] at hnot
+  have hpi := Real.pi_pos
+  have hψT : Real.pi / 3 < |ω| * T := by
+    by_contra hle
+    have hle := not_lt.mp hle
+    have h0 := mul_nonneg hωpos.le hT
+    apply hnot
+    constructor
+    · apply Real.cos_pos_of_mem_Ioo
+      constructor <;> linarith
+    · exact mul_nonpos_of_nonneg_of_nonpos h3.le
+        (Real.sin_nonpos_of_nonpos_of_neg_pi_le (by linarith) (by linarith))
+  -- so at an earlier time both aircraft are strictly inside the ready set
+  set tstar := min T ((Real.pi / 3 + Real.pi / 4) / |ω|) with htstar
+  have htmem : tstar ∈ Set.Icc 0 T := ⟨le_min hT (by positivity), min_le_left _ _⟩
+  have hangle : |ω| * tstar = min (|ω| * T) (Real.pi / 3 + Real.pi / 4) := by
+    rw [htstar, mul_min_of_nonneg _ _ hωpos.le]
+    congr 1
+    field_simp
+  have hψ₁ : 0 < |ω| * tstar - Real.pi / 3 := by
+    rw [hangle]
+    have : Real.pi / 3 < min (|ω| * T) (Real.pi / 3 + Real.pi / 4) := lt_min hψT (by linarith)
+    linarith
+  have hψ₂ : |ω| * tstar - Real.pi / 3 ≤ Real.pi / 4 := by
+    rw [hangle]
+    linarith [min_le_right (|ω| * T) (Real.pi / 3 + Real.pi / 4)]
+  have hcos : 0 < Real.cos (|ω| * tstar - Real.pi / 3) := by
+    apply Real.cos_pos_of_mem_Ioo
+    constructor <;> linarith
+  have hsin : 0 < Real.sin (|ω| * tstar - Real.pi / 3) :=
+    Real.sin_pos_of_pos_of_lt_pi hψ₁ (by linarith)
+  obtain ⟨hXs, hDs⟩ := circle_frame c x d lx ω T₁ tstar hω hx hC₁ hS₁
+  obtain ⟨hYs, hEs⟩ := circle_frame c y e lx ω T₁ tstar hω hy hC₁ hS₁
+  obtain ⟨hγs, hδs⟩ := frame_angles lx ω tstar hlx'
+  have hγpos : 0 < (Real.cos (ω * tstar) + lx * ω * Real.sin (ω * tstar)) / 2 := by
+    rw [hγs]
+    exact hcos
+  have hδpos : 0 < lx * ω * ((Real.sin (ω * tstar) - lx * ω * Real.cos (ω * tstar)) / 2) := by
+    rw [hδs]
+    exact mul_pos h3 hsin
+  have hU : RayCross x d (path tstar).1 (path tstar).2.1 ∧
+      RayCross y e (path tstar).2.2.1 (path tstar).2.2.2 := by
+    rw [hpath tstar htmem]
+    exact ⟨rayCross_of_frame c x d _ _ lx ω _ _ hlpos hω hd0 hx hXs hDs hγpos hδpos,
+      rayCross_of_frame c y e _ _ lx ω _ _ hlpos hω he0 hy hYs hEs hγpos hδpos⟩
+  have hS : ∀ st : Vec2 × Vec2 × Vec2 × Vec2,
+      RayCross x d st.1 st.2.1 ∧ RayCross y e st.2.2.1 st.2.2.2 →
+        ExitReadyPair x d y e (st.1, st.2.1, st.2.2.1, st.2.2.2) := by
+    rintro st ⟨h1, h2⟩
+    obtain ⟨l1, m1, hl1, hm1, he1⟩ := rays_meet_of_rayCross h1
+    obtain ⟨l2, m2, hl2, hm2, he2⟩ := rays_meet_of_rayCross h2
+    exact ⟨l1, m1, hl1, hm1, he1, l2, m2, hl2, hm2, he2⟩
+  have hint : path tstar ∈ interior
+      {st : Vec2 × Vec2 × Vec2 × Vec2 | ExitReadyPair x d y e (st.1, st.2.1, st.2.2.1, st.2.2.2)} :=
+    interior_maximal (fun st hst => hS st hst) (isOpen_rayCross_pair x d y e) hU
+  rcases hdom tstar htmem with hno | hfr
+  · exact hno (hS _ hU)
+  · exact hfr.2 hint
 
 end FM09

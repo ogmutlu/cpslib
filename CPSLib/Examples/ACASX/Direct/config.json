@@ -1,0 +1,17 @@
+{
+    "challenge_module": "CPSLib.Examples.ACASX.Direct.Challenge",
+    "solution_module": "CPSLib.Examples.ACASX.Direct.Proof",
+    "theorem_names": [
+        "ACASX.Direct.immediate_safe",
+        "ACASX.Direct.delayed_safe",
+        "ACASX.Direct.two_sided_safe",
+        "ACASX.Direct.bounded_safe",
+        "ACASX.Direct.safeable_safe"
+    ],
+    "permitted_axioms": [
+        "propext",
+        "Quot.sound",
+        "Classical.choice"
+    ],
+    "enable_nanoda": false
+}

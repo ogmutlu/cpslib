@@ -1,5 +1,6 @@
 import CPSLib.Examples.ACASX.Extra.Simulation.Safeable.Progs
 import CPSLib.Examples.ACASX.Extra.Simulation.Immediate.Refinement
+import CPSLib.Examples.ACASX.Direct.Proof
 
 /-!
 # Equivalence of the supplied-round Model 5 programs
@@ -14,6 +15,8 @@ noncomputable section
 open CPSLib
 open ACASX.Extra.Immediate.Simulation
   (cast_sign exactStep_cast)
+
+open ACASX.Direct
 
 namespace ACASX.Extra.Safeable.Simulation
 

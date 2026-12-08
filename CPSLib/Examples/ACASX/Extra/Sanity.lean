@@ -1,4 +1,4 @@
-import CPSLib.Examples.ACASX.Challenge
+import CPSLib.Examples.ACASX.Direct.Challenge
 import CPSLib.Examples.ACASX.Extra.Liveness
 
 /-!
@@ -7,6 +7,8 @@ import CPSLib.Examples.ACASX.Extra.Liveness
 The imports expose the exact predicates used in `immediate_safe` and `safeable_safe`.
 No theorem here uses the admitted challenge theorem as a premise.
 -/
+
+open ACASX.Direct
 
 namespace ACASX.Extra.Immediate
 

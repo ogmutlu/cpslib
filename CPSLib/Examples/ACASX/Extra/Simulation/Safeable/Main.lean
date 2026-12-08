@@ -9,6 +9,8 @@ including rounds with no flights. The program equivalence in `Refinement.lean`
 covers final timed results. Exported regions remain an unproved transcription.
 -/
 
+open ACASX.Direct
+
 namespace ACASX.Extra.Safeable.Simulation
 
 /-! ## Visualization expressions (not used by the Q program) -/

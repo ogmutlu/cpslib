@@ -1,4 +1,4 @@
-import CPSLib.Examples.IJRR17.Model
+import CPSLib.Examples.IJRR17.Direct.Model
 
 /-!
 # Additional IJRR17 Robot Models
@@ -9,7 +9,7 @@ corollaries. Theorem 10 uses Model 12 from the main model file.
 
 open CPSLib
 
-namespace IJRR17
+namespace IJRR17.Direct
 
 noncomputable section
 
@@ -32,8 +32,8 @@ def ImperfectSafe (A b ε Δd : ℝ) (p o : Vec2) (s : ℝ) : Prop :=
 /--
 Repeated static-obstacle control and motion with the enlarged trajectory margin.
 
-See `IJRR17.dynamicWindowSS_imperfect_safe` in `CPSLib.Examples.IJRR17.Extra.Challenge` for its
-safety claim.
+See `IJRR17.Direct.dynamicWindowSS_imperfect_safe` in
+`CPSLib.Examples.IJRR17.Extra.Challenge` for its safety claim.
 -/
 def dynamicWindowSS_imperfect (A b Ω ε Δd : ℝ) (robot : Robot) (o : Vec2) (r : ℝ) :=
   dynamicWindow b Ω ε (pure 0) (pure A) (fun p o s _ => ImperfectSafe A b ε Δd p o s)
@@ -53,8 +53,8 @@ Repeated static-obstacle control and motion with the guard written without divis
 Acceleration is chosen locally and the clock is reset for each physical phase.
 The source's initial `ω = 0` and `r = 1` are retained in the challenge theorem.
 
-See `IJRR17.dynamicWindowSS_imperfectNoDiv_safe` in `CPSLib.Examples.IJRR17.Extra.Challenge` for its
-safety claim.
+See `IJRR17.Direct.dynamicWindowSS_imperfectNoDiv_safe` in
+`CPSLib.Examples.IJRR17.Extra.Challenge` for its safety claim.
 -/
 def dynamicWindowSS_imperfectNoDiv (A b Ω ε Δd : ℝ) (robot : Robot) (o : Vec2) (r : ℝ) :=
   dynamicWindow b Ω ε (pure 0) (pure A) (fun p o s _ => ImperfectSafeNoDiv A b ε Δd p o s)
@@ -96,8 +96,8 @@ def velocityRobotControl (V Ω ε : ℝ) (p o : Vec2) (_s _ω r : ℝ) :=
 Repeated obstacle control and instantaneous robot velocity choices, followed by motion.
 Using `motion 0` keeps the selected speed and angular velocity fixed in each phase.
 
-See `IJRR17.dynamicWindowPS_velocity_safe` in `CPSLib.Examples.IJRR17.Extra.Challenge` for its
-safety claim.
+See `IJRR17.Direct.dynamicWindowPS_velocity_safe` in
+`CPSLib.Examples.IJRR17.Extra.Challenge` for its safety claim.
 -/
 def dynamicWindowPS_velocity (V Ω ε : ℝ) (robot : Robot) (o v : Vec2) (r : ℝ) :
     SetM Result := do
@@ -143,8 +143,8 @@ def velocityOrientationControl (V ε γ : ℝ) (p o : Vec2) (_s ω r β : ℝ) (
 Repeated obstacle control, instantaneous orientation-aware velocity choices, and motion.
 Each iteration resets the clock and establishes `ω * r = s` before evolving.
 
-See `IJRR17.dynamicWindowPOS_velocity_safe` in `CPSLib.Examples.IJRR17.Extra.Challenge` for its
-safety claim.
+See `IJRR17.Direct.dynamicWindowPOS_velocity_safe` in
+`CPSLib.Examples.IJRR17.Extra.Challenge` for its safety claim.
 -/
 def dynamicWindowPOS_velocity (V ε γ : ℝ) (robot : Robot) (o v : Vec2) (r β : ℝ)
     (visible : Bool) : SetM OrientationResult := do
@@ -170,4 +170,4 @@ def dynamicWindowPOS_velocity (V ε γ : ℝ) (robot : Robot) (o v : Vec2) (r β
 
 end
 
-end IJRR17
+end IJRR17.Direct

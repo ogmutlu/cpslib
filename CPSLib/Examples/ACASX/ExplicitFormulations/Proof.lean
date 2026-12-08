@@ -1,5 +1,5 @@
 import CPSLib.Examples.ACASX.ExplicitFormulations.Model
-import CPSLib.Examples.ACASX.Proof
+import CPSLib.Examples.ACASX.Lemmas
 
 open CPSLib
 

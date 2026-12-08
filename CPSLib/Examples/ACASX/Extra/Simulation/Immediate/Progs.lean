@@ -21,6 +21,8 @@ noncomputable section
 
 open CPSLib
 
+open ACASX.Direct
+
 namespace ACASX.Extra.Immediate.Simulation
 
 /-- Exact executable counterpart of Model 1, with all nondeterminism supplied as choices. -/

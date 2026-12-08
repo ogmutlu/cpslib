@@ -3,29 +3,12 @@ import CPSLib.Core.ODE
 /-!
 # Verified Train Controllers (EMSOFT22): shared definitions
 
-A freight train runs along a track towards the end of its *movement authority* `e`,
-the point beyond which it might collide with other trains. Overshooting `e` is a
-safety violation, while stopping far short of it is inefficient. A train controller
-must therefore decide when to start braking, accounting for everything that affects
-the train's motion: track slope and curvature, resistance from the Davis equation,
-and air brakes whose force builds up gradually as pressure propagates along the train.
+The definitions both formulations of the case study use: the abstract train dynamics, the
+stopping-distance estimates of the controllers, the FRA instantiation, and the assumptions on the
+constants and the track. They are listed here for reference. The ideas behind them are explained
+in `Structured/Model.lean`, which introduces each estimate where its controller uses it.
 
-The case study EMSOFT22 describes the train's motion at three levels:
-- *physical*: the FRA equations, an ODE with all these forces,
-- *abstract*: the same ODE with symbolic parameters and unspecified but bounded
-  track maps, and
-- *estimated*: simpler stopping-distance formulas that a controller can compute.
-
-Each controller decides with an estimate, which may ignore some forces. The train,
-however, always moves according to the abstract ODE with all forces. The safety
-theorems are about this full motion.
-
-The physical FRA equations are then an instance of the abstract ODE: its symbolic
-accelerations are replaced by physical forces divided by the train's mass.
-
-This file holds what both formulations of the case study use: the abstract dynamics, the
-stopping-distance estimates of the controllers, the FRA instantiation, and the assumptions on
-the constants and the track. The controllers and the train's motion are modelled twice:
+The controllers and the train's motion are modelled twice:
 - `Direct/`: the paper's Models 1 to 5, transcribed directly as programs.
 - `Structured/`: the same controllers as simple time-triggered models of `CPSLib.Stdlib.Models`.
 -/
@@ -93,16 +76,6 @@ def acceleration (params : Parameters) (track : Track) (al p v : ℝ) : ℝ :=
 
 /-!
 ## Theorem IV.1: The Conservative Stopping Distance
-
-The exact stopping distance of Model 2 has no polynomial closed form: even without air
-brakes, the Davis resistance leads to trigonometric solutions. The controller instead
-uses a polynomial upper bound, obtained from an upper bound on the acceleration.
-
-The controller bounds each term of the acceleration by its worst case. The track maps
-are unknown, so slope is taken to be the steepest downhill slope `ms` everywhere.
-Curves, Davis resistance and air brakes can only slow the train, so they are taken to
-be zero. Then the train speeds up by at most `amax + ms` while driving, and slows down
-by at least `bmax - ms` while braking. (see Section IV-B)
 -/
 
 /--
@@ -130,13 +103,6 @@ def stopDistConservative (params : Parameters) (v : ℝ) : ℝ :=
 
 /-!
 ## Theorem V.1: Exploiting Track Slope and Curve
-
-At runtime, the controller knows the slope and curve at its current position. Track
-changes are gradual: slope changes by at most `hmax` and curve acceleration by at most
-`ccft` per unit length. If `u` bounds the velocity during the next control period, the
-train travels at most `u * T`, so slope rises by at most `u * hmax * T`, and curve by
-at most `u * ccft * T`. Both also stay below their global bounds `ms` and `0`.
-(see Sections V-A and V-B and V-C)
 -/
 
 /--
@@ -182,19 +148,6 @@ def stopDistSlope (params : Parameters) (track : Track) (p v : ℝ) : ℝ :=
 
 /-!
 ## Theorem V.2: Exploiting Air Brakes
-
-So far, braking distances counted only the service braking `bmax`, which acts at once,
-and ignored the air brakes, which build up on top of it. Once braking starts, the
-air-brake acceleration `ab` becomes more negative at rate `mp`, so the air brakes get
-stronger, until it saturates at `abmax`. With the slope bounded pessimistically by
-`ms`, and curve and resistance by zero, the deceleration during this buildup is
-`bmax - ms - ab`: service braking, minus the worst-case slope, plus the air brakes.
-It grows as `ab` decreases.
-
-Braking therefore has two phases. The buildup phase ends when the air brakes saturate
-or when the train stops, whichever happens first. If the train is still moving, it then
-brakes with constant deceleration `bmax - ms - abmax`. The air-brake-aware braking
-distance integrates both phases. (see Section V-D)
 -/
 
 /-- Time until the air brakes saturate, starting from `ab`. (`ta` in Model 3) -/
@@ -245,23 +198,6 @@ def stopDistAir (params : Parameters) (track : Track) (p v : ℝ) : ℝ :=
 
 /-!
 ## Theorem V.3: Exploiting Resistance
-
-The earlier controllers ignore the Davis resistance, although it slows a fast train
-considerably. Using it exactly is not possible in a formula: with resistance, the speed
-over time has no polynomial solution. The Taylor controller approximates instead. It
-assumes that the resistance keeps its current value for the whole control period, and
-adds that value to the acceleration bound. This gives a lower estimate of the speed at
-the end of the period, and so a shorter braking distance.
-
-The estimate is safe only while the train speeds up. Its speed then rises, the real
-resistance becomes stronger than the assumed one, and the train ends up slower than
-estimated. While the train slows down, the opposite holds: the real resistance becomes
-weaker, and the train ends up faster than estimated. The Taylor estimate is therefore
-used only if the train accelerates at full throttle. Otherwise the controller falls
-back to the air-brake-aware estimate, which ignores resistance. (see Section V-E)
-
-In the paper's proof, the real train is compared with a "ghost" train that always
-experiences the worst-case slope and curve.
 -/
 
 /--
@@ -301,17 +237,6 @@ def stopDistGuardedTaylor (params : Parameters) (track : Track) (p v : ℝ) : �
 
 /-!
 ## Corollary VI.1: The FRA Freight Train
-
-The last model is the physical FRA model. The forces acting on the train are
-`-F_G - F_C - F_B + F_L - F_R = m_T * a`, with grade force `F_G = A_G * w * grade(p)`,
-curve force `F_C = A_C * w * curve(p)`, and Davis resistance
-`F_R = A_R * w + B_R * n + C_R * w * v + D_R * v ^ 2`. (see Section III-B, Eq. (1))
-
-The paper obtains Model 5 from Model 4 by uniform substitution, replacing the abstract
-accelerations by these forces divided by the train mass. Here, the same substitution is
-an ordinary Lean definition. The archived freight model uses feet and seconds,
-converts the Davis speed coefficients from miles per hour, and computes weight in tons.
-(see Section VI, Model 5)
 -/
 
 /--

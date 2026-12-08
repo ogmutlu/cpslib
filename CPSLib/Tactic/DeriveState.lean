@@ -3,7 +3,7 @@ import Mathlib.Tactic.FunProp
 import CPSLib.Stdlib.State
 
 /-!
-# `deriving HPState`
+# `deriving ODEState`
 
 For a structure whose fields are states,
 
@@ -11,13 +11,13 @@ For a structure whose fields are states,
 structure Ball where
   x : ℝ
   v : ℝ
-  deriving HPState
+  deriving ODEState
 ```
 
 writes
 
 ```lean
-instance : HPState Ball (ℝ × ℝ) where
+instance : ODEState Ball (ℝ × ℝ) where
   toFields s := (s.x, s.v)
   ofFields p := ⟨p.1, p.2⟩
   ofFields_toFields _ := rfl
@@ -48,20 +48,20 @@ private structure StateInfo where
 private def stateInfo (declName : Name) : CommandElabM StateInfo := liftTermElabM do
   let env ← getEnv
   let some structInfo := getStructureInfo? env declName
-    | throwError "deriving HPState: `{declName}` is not a structure"
+    | throwError "deriving ODEState: `{declName}` is not a structure"
   let indVal ← getConstInfoInduct declName
   unless indVal.numParams == 0 && indVal.levelParams.isEmpty do
-    throwError "deriving HPState: `{declName}` has parameters, which are not supported"
+    throwError "deriving ODEState: `{declName}` has parameters, which are not supported"
   let fields := structInfo.fieldNames
   if fields.isEmpty then
-    throwError "deriving HPState: `{declName}` has no fields"
+    throwError "deriving ODEState: `{declName}` has no fields"
   withLocalDeclD `s (mkConst declName) fun s => do
     let types ← fields.mapM fun field => do
       if (isSubobjectField? env declName field).isSome then
-        throwError "deriving HPState: `{declName}` extends another structure; not supported"
+        throwError "deriving ODEState: `{declName}` extends another structure; not supported"
       let type ← inferType (← mkProjection s field)
       if type.containsFVar s.fvarId! then
-        throwError "deriving HPState: the type of field `{field}` depends on another field"
+        throwError "deriving ODEState: the type of field `{field}` depends on another field"
       return type
     let tuple ← types.pop.foldrM (fun t acc => mkAppM ``Prod #[t, acc]) types.back!
     let topology ← trySynthInstance (← mkAppM ``TopologicalSpace #[tuple])
@@ -81,7 +81,7 @@ private def tupleComponent (info : StateInfo) (fst snd : Name) (tuple : Term) (i
     component ← `($(mkCIdent fst) $component)
   return component
 
-def deriveHPState (declName : Name) : CommandElabM Unit := do
+def deriveODEState (declName : Name) : CommandElabM Unit := do
   let info ← stateInfo declName
   let S := mkCIdent declName
   let s := mkIdent `s
@@ -91,7 +91,7 @@ def deriveHPState (declName : Name) : CommandElabM Unit := do
   let components ← (List.range info.fields.size).toArray.mapM
     (tupleComponent info ``Prod.fst ``Prod.snd p)
   elabCommand (← `(command|
-    instance : CPSLib.HPState $S $(info.tupleType) where
+    instance : CPSLib.ODEState $S $(info.tupleType) where
       toFields := fun $s => $tuple
       ofFields := fun $p => $(mkCIdent info.ctor) $components*
       ofFields_toFields _ := rfl))
@@ -99,14 +99,14 @@ def deriveHPState (declName : Name) : CommandElabM Unit := do
     for h : i in [:info.fields.size] do
       let field := info.fields[i]
       let proof ← tupleComponent info ``Continuous.fst ``Continuous.snd
-        (← `(continuous_induced_dom (f := (CPSLib.HPState.toFields : $S → _)))) i
+        (← `(continuous_induced_dom (f := (CPSLib.ODEState.toFields : $S → _)))) i
       let name := mkIdent (`_root_ ++ declName ++ Name.mkSimple s!"continuous_{field}")
       elabCommand (← `(command|
         @[fun_prop] theorem $name : Continuous $(mkCIdent (declName ++ field)) := $proof))
 
 initialize
-  registerDerivingHandler ``CPSLib.HPState fun declNames => do
-    declNames.forM deriveHPState
+  registerDerivingHandler ``CPSLib.ODEState fun declNames => do
+    declNames.forM deriveODEState
     return true
 
 end CPSLib.DeriveState
