@@ -70,7 +70,7 @@ variable {K P S D : Type}
 
 /-- A family of ODEs as a plant whose command is the index of the active ODE, the paper's
 `⋃ p, x' = f p`. -/
-def family (f : P → D) : Plant Unit S P D where
+def family (f : P → D) : Plant S P (D := D) where
   dynamics _ p := f p
 
 /-- State-dependent switching, `(⋃ p, x' = f p & Q p)*`: in every cycle the controller keeps the
@@ -82,11 +82,11 @@ The command of `plant` picks the active ODE, and `region k p` is the paper's dom
 
 The paper's program may also pick an ODE whose `Q p` fails, which ends the run at once, so the
 reachable states are the same. -/
-def stateDependent [TopologicalSpace S] [Evolvable D S] (plant : Plant K S P D)
+def stateDependent [TopologicalSpace S] [Evolvable D S] (plant : Plant S P K D)
     (region : K → P → S → Prop)
     (closed : ∀ k p, IsClosed {s | region k p s ∧ plant.domain k s})
     (_covers : ∀ k s, plant.domain k s → ∃ p, region k p s) :
-    TriggeredModel plant Unit where
+    TriggeredModel plant where
   constraints _ k p s _ := region k p s
   closed _ k p := (closed k p).preimage continuous_fst
   controller k p s _ := chooseFrom {p' | p' = p ∨ region k p' s}
@@ -95,9 +95,9 @@ def stateDependent [TopologicalSpace S] [Evolvable D S] (plant : Plant K S P D)
 /-- Arbitrary switching, `(⋃ p, x' = f p)*`: in every cycle the controller picks any ODE and the
 system follows it for any duration inside the plant's domain, which has to be closed. It is
 state-dependent switching without regions. -/
-def arbitrary [TopologicalSpace S] [Evolvable D S] [Nonempty P] (plant : Plant K S P D)
+def arbitrary [TopologicalSpace S] [Evolvable D S] [Nonempty P] (plant : Plant S P K D)
     (closed : ∀ k, IsClosed {s | plant.domain k s}) :
-    TriggeredModel plant Unit :=
+    TriggeredModel plant :=
   stateDependent plant (fun _ _ _ => True) (fun k _ => by simpa only [true_and] using closed k)
     (fun _ _ _ => ⟨Classical.arbitrary P, trivial⟩)
 
@@ -114,7 +114,7 @@ structure Switch (P : Type) where
 
 /-- A family of ODEs as a plant whose command, a `Switch`, picks the ODE and records when it was
 entered, the paper's `⋃ p, (?u = p; x' = f p)`. -/
-def commanded (f : P → D) : Plant Unit S (Switch P) D where
+def commanded (f : P → D) : Plant S (Switch P) (D := D) where
   dynamics _ c := f c.ode
 
 /-- Slow switching with dwell time `τ`, `αr; (if (t ≥ τ) {αr}; ⋃ p, (?u = p; x' = f p, t' = 1))*`
@@ -168,7 +168,7 @@ variable {K P S D : Type} [Evolvable D S]
 invariant of every ODE inside its region and the plant's domain. The `←` direction is a safety
 argument (`TriggeredModel.Safety`) with an invariant that ignores the ODE. The paper's statement
 is the case `plant := family f`, where there is no context and the domain is `True`. -/
-theorem stateDependent_invariant_iff [TopologicalSpace S] (plant : Plant K S P D)
+theorem stateDependent_invariant_iff [TopologicalSpace S] (plant : Plant S P K D)
     (region : K → P → S → Prop)
     (closed : ∀ k p, IsClosed {s | region k p s ∧ plant.domain k s})
     (covers : ∀ k s, plant.domain k s → ∃ p, region k p s)
@@ -195,7 +195,7 @@ theorem stateDependent_invariant_iff [TopologicalSpace S] (plant : Plant K S P D
 
 /-- Arbitrary switching: a predicate is an invariant iff it is an invariant of every ODE inside
 the plant's domain. -/
-theorem arbitrary_invariant_iff [TopologicalSpace S] [Nonempty P] (plant : Plant K S P D)
+theorem arbitrary_invariant_iff [TopologicalSpace S] [Nonempty P] (plant : Plant S P K D)
     (closed : ∀ k, IsClosed {s | plant.domain k s}) (inv : S → Prop) :
     (∀ x : Config K P S, inv x.state →
       ∀ y ∈ SetM.run ((arbitrary plant closed).program x), inv y.state) ↔
@@ -210,7 +210,7 @@ locally progresses inside its region and the plant's domain from the state of `x
 first cycle of positive length every cycle has length zero, which leaves the context and the
 state as they are (there is no environment move and no reset), so that cycle starts at the state
 of `x`. The converse fails: Zeno runs and finite-time blowup satisfy ③ but do not diverge. -/
-theorem stateDependent_progress_of_diverges [TopologicalSpace S] (plant : Plant K S P D)
+theorem stateDependent_progress_of_diverges [TopologicalSpace S] (plant : Plant S P K D)
     (region : K → P → S → Prop)
     (closed : ∀ k p, IsClosed {s | region k p s ∧ plant.domain k s})
     (covers : ∀ k s, plant.domain k s → ∃ p, region k p s) (x : Config K P S)

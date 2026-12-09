@@ -6,7 +6,7 @@
         "ACASX.Structured.delayed_verified",
         "ACASX.Structured.twoSided_verified",
         "ACASX.Structured.bounded_safe",
-        "ACASX.Structured.safeable_safe"
+        "ACASX.Structured.safeable_verified"
     ],
     "permitted_axioms": [
         "propext",

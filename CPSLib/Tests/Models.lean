@@ -15,12 +15,12 @@ set_option pp.unicode.fun true
 noncomputable section
 
 /-- A cart on a line: position and velocity, driven by an acceleration. -/
-def cart : Plant Unit (ℝ × ℝ) ℝ where
+def cart : Plant (ℝ × ℝ) ℝ where
   dynamics _ a := fun (_, v) => (v, a)
   domain _ := fun (_, v) => 0 ≤ v
 
 /-- The same cart with an open domain. -/
-def openCart : Plant Unit (ℝ × ℝ) ℝ where
+def openCart : Plant (ℝ × ℝ) ℝ where
   dynamics _ a := fun (_, v) => (v, a)
   domain _ := fun (_, v) => 0 < v
 
@@ -35,17 +35,17 @@ def everySecond : SimpleTimeTriggeredModel cart where
 info: fun (x : Config Unit ℝ (ℝ × ℝ)) => do
   let model := everySecond
   let plant := cart
-  let mut (k, c, s, t) := (x.context, x.command, x.state, x.time)
+  let mut (k, c, s, time) := (x.context, x.command, x.state, x.time)
   let n ← choose ℕ
   for _ in [:n] do
-    c ← model.controller k c s t
-    let mut d : ℝ := 0
-    (s, d) ←
+    c ← model.controller k c s time
+    let mut τ : ℝ := 0
+    (s, τ) ←
       evolve (ode := (plant.dynamics k c, timeODE))
-          (domain := fun (s, d) => d ≤ (model.period : ℝ) ∧ plant.domain k s)
-          (s, d)
-    t := t + d
-  return ⟨k, c, s, t⟩
+          (domain := fun (s, τ) => τ ≤ (model.period : ℝ) ∧ plant.domain k s)
+          (s, τ)
+    time := time + τ
+  return ⟨k, c, s, time⟩
 -/
 #guard_msgs in
 #show_hp (detail := .fields) (check := true) everySecond
@@ -78,20 +78,20 @@ def walled : SimpleEventTriggeredModel cart Unit where
 info: fun (x : Config Unit ℝ (ℝ × ℝ)) => do
   let model := walled
   let plant := cart
-  let mut (k, c, s, t) := (x.context, x.command, x.state, x.time)
+  let mut (k, c, s, time) := (x.context, x.command, x.state, x.time)
   let n ← choose ℕ
   for _ in [:n] do
-    c ← model.controller k c s t
-    let mut d : ℝ := 0
-    (s, d) ←
+    c ← model.controller k c s time
+    let mut τ : ℝ := 0
+    (s, τ) ←
       evolve (ode := (plant.dynamics k c, timeODE))
             (domain := fun (s, _) => model.events () k s ∧ plant.domain k s)
-            (s, d) <|>
+            (s, τ) <|>
           evolve (ode := (plant.dynamics k c, timeODE))
             (domain := fun (s, _) => model.beyond () k s ∧ plant.domain k s)
-            (s, d)
-    t := t + d
-  return ⟨k, c, s, t⟩
+            (s, τ)
+    time := time + τ
+  return ⟨k, c, s, time⟩
 -/
 #guard_msgs in
 #show_hp (detail := .fields) (check := true) walled
@@ -113,19 +113,19 @@ def zoned : EventTriggeredModel cart (fun _ : Unit => Zone) where
 info: fun (x : Config Unit ℝ (ℝ × ℝ)) => do
   let model := zoned
   let plant := cart
-  let mut (k, c, s, t) := (x.context, x.command, x.state, x.time)
+  let mut (k, c, s, time) := (x.context, x.command, x.state, x.time)
   let n ← choose ℕ
   for _ in [:n] do
-    c ← model.controller k c s t
-    let mut d : ℝ := 0
-    (s, d) ←
+    c ← model.controller k c s time
+    let mut τ : ℝ := 0
+    (s, τ) ←
       do
         let regionOf ← choose (Unit → Zone)
         evolve (ode := (plant.dynamics k c, timeODE))
             (domain := fun (s, _) => (∀ e, model.regions e (regionOf e) k s) ∧ plant.domain k s)
-            (s, d)
-    t := t + d
-  return ⟨k, c, s, t⟩
+            (s, τ)
+    time := time + τ
+  return ⟨k, c, s, time⟩
 -/
 #guard_msgs in
 #show_hp (detail := .fields) (check := true) zoned
@@ -139,7 +139,7 @@ def sides : Side → ℝ × ℝ → Prop
   | .right => fun (x, _) => 0 ≤ x
 
 /-- A cart pushed towards the origin from either side; the command picks the side. -/
-def towardsOrigin : Plant Unit (ℝ × ℝ) Side where
+def towardsOrigin : Plant (ℝ × ℝ) Side where
   dynamics _ p := match p with
     | .left => fun (_, v) => (v, 1)
     | .right => fun (_, v) => (v, -1)
@@ -147,7 +147,7 @@ def towardsOrigin : Plant Unit (ℝ × ℝ) Side where
 /-- One constraint, read from the command, so a triggered model and not an event-triggered one;
 closedness by the default, side by side; the controller keeps the side or switches to one whose
 region holds. -/
-def bySide : TriggeredModel towardsOrigin Unit where
+def bySide : TriggeredModel towardsOrigin where
   constraints _ _ p s _ := sides p s
   controller _ p s _ := chooseFrom {p' | p' = p ∨ sides p' s}
   controller_total _ p _ _ := ⟨p, Or.inl rfl⟩
@@ -156,17 +156,17 @@ def bySide : TriggeredModel towardsOrigin Unit where
 info: fun (x : Config Unit Side (ℝ × ℝ)) => do
   let model := bySide
   let plant := towardsOrigin
-  let mut (k, c, s, t) := (x.context, x.command, x.state, x.time)
+  let mut (k, c, s, time) := (x.context, x.command, x.state, x.time)
   let n ← choose ℕ
   for _ in [:n] do
-    c ← model.controller k c s t
-    let mut d : ℝ := 0
-    (s, d) ←
+    c ← model.controller k c s time
+    let mut τ : ℝ := 0
+    (s, τ) ←
       evolve (ode := (plant.dynamics k c, timeODE))
-          (domain := fun (s, d) => model.constraints () k c s d)
-          (s, d)
-    t := t + d
-  return ⟨k, c, s, t⟩
+          (domain := fun (s, τ) => model.constraints () k c s τ)
+          (s, τ)
+    time := time + τ
+  return ⟨k, c, s, time⟩
 -/
 #guard_msgs in
 #show_hp (detail := .fields) (check := true) bySide
@@ -176,18 +176,18 @@ info: fun (x : Config Unit Side (ℝ × ℝ)) => do
 /--
 info: fun (f : ℕ → ℝ → ℝ) (next : ℕ → ℕ) (ζ : ℕ → PosReal) (x : Config Unit (Switched.Switch ℕ) ℝ) => do
   let model := Switched.periodic f next ζ
-  let plant : Plant Unit ℝ (Switched.Switch ℕ) (ℝ → ℝ) := Switched.commanded f
-  let mut (k, c, s, t) := (x.context, x.command, x.state, x.time)
+  let plant : Plant ℝ (Switched.Switch ℕ) := Switched.commanded f
+  let mut (k, c, s, time) := (x.context, x.command, x.state, x.time)
   let n ← choose ℕ
   for _ in [:n] do
-    c ← model.controller k c s t
-    let mut d : ℝ := 0
-    (s, d) ←
+    c ← model.controller k c s time
+    let mut τ : ℝ := 0
+    (s, τ) ←
       evolve (ode := (plant.dynamics k c, timeODE))
-          (domain := fun (s, d) => model.timeConstraint k c d)
-          (s, d)
-    t := t + d
-  return ⟨k, c, s, t⟩
+          (domain := fun (s, τ) => model.timeConstraint k c τ)
+          (s, τ)
+    time := time + τ
+  return ⟨k, c, s, time⟩
 -/
 #guard_msgs in
 #show_hp (detail := .fields) (check := true) fun (f : ℕ → ℝ → ℝ) (next : ℕ → ℕ) (ζ : ℕ → PosReal) =>
@@ -196,7 +196,7 @@ info: fun (f : ℕ → ℝ → ℝ) (next : ℕ → ℕ) (ζ : ℕ → PosReal) 
 /-! ### A jump the controller chooses -/
 
 /-- A cart whose command is an acceleration and, optionally, a new position. -/
-def jumpCart : Plant Unit (ℝ × ℝ) (ℝ × Option ℝ) where
+def jumpCart : Plant (ℝ × ℝ) (ℝ × Option ℝ) where
   dynamics _ c := fun (_, v) => (v, c.1)
   domain _ := fun (_, v) => 0 ≤ v
 
@@ -214,18 +214,18 @@ def relocating : SimpleTimeTriggeredModel jumpCart where
 info: fun (x : Config Unit (ℝ × Option ℝ) (ℝ × ℝ)) => do
   let model := relocating
   let plant := jumpCart
-  let mut (k, c, s, t) := (x.context, x.command, x.state, x.time)
+  let mut (k, c, s, time) := (x.context, x.command, x.state, x.time)
   let n ← choose ℕ
   for _ in [:n] do
-    c ← model.controller k c s t
+    c ← model.controller k c s time
     s := model.reset k c s
-    let mut d : ℝ := 0
-    (s, d) ←
+    let mut τ : ℝ := 0
+    (s, τ) ←
       evolve (ode := (plant.dynamics k c, timeODE))
-          (domain := fun (s, d) => d ≤ (model.period : ℝ) ∧ plant.domain k s)
-          (s, d)
-    t := t + d
-  return ⟨k, c, s, t⟩
+          (domain := fun (s, τ) => τ ≤ (model.period : ℝ) ∧ plant.domain k s)
+          (s, τ)
+    time := time + τ
+  return ⟨k, c, s, time⟩
 -/
 #guard_msgs in
 #show_hp (detail := .fields) (check := true) relocating
@@ -247,20 +247,20 @@ def marked : SimpleEventTriggeredModel cart Mark where
 info: fun (x : Config Unit ℝ (ℝ × ℝ)) => do
   let model := marked
   let plant := cart
-  let mut (k, c, s, t) := (x.context, x.command, x.state, x.time)
+  let mut (k, c, s, time) := (x.context, x.command, x.state, x.time)
   let n ← choose ℕ
   for _ in [:n] do
-    c ← model.controller k c s t
-    let mut d : ℝ := 0
-    (s, d) ←
+    c ← model.controller k c s time
+    let mut τ : ℝ := 0
+    (s, τ) ←
       do
         let inside ← choose (Mark → Bool)
         evolve (ode := (plant.dynamics k c, timeODE))
             (domain := fun (s, _) =>
             (∀ e, if inside e then model.events e k s else model.beyond e k s) ∧ plant.domain k s)
-            (s, d)
-    t := t + d
-  return ⟨k, c, s, t⟩
+            (s, τ)
+    time := time + τ
+  return ⟨k, c, s, time⟩
 -/
 #guard_msgs in
 #show_hp (detail := .fields) (check := true) marked
@@ -285,19 +285,19 @@ def zonedAndFast : EventTriggeredModel cart MarkRegion where
 info: fun (x : Config Unit ℝ (ℝ × ℝ)) => do
   let model := zonedAndFast
   let plant := cart
-  let mut (k, c, s, t) := (x.context, x.command, x.state, x.time)
+  let mut (k, c, s, time) := (x.context, x.command, x.state, x.time)
   let n ← choose ℕ
   for _ in [:n] do
-    c ← model.controller k c s t
-    let mut d : ℝ := 0
-    (s, d) ←
+    c ← model.controller k c s time
+    let mut τ : ℝ := 0
+    (s, τ) ←
       do
         let regionOf ← choose ((e : Mark) → MarkRegion e)
         evolve (ode := (plant.dynamics k c, timeODE))
             (domain := fun (s, _) => (∀ e, model.regions e (regionOf e) k s) ∧ plant.domain k s)
-            (s, d)
-    t := t + d
-  return ⟨k, c, s, t⟩
+            (s, τ)
+    time := time + τ
+  return ⟨k, c, s, time⟩
 -/
 #guard_msgs in
 #show_hp (detail := .fields) (check := true) zonedAndFast
@@ -305,7 +305,7 @@ info: fun (x : Config Unit ℝ (ℝ × ℝ)) => do
 /-! ### Interrupts -/
 
 /-- A cart pushed by a wind, the context, which the environment owns. -/
-def windyCart : Plant ℝ (ℝ × ℝ) ℝ where
+def windyCart : Plant (ℝ × ℝ) ℝ ℝ where
   dynamics wind a := fun (_, v) => (v, a + wind)
   domain _ := fun (_, v) => 0 ≤ v
 
@@ -319,24 +319,24 @@ def gusty : SimpleTimeTriggeredModel windyCart where
 info: fun (x : Config ℝ ℝ (ℝ × ℝ)) => do
   let model := gusty
   let plant := windyCart
-  let mut (k, c, s, t) := (x.context, x.command, x.state, x.time)
+  let mut (k, c, s, time) := (x.context, x.command, x.state, x.time)
   let n ← choose ℕ
   for _ in [:n] do
-    c ← model.controller k c s t
-    let mut d : ℝ := 0
-    (s, d) ←
+    c ← model.controller k c s time
+    let mut τ : ℝ := 0
+    (s, τ) ←
       evolve (ode := (plant.dynamics k c, timeODE))
-          (domain := fun (s, d) => d ≤ (model.period : ℝ) ∧ plant.domain k s)
-          (s, d)
+          (domain := fun (s, τ) => τ ≤ (model.period : ℝ) ∧ plant.domain k s)
+          (s, τ)
     let m ← choose ℕ
     for _ in [:m] do
       k ← model.interrupt k c s
-      (s, d) ←
+      (s, τ) ←
         evolve (ode := (plant.dynamics k c, timeODE))
-            (domain := fun (s, d) => d ≤ (model.period : ℝ) ∧ plant.domain k s)
-            (s, d)
-    t := t + d
-  return ⟨k, c, s, t⟩
+            (domain := fun (s, τ) => τ ≤ (model.period : ℝ) ∧ plant.domain k s)
+            (s, τ)
+    time := time + τ
+  return ⟨k, c, s, time⟩
 -/
 #guard_msgs in
 #show_hp (detail := .fields) (check := true) gusty
@@ -387,12 +387,12 @@ included. The tests above keep them by name with `(detail := .fields)`. The defi
 
 /--
 info: fun (x : Config Unit ℝ (ℝ × ℝ)) => do
-  let mut (k, c, s, t) := (x.context, x.command, x.state, x.time)
+  let mut (k, c, s, time) := (x.context, x.command, x.state, x.time)
   let n ← choose ℕ
   for _ in [:n] do
     c ← pure 0
-    let mut d : ℝ := 0
-    (s, d) ←
+    let mut τ : ℝ := 0
+    (s, τ) ←
       evolve (ode :=
             (fun (x : ℝ × ℝ) ↦
               match x with
@@ -402,7 +402,7 @@ info: fun (x : Config Unit ℝ (ℝ × ℝ)) => do
             wall s ∧
               match s with
               | (fst, v) => 0 ≤ v)
-            (s, d) <|>
+            (s, τ) <|>
           evolve (ode :=
             (fun (x : ℝ × ℝ) ↦
               match x with
@@ -412,47 +412,47 @@ info: fun (x : Config Unit ℝ (ℝ × ℝ)) => do
             s ∈ closure {s' : ℝ × ℝ | ¬wall s'} ∧
               match s with
               | (fst, v) => 0 ≤ v)
-            (s, d)
-    t := t + d
-  return ⟨k, c, s, t⟩
+            (s, τ)
+    time := time + τ
+  return ⟨k, c, s, time⟩
 -/
 #guard_msgs in
 #show_hp (check := true) walled
 
 /--
 info: fun (x : Config ℝ ℝ (ℝ × ℝ)) => do
-  let mut (k, c, s, t) := (x.context, x.command, x.state, x.time)
+  let mut (k, c, s, time) := (x.context, x.command, x.state, x.time)
   let n ← choose ℕ
   for _ in [:n] do
     c ← pure 0
-    let mut d : ℝ := 0
-    (s, d) ←
+    let mut τ : ℝ := 0
+    (s, τ) ←
       evolve (ode :=
           (fun (x : ℝ × ℝ) ↦
             match x with
             | (fst, v) => (v, c + k),
             timeODE))
-          (domain := fun (s, d) =>
-          d ≤ 1 ∧
+          (domain := fun (s, τ) =>
+          τ ≤ 1 ∧
             match s with
             | (fst, v) => 0 ≤ v)
-          (s, d)
+          (s, τ)
     let m ← choose ℕ
     for _ in [:m] do
       k ← chooseFrom {wind : ℝ | |wind| ≤ 1}
-      (s, d) ←
+      (s, τ) ←
         evolve (ode :=
             (fun (x : ℝ × ℝ) ↦
               match x with
               | (fst, v) => (v, c + k),
               timeODE))
-            (domain := fun (s, d) =>
-            d ≤ 1 ∧
+            (domain := fun (s, τ) =>
+            τ ≤ 1 ∧
               match s with
               | (fst, v) => 0 ≤ v)
-            (s, d)
-    t := t + d
-  return ⟨k, c, s, t⟩
+            (s, τ)
+    time := time + τ
+  return ⟨k, c, s, time⟩
 -/
 #guard_msgs in
 #show_hp (check := true) gusty
@@ -463,40 +463,40 @@ info: fun (x : Config ℝ ℝ (ℝ × ℝ)) => do
 info: fun (m : SimpleTimeTriggeredModel cart) (x : Config Unit ℝ (ℝ × ℝ)) => do
   let model := m
   let plant := cart
-  let mut (k, c, s, t) := (x.context, x.command, x.state, x.time)
+  let mut (k, c, s, time) := (x.context, x.command, x.state, x.time)
   let n ← choose ℕ
   for _ in [:n] do
     k ← model.environment k s
-    c ← model.controller k c s t
+    c ← model.controller k c s time
     s := model.reset k c s
-    let mut d : ℝ := 0
-    (s, d) ←
+    let mut τ : ℝ := 0
+    (s, τ) ←
       evolve (ode :=
           (fun (x : ℝ × ℝ) ↦
             match x with
             | (fst, v) => (v, c),
             timeODE))
-          (domain := fun (s, d) =>
-          d ≤ (model.period : ℝ) ∧
+          (domain := fun (s, τ) =>
+          τ ≤ (model.period : ℝ) ∧
             match s with
             | (fst, v) => 0 ≤ v)
-          (s, d)
+          (s, τ)
     let m' ← choose ℕ
     for _ in [:m'] do
       k ← model.interrupt k c s
-      (s, d) ←
+      (s, τ) ←
         evolve (ode :=
             (fun (x : ℝ × ℝ) ↦
               match x with
               | (fst, v) => (v, c),
               timeODE))
-            (domain := fun (s, d) =>
-            d ≤ (model.period : ℝ) ∧
+            (domain := fun (s, τ) =>
+            τ ≤ (model.period : ℝ) ∧
               match s with
               | (fst, v) => 0 ≤ v)
-            (s, d)
-    t := t + d
-  return ⟨k, c, s, t⟩
+            (s, τ)
+    time := time + τ
+  return ⟨k, c, s, time⟩
 -/
 #guard_msgs in
 #show_hp (check := true) fun (m : SimpleTimeTriggeredModel cart) => m

@@ -11,7 +11,8 @@ This file imports the hybrid models and the shared lemmas (`CPSLib.Examples.FM11
 - `llc_verified`: safe following as precondition and postcondition, from `llc_safe`
   (`SimpleTimeTriggeredModel.Safety`), `llc_continues`, `following_satisfiable` and
   `following_falsifiable`.
-- `glc_verified`, `lhc_verified` and `ghc_verified`: safe lanes as precondition and postcondition.
+- `glc_verified`, `lhc_verified` and `ghc_verified`: safe lanes as precondition; as postcondition
+  safe lanes whose cars are safely behind all their successive leaders (`laneSafe_star`).
   The three models share the plant `carsPlant` and the controller of a car `ctrlCar`, so they
   share the proofs: a period of motion keeps a lane safe (`flow_keeps_laneSafe`), and braking
   every moving car gains a period (`brakeAll_gain`).
@@ -35,23 +36,29 @@ namespace FM11.Structured
 
 /-! ## Specifications -/
 
-/-- The specification, FM11's safe following on a configuration: the follower `f` is behind the
-leader `l` and stops before the leader can, braking with `b` and `B` (`FM11.Car.IsBehind`). -/
-def Following (b B : ℝ) (f l : Car) : Config Unit Accel OdeSt → Prop
-  | ⟨_, _, (x, v), _⟩ => f.IsBehind l b B x v
+/-- Safe following, FM11's `Car.IsBehind`: the follower `f` is behind the leader `l` and stops
+before the leader can, braking with `b` and `B`. -/
+def Following (b B : ℝ) (f l : Car) : OdeSt → Prop
+  | (x, v) => f.IsBehind l b B x v
 
-/-- A safe lane of a fixed set of cars (`FM11.LaneSafe`): nonnegative velocities, distinct
-positions, and each car safely behind its leader. -/
-def GlcSafe (b B : ℝ) (cars : Finset Car) : Config Unit Accel OdeSt → Prop
-  | ⟨_, _, (x, v), _⟩ => LaneSafe cars b B x v
+/-- A safe lane (`FM11.LaneSafe`): nonnegative velocities, distinct positions, and each car safely
+behind its leader. -/
+def SafeLane (b B : ℝ) (cars : Finset Car) : OdeSt → Prop
+  | (x, v) => LaneSafe cars b B x v
 
-/-- A safe lane whose cars are the context. -/
-def LhcSafe (b B : ℝ) : Config (Finset Car) Accel OdeSt → Prop
-  | ⟨cars, _, (x, v), _⟩ => LaneSafe cars b B x v
+/-- The postcondition of FM11's lane theorems: the lane is safe, and every car is safely behind
+all its successive leaders, FM11's `i << L*(i)` (`Car.IsBehindLStar`). -/
+def SafeLaneStar (b B : ℝ) (cars : Finset Car) : OdeSt → Prop
+  | (x, v) => LaneSafe cars b B x v ∧ ∀ i ∈ cars, i.IsBehindLStar cars b B x v
 
-/-- Multi-lane safety invariant: every lane in `lanes` is `LaneSafe`. -/
-def GhcSafe (b B : ℝ) (lanes : Finset Lane) (cars : Lane → Finset Car) : OdeSt → Prop
-  | (x, v) => ∀ l ∈ lanes, LaneSafe (cars l) b B x v
+/-- Every lane of the highway is safe. -/
+def SafeHighway (b B : ℝ) (lanes : Finset Lane) (cars : Lane → Finset Car) : OdeSt → Prop
+  | state => ∀ l ∈ lanes, SafeLane b B (cars l) state
+
+/-- The postcondition of FM11's highway theorem: every lane is safe, and in every lane each car
+is safely behind all its successive leaders. -/
+def SafeHighwayStar (b B : ℝ) (lanes : Finset Lane) (cars : Lane → Finset Car) : OdeSt → Prop
+  | state => ∀ l ∈ lanes, SafeLaneStar b B (cars l) state
 
 /-! ## A follower behind its leader
 
@@ -60,7 +67,7 @@ with FM11's motion, `x' = v`, `v' = a`, inside a domain that keeps both driving 
 
 /-- The plant `p` moves the cars `f` and `l` in context `k` with FM11's motion, and its domain keeps
 both driving forward. -/
-structure MovesForward {K : Type} (p : Plant K OdeSt Accel Qode) (k : K) (f l : Car) : Prop where
+structure MovesForward {K : Type} (p : Plant OdeSt Accel K Qode) (k : K) (f l : Car) : Prop where
   motion : ∃ S : Set Car, f ∈ S ∧ l ∈ S ∧
     ∀ a, p.dynamics k a = (S, fun s : OdeSt => (s.2, a))
   forward : ∀ s, p.domain k s → 0 ≤ s.2 f ∧ 0 ≤ s.2 l
@@ -76,7 +83,7 @@ def stopMargin (b B : ℝ) (f l : Car) : OdeSt → ℝ :=
 
 section Follower
 
-variable {K : Type} {p : Plant K OdeSt Accel Qode} {k : K} {f l : Car}
+variable {K : Type} {p : Plant OdeSt Accel K Qode} {k : K} {f l : Car}
 
 /-- While the stopping margin stays positive, the follower cannot reach the leader. -/
 theorem staysSafe_of_margin (hp : MovesForward p k f l) {b B : ℝ} (hb : 0 < b) (hbB : b ≤ B)
@@ -336,9 +343,9 @@ theorem llc_gain (A b B : ℝ) (ε : PosReal) (hA : 0 ≤ A) (hb : 0 < b) (hbB :
 
 /-- For two distinct cars, safe following is the invariant `Safe` together with the plant's
 domain. -/
-theorem following_iff {b B : ℝ} {f l : Car} (hfl : f ≠ l) (y : Config Unit Accel OdeSt) :
-    Following b B f l y ↔ Safe b B f l y.state ∧ (llcPlant f l).domain () y.state := by
-  obtain ⟨_, _, ⟨x, v⟩, _⟩ := y
+theorem following_iff {b B : ℝ} {f l : Car} (hfl : f ≠ l) (state : OdeSt) :
+    Following b B f l state ↔ Safe b B f l state ∧ (llcPlant f l).domain () state := by
+  obtain ⟨x, v⟩ := state
   constructor
   · intro h
     obtain ⟨hLt, hStop, hvf, hvl⟩ := h.2 hfl
@@ -348,36 +355,36 @@ theorem following_iff {b B : ℝ} {f l : Car} (hfl : f ≠ l) (y : Config Unit A
 
 /-- Safe: every run from safe following keeps safe following. -/
 theorem llc_safe (A b B : ℝ) (ε : PosReal) (hA : 0 ≤ A) (hb : 0 < b) (hbB : b ≤ B) (f l : Car) :
-    ∀ x, Following b B f l x →
-      ∀ y ∈ SetM.run ((llc A b B ε hA hb hbB f l).program x), Following b B f l y := by
+    ∀ x, Following b B f l x.state →
+      ∀ y ∈ SetM.run ((llc A b B ε hA hb hbB f l).program x), Following b B f l y.state := by
   by_cases hfl : f = l
   · subst hfl
     rintro _ _ ⟨_, _, ⟨x, v⟩, _⟩ _
     exact ⟨le_rfl, fun h => absurd rfl h⟩
   intro x hx y hy
-  exact (following_iff hfl y).mpr
+  exact (following_iff hfl y.state).mpr
     (((llc_safety A b B ε hA hb hbB f l).and_domain fun ⟨⟩ _ h ⟨⟩ _ => h).ensures x
-      ((following_iff hfl x).mp hx) y hy)
+      ((following_iff hfl x.state).mp hx) y hy)
 
 /-- Continues: on every run from safe following, whatever is decided, the run can go on past
 every time. Every decision can be carried out, since the run stays in the plant's domain and a
 flow needs nothing more, and some run gains a full period (`llc_gain`). -/
 theorem llc_continues (A b B : ℝ) (ε : PosReal) (hA : 0 ≤ A) (hb : 0 < b) (hbB : b ≤ B)
     {f l : Car} (hfl : f ≠ l) :
-    ∀ x, Following b B f l x →
+    ∀ x, Following b B f l x.state →
       ∀ y ∈ SetM.run ((llc A b B ε hA hb hbB f l).program x),
         (llc A b B ε hA hb hbB f l).Continues y :=
   fun x hx y hy => (llc A b B ε hA hb hbB f l).continues_of_uniform ε.2
     (llc_gain A b B ε hA hb hbB hfl)
-    fun _ _ _ _ => ((following_iff hfl y).mp (llc_safe A b B ε hA hb hbB f l x hx y hy)).2
+    fun _ _ _ _ => ((following_iff hfl y.state).mp (llc_safe A b B ε hA hb hbB f l x hx y hy)).2
 
 /-- Safe following is satisfiable: a stopped follower one unit behind a stopped leader. -/
 theorem following_satisfiable {b B : ℝ} {f l : Car} (hfl : f ≠ l) :
-    ∃ x, Following b B f l x := by
+    ∃ state, Following b B f l state := by
   let x : Car → ℝ := fun i => if i = l then 1 else 0
   have hxf : x f = 0 := by simp [x, hfl]
   have hxl : x l = 1 := by simp [x]
-  refine ⟨⟨(), fun _ => 0, (x, fun _ => 0), 0⟩, ?_⟩
+  refine ⟨(x, fun _ => 0), ?_⟩
   change f.IsBehind l b B x fun _ => 0
   refine ⟨by rw [hxf, hxl]; norm_num, fun _ => ⟨by rw [hxf, hxl]; norm_num, ?_, le_rfl, le_rfl⟩⟩
   rw [hxf, hxl]
@@ -385,11 +392,11 @@ theorem following_satisfiable {b B : ℝ} {f l : Car} (hfl : f ≠ l) :
 
 /-- Safe following can fail: the follower ahead of the leader. -/
 theorem following_falsifiable {b B : ℝ} {f l : Car} (hfl : f ≠ l) :
-    ∃ x, ¬ Following b B f l x := by
+    ∃ state, ¬ Following b B f l state := by
   let x : Car → ℝ := fun i => if i = f then 1 else 0
   have hxf : x f = 1 := by simp [x]
   have hxl : x l = 0 := by simp [x, Ne.symm hfl]
-  refine ⟨⟨(), fun _ => 0, (x, fun _ => 0), 0⟩, fun h => ?_⟩
+  refine ⟨(x, fun _ => 0), fun h => ?_⟩
   have h' : x f ≤ x l := h.1
   rw [hxf, hxl] at h'
   norm_num at h'
@@ -402,13 +409,15 @@ theorem following_falsifiable {b B : ℝ} {f l : Car} (hfl : f ≠ l) :
   (`following_falsifiable`). -/
 theorem llc_verified (A b B : ℝ) (ε : PosReal) (hA : 0 ≤ A) (hb : 0 < b) (hbB : b ≤ B)
     {f l : Car} (hfl : f ≠ l) :
-    (llc A b B ε hA hb hbB f l).Verified (Following b B f l) (Following b B f l) where
+    (llc A b B ε hA hb hbB f l).Verified
+      (pre := fun x => Following b B f l x.state)
+      (post := fun x => Following b B f l x.state) where
   safe := llc_safe A b B ε hA hb hbB f l
   continues := llc_continues A b B ε hA hb hbB hfl
   nontrivial :=
-    let ⟨x, hx⟩ := following_satisfiable (b := b) (B := B) hfl
-    let ⟨y, hy⟩ := following_falsifiable (b := b) (B := B) hfl
-    ⟨x, y, hx, hy⟩
+    let ⟨s, hs⟩ := following_satisfiable (b := b) (B := B) hfl
+    let ⟨s', hs'⟩ := following_falsifiable (b := b) (B := B) hfl
+    ⟨⟨(), fun _ => 0, s, 0⟩, ⟨(), fun _ => 0, s', 0⟩, hs, hs'⟩
 
 /-! ## Cars that drive forward
 
@@ -692,13 +701,18 @@ theorem glc_safety (A b B : ℝ) (ε : PosReal) (hA : 0 ≤ A) (hb : 0 < b) (hbB
     exact flow_keeps_laneSafe hA hb hbB subset_rfl hInv
       ((laneController_spec A b B ε cars x v).le_wp trivial a ha)
 
-/-- Global lane control, verified with a safe lane as precondition and postcondition. -/
+/-- Global lane control, verified from a safe lane: the lane stays safe, so every car is safely
+behind all its successive leaders (`laneSafe_star`). -/
 theorem glc_verified (A b B : ℝ) (ε : PosReal) (hA : 0 ≤ A) (hb : 0 < b) (hbB : b ≤ B)
     {cars : Finset Car} (hCars : cars.Nonempty) :
-    (glc A b B ε hbB cars).Verified (GlcSafe b B cars) (GlcSafe b B cars) where
+    (glc A b B ε hbB cars).Verified
+      (pre := fun x => SafeLane b B cars x.state)
+      (post := fun x => SafeLaneStar b B cars x.state) where
   safe := by
     rintro ⟨k, c, ⟨x, v⟩, t⟩ hSafe ⟨k', c', ⟨x', v'⟩, t'⟩ hy
-    exact (glc_safety A b B ε hA hb hbB cars).ensures ⟨k, c, (x, v), t⟩ hSafe _ hy
+    have hLane : LaneSafe cars b B x' v' :=
+      (glc_safety A b B ε hA hb hbB cars).ensures ⟨k, c, (x, v), t⟩ hSafe _ hy
+    exact ⟨hLane, laneSafe_star cars b B hb hbB x' v' hLane⟩
   continues := by
     rintro ⟨k, c, ⟨x, v⟩, t⟩ hSafe y hy
     have hSafe' := (glc_safety A b B ε hA hb hbB cars).ensures ⟨k, c, (x, v), t⟩ hSafe y hy
@@ -715,7 +729,7 @@ theorem glc_verified (A b B : ℝ) (ε : PosReal) (hA : 0 ≤ A) (hb : 0 < b) (h
     · refine ⟨fun _ _ => le_rfl, fun j _ k _ hjk => ?_, fun j _ l _ hLead => ?_⟩
       · exact fun h => hjk (Nat.cast_injective h)
       · exact ⟨hLead.2.2.1.le, fun _ => ⟨hLead.2.2.1, by simpa using hLead.2.2.1, le_rfl, le_rfl⟩⟩
-    · have := h.1 i hi
+    · have := h.1.1 i hi
       norm_num at this
 
 /-! ## Local highway control -/
@@ -759,12 +773,17 @@ theorem lhc_safety (A b B : ℝ) (ε : PosReal) (hA : 0 ≤ A) (hb : 0 < b) (hbB
     exact flow_keeps_laneSafe hA hb hbB subset_rfl hInv
       ((laneController_spec A b B ε cars x v).le_wp trivial a ha)
 
-/-- Local highway control, verified with a safe lane as precondition and postcondition. -/
+/-- Local highway control, verified from a safe lane: the lane stays safe whichever cars it
+holds, so every car is safely behind all its successive leaders (`laneSafe_star`). -/
 theorem lhc_verified (A b B : ℝ) (ε : PosReal) (hA : 0 ≤ A) (hb : 0 < b) (hbB : b ≤ B) :
-    (lhc A b B ε hbB).Verified (LhcSafe b B) (LhcSafe b B) where
+    (lhc A b B ε hbB).Verified
+      (pre := fun x => SafeLane b B x.context x.state)
+      (post := fun x => SafeLaneStar b B x.context x.state) where
   safe := by
     rintro ⟨k, c, ⟨x, v⟩, t⟩ hSafe ⟨k', c', ⟨x', v'⟩, t'⟩ hy
-    exact (lhc_safety A b B ε hA hb hbB).ensures ⟨k, c, (x, v), t⟩ hSafe _ hy
+    have hLane : LaneSafe k' b B x' v' :=
+      (lhc_safety A b B ε hA hb hbB).ensures ⟨k, c, (x, v), t⟩ hSafe _ hy
+    exact ⟨hLane, laneSafe_star k' b B hb hbB x' v' hLane⟩
   continues := by
     rintro ⟨k, c, ⟨x, v⟩, t⟩ hSafe y hy
     have hSafe' := (lhc_safety A b B ε hA hb hbB).ensures ⟨k, c, (x, v), t⟩ hSafe y hy
@@ -776,18 +795,18 @@ theorem lhc_verified (A b B : ℝ) (ε : PosReal) (hA : 0 ≤ A) (hb : 0 < b) (h
   nontrivial :=
     ⟨⟨∅, fun _ => 0, (fun _ => 0, fun _ => 0), 0⟩, ⟨{0}, fun _ => 0, (fun _ => 0, fun _ => -1), 0⟩,
       ⟨by simp, by simp, by simp⟩, fun h => by
-        have := h.1 0 (Finset.mem_singleton_self 0)
+        have := h.1.1 0 (Finset.mem_singleton_self 0)
         norm_num at this⟩
 
 /-! ## Global highway control -/
 
 /-! ### Safety -/
 
-theorem ghcUpdate_preserves_ghcSafe {b B : ℝ} (hb : 0 < b) (hbB : b ≤ B)
+theorem ghcUpdate_preserves_safeHighway {b B : ℝ} (hb : 0 < b) (hbB : b ≤ B)
     {lanes : Finset Lane} {cars cars' : Lane → Finset Car} {x v : Car → ℝ}
-    (hSafe : GhcSafe b B lanes cars (x, v))
+    (hSafe : SafeHighway b B lanes cars (x, v))
     (hUpd : cars' ∈ SetM.run (ghcUpdate b B lanes cars x v)) :
-    GhcSafe b B lanes cars' (x, v) := by
+    SafeHighway b B lanes cars' (x, v) := by
   simp only [ghcUpdate, mem_run_bind] at hUpd
   obtain ⟨cars₁, hDel, hCre⟩ := hUpd
   have hSafe₁ := (delete_l'.spec lanes cars b B x v).le_wp ⟨⟨hb, hbB⟩, hSafe⟩ cars₁ hDel
@@ -797,10 +816,10 @@ theorem ghcUpdate_preserves_ghcSafe {b B : ℝ} (hb : 0 < b) (hbB : b ≤ B)
 motion keeps every lane safe, lane by lane (`flow_keeps_laneSafe`). -/
 theorem ghc_safety (A b B : ℝ) (ε : PosReal) (hA : 0 ≤ A) (hb : 0 < b) (hbB : b ≤ B)
     (lanes : Finset Lane) :
-    (ghc A b B ε hbB lanes).Safety (fun cars _ st => GhcSafe b B lanes cars st) where
+    (ghc A b B ε hbB lanes).Safety (fun cars _ st => SafeHighway b B lanes cars st) where
   environment := by
     rintro cars _ ⟨x, v⟩ hInv cars' hUpd
-    exact ghcUpdate_preserves_ghcSafe hb hbB hInv hUpd
+    exact ghcUpdate_preserves_safeHighway hb hbB hInv hUpd
   controller := by
     rintro cars u ⟨x, v⟩ _ hInv a ha
     obtain ⟨hAct, -⟩ :=
@@ -813,9 +832,9 @@ theorem ghc_safety (A b B : ℝ) (ε : PosReal) (hA : 0 ≤ A) (hb : 0 < b) (hbB
 /-- Every run of global highway control keeps every lane safe. -/
 theorem ghc_safe (A b B : ℝ) (ε : PosReal) (hA : 0 ≤ A) (hb : 0 < b) (hbB : b ≤ B)
     (lanes : Finset Lane) (x : Config (Lane → Finset Car) Accel OdeSt)
-    (hSafe : GhcSafe b B lanes x.context x.state) :
+    (hSafe : SafeHighway b B lanes x.context x.state) :
     ∀ y ∈ SetM.run ((ghc A b B ε hbB lanes).program x),
-      GhcSafe b B lanes y.context y.state :=
+      SafeHighway b B lanes y.context y.state :=
   (ghc_safety A b B ε hA hb hbB lanes).ensures x hSafe
 
 /-! ### Divergence -/
@@ -833,27 +852,31 @@ and every decision can be carried out, and from every state of the domain some r
 period (`brakeAll_gain`). -/
 theorem ghc_continues (A b B : ℝ) (ε : PosReal) (hb : 0 < b) (hbB : b ≤ B)
     (lanes : Finset Lane) :
-    ∀ x, GhcSafe b B lanes x.context x.state → (ghc A b B ε hbB lanes).Continues x := by
+    ∀ x, SafeHighway b B lanes x.context x.state → (ghc A b B ε hbB lanes).Continues x := by
   rintro ⟨cars, u, ⟨x, v⟩, t⟩ hSafe
   refine (ghc A b B ε hbB lanes).continues_of_uniform ε.2
     (brakeAll_gain _ (hb.trans_le hbB) (fun _ _ _ => rfl) (ghc_brake A b B ε hbB lanes))
     fun cars' hUpd _ _ i hi => ?_
   obtain ⟨l, hl, hil⟩ := Finset.mem_biUnion.mp hi
-  exact (ghcUpdate_preserves_ghcSafe hb hbB hSafe hUpd l hl).1 i hil
+  exact (ghcUpdate_preserves_safeHighway hb hbB hSafe hUpd l hl).1 i hil
 
 /-! ### The verified claim -/
 
-/-- Global highway control, verified with every lane safe as precondition and postcondition:
-- `safe`: every run from a safe highway keeps every lane safe (`ghc_safe`);
+/-- Global highway control, verified from a safe highway:
+- `safe`: every run from a safe highway keeps every lane safe (`ghc_safe`), so in every lane each
+  car is safely behind all its successive leaders (`laneSafe_star`);
 - `continues`: whatever is decided on such a run, it can go on past every time
   (`ghc_continues`);
 - `nontrivial`: an empty highway is safe, and a car driving backwards in some lane is not. -/
 theorem ghc_verified (A b B : ℝ) (ε : PosReal) (hA : 0 ≤ A) (hb : 0 < b) (hbB : b ≤ B)
     {lanes : Finset Lane} (hLanes : lanes.Nonempty) :
     (ghc A b B ε hbB lanes).Verified
-      (fun x => GhcSafe b B lanes x.context x.state)
-      (fun x => GhcSafe b B lanes x.context x.state) where
-  safe := ghc_safe A b B ε hA hb hbB lanes
+      (pre := fun x => SafeHighway b B lanes x.context x.state)
+      (post := fun x => SafeHighwayStar b B lanes x.context x.state) where
+  safe x hx y hy l hl := by
+    obtain ⟨cars, _, ⟨x', v'⟩, _⟩ := y
+    have hLane : LaneSafe (cars l) b B x' v' := ghc_safe A b B ε hA hb hbB lanes x hx _ hy l hl
+    exact ⟨hLane, laneSafe_star (cars l) b B hb hbB x' v' hLane⟩
   continues x hx y hy :=
     ghc_continues A b B ε hb hbB lanes y (ghc_safe A b B ε hA hb hbB lanes x hx y hy)
   nontrivial := by
@@ -862,7 +885,7 @@ theorem ghc_verified (A b B : ℝ) (ε : PosReal) (hA : 0 ≤ A) (hb : 0 < b) (h
       ⟨fun _ => {0}, fun _ => 0, (fun _ => 0, fun _ => -1), 0⟩, ?_, fun h => ?_⟩
     · intro l _
       exact ⟨by simp, by simp, by simp⟩
-    · have := (h l hl).1 0 (Finset.mem_singleton_self 0)
+    · have := (h l hl).1.1 0 (Finset.mem_singleton_self 0)
       norm_num at this
 
 end FM11.Structured

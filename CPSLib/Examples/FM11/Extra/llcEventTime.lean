@@ -69,7 +69,7 @@ def Safe_ε (A B : ℝ) (ε : PosReal) (f l : Car) : OdeSt → Prop
 /-! ### The models -/
 
 /-- Follower `f` and leader `l` moving forward: `x' = v`, `v' = a`. -/
-def llcPlant (f l : Car) : Plant Unit OdeSt Acc Qode where
+def llcPlant (f l : Car) : Plant OdeSt Acc (D := Qode) where
   dynamics _ a := ({f, l}, fun (_, v) => (v, a))
   domain _ := fun (_, v) => 0 ≤ v f ∧ 0 ≤ v l
 

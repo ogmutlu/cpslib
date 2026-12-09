@@ -14,7 +14,8 @@ each formulation proves its own flow facts.
 - The choices FM11's controllers allow: of a follower behind a given leader (`FollowerChoice`) and
   of a car in a lane (`CarChoice`); a car's choice is a follower's choice behind every car ahead
   of it in a safe lane (`carChoice_follower`).
-- In a safe lane every car is safely behind every car ahead (`laneSafe_pairwise`).
+- In a safe lane every car is safely behind every car ahead (`laneSafe_pairwise`), so behind
+  all its successive leaders (`laneSafe_star`).
 - Deleting and creating cars keeps every lane safe (`delete_l'`, `create_l'`).
 -/
 
@@ -85,6 +86,31 @@ theorem laneSafe_pairwise (cars : Finset Car) (b B : ℝ) (hb : 0 < b) (hbB : b 
           ⟨j, Finset.mem_filter.mpr hj, by simp⟩)
       exact behind_trans b B hb hbB x v i j l (hsafe.2.2 i hi j hj.1 hleader)
         (ih j hrank hj.1 l hl (hmin l ⟨hl, hil'⟩))
+
+/-- The cars reached from `i` by following leaders `n` times, for some `n`: FM11's `L*(i)`. They
+are in the lane and not behind `i`. -/
+def leaders' (cars : Finset Car) (x : Car → ℝ) (i : Car) : SetM Car
+    requires i ∈ cars
+    ensures k => k ∈ cars ∧ x i ≤ x k
+    := do
+  let mut k := i
+  let n ← choose ℕ
+  for _ in [:n]
+      invariant _pref _suff => k ∈ cars ∧ x i ≤ x k do
+    let l ← chooseFrom {l | l.IsLeaderOf k cars x}
+    k := l
+  return k
+where finally
+  | spec => all_goals simp_all [SetM.run]; all_goals grind
+
+/-- In a safe lane every car is safely behind all its successive leaders (FM11, Section 6.2). -/
+theorem laneSafe_star (cars : Finset Car) (b B : ℝ) (hb : 0 < b) (hbB : b ≤ B)
+    (x v : Car → ℝ) (hsafe : LaneSafe cars b B x v) :
+    ∀ i ∈ cars, i.IsBehindLStar cars b B x v := by
+  intro i hi k hk
+  have hpath := (leaders'.spec cars x i).le_wp hi k hk
+  exact laneSafe_pairwise cars b B hb hbB x v hsafe i hi k hpath.1 hpath.2
+
 
 theorem safe_ahead (cars : Finset Car) (A b B ε : ℝ) (hb : 0 < b) (hbB : b ≤ B)
     (x v : Car → ℝ) (hsafe : LaneSafe cars b B x v) (f k l : Car)

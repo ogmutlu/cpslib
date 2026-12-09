@@ -13,8 +13,8 @@ their closed-form flights and controller lemmas, not a `Challenge.lean`.
   after the time `D`. Models 4 and 5 need a horizon longer than `0` for this.
   - Models 1 to 4: a descent `{down, 0}` while the ownship descends towards an intruder below
     (`descending`).
-  - Model 5: its region requires a safe strengthening `{w, vloEx}`, so the run starts at the end
-    of a horizon, in a direction `w` that `vloEx` does not point against (`approaching`). The
+  - Model 5: its region requires a safe strengthening, so the run starts at the end of a
+    horizon of an upward advisory, whose strengthening climbs (`approaching`). The
     ownship flies towards the intruder at the advisory's targets, and the strengthening turns it
     away in time (`loSafeFor_of_margin`). Without the test, the controller displays the same
     advisory again with a new horizon, and the ownship flies on into the intruder.
@@ -28,23 +28,19 @@ namespace ACASX.Structured
 
 /-! ## Specifications -/
 
-/-- No NMAC in a state of Models 2, 4 and 5: the encounter with its delay or clock. -/
-def NoNMACOf (rp hp : ℝ) : Encounter × ℝ → Prop
-  | (encounter, _) => NoNMAC rp hp encounter
-
 /-- Model 2's safety test: `advisory` is safe once the new delay `delay` has run out. -/
-def DelayedTest (rp hp rv alo ad delay : ℝ) (advisory : Advisory) : Encounter × ℝ → Prop
-  | (encounter, _) => advisory.DelayedSafeFor encounter rp hp rv alo ad delay
+def DelayedTest (rp hp rv alo ad delay : ℝ) (advisory : Advisory) : DelayedEncounter → Prop
+  | ⟨encounter, _⟩ => advisory.DelayedSafeFor encounter rp hp rv alo ad delay
 
 /-- Model 4's safety test: `advisory` is safe for a whole horizon. -/
 def BoundedTest (rp hp rv alo aup : ℝ) (limit : TimeHorizon) (advisory : ConsistentAdvisory) :
-    Encounter × ℝ → Prop
-  | (encounter, _) => advisory.SafeForWithin encounter rp hp rv alo aup limit 0
+    ClockedEncounter → Prop
+  | ⟨encounter, _⟩ => advisory.SafeForWithin encounter rp hp rv alo aup limit 0
 
 /-- Model 5's safety test: `advisory` is safeable for a whole horizon. -/
-def SafeableTest (rp hp rv alo aup : ℝ) (duration : Duration) (vloEx vupEx : ℝ)
-    (advisory : ConsistentAdvisory) : Encounter × ℝ → Prop
-  | (encounter, _) => advisory.SafeableFor encounter rp hp rv alo aup duration 0 vloEx vupEx
+def SafeableTest (rp hp rv alo aup : ℝ) (duration : Duration) (escape : EscapeSpeeds)
+    (advisory : ConsistentAdvisory) : ClockedEncounter → Prop
+  | ⟨encounter, _⟩ => advisory.SafeableWith encounter rp hp rv alo aup duration 0 escape
 
 /-- Model 1's cycle without the safety test: ACAS X keeps the advisory or displays any other,
 and the pilot follows it. -/
@@ -59,16 +55,16 @@ def immediateUnchecked (alo : ℝ) : Controller Unit Encounter (Command Advisory
     return { advisory, a }
 
 /-- Model 2's cycle without the safety test. -/
-def delayedUnchecked (alo ad δ ε : ℝ) : Controller Unit (Encounter × ℝ) DelayedCommand :=
-  fun _ c (encounter, d) _ => do
-    let mut (advisory, d) := (c.advisory, d)
+def delayedUnchecked (alo ad δ ε : ℝ) : Controller Unit DelayedEncounter DelayedCommand :=
+  fun _ c s _ => do
+    let mut (advisory, d) := (c.advisory, s.delay)
     let replace ← choose Bool
     if replace then
       advisory ← choose Advisory
       d ← chooseFrom {δ, δ + ε}
     let a ← choose ℝ
     unless -ad ≤ advisory.direction.sign * a do abort
-    unless 0 ≤ d ∨ advisory.IsSatisfiedLo encounter.v a alo do abort
+    unless 0 ≤ d ∨ advisory.IsSatisfiedLo s.v a alo do abort
     return { advisory, a, delay := d }
 
 /-- Model 3's cycle without the safety test. -/
@@ -83,19 +79,12 @@ def twoSidedUnchecked (alo aup : ℝ) : Controller Unit Encounter (Command Consi
     return { advisory, a }
 
 /-- The cycle of Models 4 and 5 without the safety test. -/
-def clockedUnchecked (alo aup : ℝ) : Controller Unit (Encounter × ℝ) ClockedCommand :=
-  fun _ c (encounter, clock) _ =>
-    clockedController alo aup (fun _ _ => True) c.advisory encounter clock
+def clockedUnchecked (alo aup : ℝ) : Controller Unit ClockedEncounter ClockedCommand :=
+  fun _ c s _ => clockedController alo aup (fun _ _ => True) c.advisory s.toEncounter s.clock
 
 /-! ## Configurations and flows -/
 
 /-- An advisory that is safe if followed forever is safe for every horizon. -/
-theorem loSafeForWithin_of_loSafeFor {rp hp rv alo : ℝ} {advisory : Advisory}
-    {encounter : Encounter} (limit : TimeHorizon) (t : ℝ)
-    (h : advisory.LoSafeFor encounter rp hp rv alo) :
-    advisory.LoSafeForWithin encounter rp hp rv alo limit t :=
-  fun tn hn hA => h tn hn hA.2
-
 theorem delayedSafeFor_receding {rp hp rv alo : ℝ} (hBounds : Bounds rp hp rv alo)
     (advisory : Advisory) (ad delay : ℝ) :
     advisory.DelayedSafeFor (receding rp) rp hp rv alo ad delay := by
@@ -110,14 +99,6 @@ theorem delayedSafeFor_receding {rp hp rv alo : ℝ} (hBounds : Bounds rp hp rv 
   · exact separated_of_behind hBounds hr ht
   · have h := Scalar.A_time_nonneg alo _ _ _ _ _ hBounds.2.2.2 hA
     exact separated_of_behind hBounds hr (by linarith [le_max_left 0 delay])
-
-theorem safeableFor_receding {rp hp rv alo aup : ℝ} (hBounds : Bounds rp hp rv alo)
-    (advisory : TwoSidedAdvisory) (duration : Duration) (vloEx vupEx : ℝ) :
-    advisory.SafeableFor (receding rp) rp hp rv alo aup duration 0 vloEx vupEx := by
-  refine Or.inl ⟨loSafeForWithin_of_loSafeFor _ _ (loSafeFor_receding hBounds _),
-    fun hn vn _ => loSafeFor_of_behind hBounds _ ?_⟩
-  change -(rp + 1) - rv * (duration.val - 0) < -rp
-  nlinarith [hBounds.2.2.1, duration.2]
 
 /-- Staying where one is solves every ODE. -/
 theorem stay_isEvolution {D S : Type} [Evolvable D S] (ode : D) (domain : S → Prop) (s : S)
@@ -138,112 +119,112 @@ theorem exists_isSatisfied {alo aup : ℝ} (haup : alo ≤ aup) (advisory : Cons
 
 theorem immediate_canReach_display (rp hp rv alo : ℝ) (hBounds : Bounds rp hp rv alo)
     (advisory : Advisory) :
-    (immediate rp hp rv alo).CanReach
+    (immediateModel rp hp rv alo).CanReach
       (pre := fun x => x.command.advisory.LoSafeFor x.state rp hp rv alo)
       (trigger := fun x => advisory.LoSafeFor x.state rp hp rv alo)
       (goal := fun x => x.command.advisory = advisory) := by
   refine HybridModel.CanReach.of_everywhere (fun y hy => ?_)
     ⟨⟨(), ⟨advisory, 0⟩, receding rp, 0⟩, loSafeFor_receding hBounds _, _,
-      (immediate rp hp rv alo).mem_program_self _, loSafeFor_receding hBounds _⟩
+      (immediateModel rp hp rv alo).mem_program_self _, loSafeFor_receding hBounds _⟩
   obtain ⟨k, c, s, t⟩ := y
   let c' : Command Advisory := { advisory, a := advisory.direction.sign * alo }
   have hFollow : c'.advisory.IsSatisfiedLo s.v c'.a alo := Or.inr (sign_mul_sign_mul _ _).ge
-  have hStep := (immediate rp hp rv alo).mem_step_of_evolution ⟨k, c, s, t⟩ (c := c')
+  have hStep := (immediateModel rp hp rv alo).mem_step_of_evolution ⟨k, c, s, t⟩ (c := c')
     (Set.mem_singleton _) (mem_immediateController.mpr ⟨Or.inr hy, hFollow⟩) le_rfl ()
     (stay_isEvolution _ _ s trivial) (fun _ _ => hFollow)
-  exact ⟨_, (immediate rp hp rv alo).mem_program_step
-    ((immediate rp hp rv alo).mem_program_self _) hStep, rfl⟩
+  exact ⟨_, (immediateModel rp hp rv alo).mem_program_step
+    ((immediateModel rp hp rv alo).mem_program_self _) hStep, rfl⟩
 
 theorem delayed_canReach_display (rp hp rv alo ad δ : ℝ) (ε : PosReal)
     (hBounds : Bounds rp hp rv alo) (advisory : Advisory) (delay : ℝ)
     (hDelay : delay = δ ∨ delay = δ + ε) :
-    (delayed rp hp rv alo ad δ ε).CanReach
+    (delayedModel rp hp rv alo ad δ ε).CanReach
       (pre := fun x => DelayedRegion rp hp rv alo ad x.command.advisory x.state)
       (trigger := fun x => DelayedTest rp hp rv alo ad delay advisory x.state)
       (goal := fun x => x.command.advisory = advisory ∧ x.command.delay = delay) := by
   refine HybridModel.CanReach.of_everywhere (fun y hy => ?_)
-    ⟨⟨(), ⟨⟨advisory, 0⟩, 0⟩, (receding rp, delay), 0⟩, delayedSafeFor_receding hBounds _ _ _,
-      _, (delayed rp hp rv alo ad δ ε).mem_program_self _,
+    ⟨⟨(), ⟨⟨advisory, 0⟩, 0⟩, ⟨receding rp, delay⟩, 0⟩, delayedSafeFor_receding hBounds _ _ _,
+      _, (delayedModel rp hp rv alo ad δ ε).mem_program_self _,
       delayedSafeFor_receding hBounds _ _ _⟩
   obtain ⟨k, c, ⟨s, d⟩, t⟩ := y
   let c' : DelayedCommand :=
     { advisory, a := advisory.direction.sign * max alo (-ad), delay }
   have hAcc : c'.advisory.direction.sign * c'.a = max alo (-ad) := sign_mul_sign_mul _ _
   have hFollow : c'.advisory.IsSatisfiedLo s.v c'.a alo := Or.inr (hAcc ▸ le_max_left _ _)
-  have hStep := (delayed rp hp rv alo ad δ ε).mem_step_of_evolution ⟨k, c, (s, d), t⟩
+  have hStep := (delayedModel rp hp rv alo ad δ ε).mem_step_of_evolution ⟨k, c, ⟨s, d⟩, t⟩
     (c := c') (Set.mem_singleton _)
     (mem_delayedController.mpr ⟨Or.inr ⟨hDelay, hy⟩, hAcc ▸ le_max_right _ _, Or.inr hFollow⟩)
-    le_rfl () (stay_isEvolution _ _ (s, delay) trivial)
+    le_rfl () (stay_isEvolution _ _ (⟨s, delay⟩ : DelayedEncounter) trivial)
     (fun _ hτ => ⟨hτ.2.trans ε.2.le, Or.inr hFollow⟩)
-  exact ⟨_, (delayed rp hp rv alo ad δ ε).mem_program_step
-    ((delayed rp hp rv alo ad δ ε).mem_program_self _) hStep, rfl, rfl⟩
+  exact ⟨_, (delayedModel rp hp rv alo ad δ ε).mem_program_step
+    ((delayedModel rp hp rv alo ad δ ε).mem_program_self _) hStep, rfl, rfl⟩
 
 theorem twoSided_canReach_display (rp hp rv alo aup : ℝ) (haup : alo ≤ aup)
     (hBounds : Bounds rp hp rv alo) (advisory : ConsistentAdvisory) :
-    (twoSided rp hp rv alo aup haup).CanReach
+    (twoSidedModel rp hp rv alo aup haup).CanReach
       (pre := fun x => x.command.advisory.SafeFor x.state rp hp rv alo aup)
       (trigger := fun x => advisory.SafeFor x.state rp hp rv alo aup)
       (goal := fun x => x.command.advisory = advisory) := by
   refine HybridModel.CanReach.of_everywhere (fun y hy => ?_)
     ⟨⟨(), ⟨advisory, 0⟩, receding rp, 0⟩, Or.inl (loSafeFor_receding hBounds _), _,
-      (twoSided rp hp rv alo aup haup).mem_program_self _,
+      (twoSidedModel rp hp rv alo aup haup).mem_program_self _,
       Or.inl (loSafeFor_receding hBounds _)⟩
   obtain ⟨k, c, s, t⟩ := y
   obtain ⟨a, hFollow⟩ := exists_isSatisfied haup advisory s.v
-  have hStep := (twoSided rp hp rv alo aup haup).mem_step_of_evolution ⟨k, c, s, t⟩
+  have hStep := (twoSidedModel rp hp rv alo aup haup).mem_step_of_evolution ⟨k, c, s, t⟩
     (c := { advisory, a }) (Set.mem_singleton _)
     (mem_twoSidedController.mpr ⟨Or.inr hy, hFollow⟩) le_rfl ()
     (stay_isEvolution _ _ s trivial) (fun _ _ => hFollow)
-  exact ⟨_, (twoSided rp hp rv alo aup haup).mem_program_step
-    ((twoSided rp hp rv alo aup haup).mem_program_self _) hStep, rfl⟩
+  exact ⟨_, (twoSidedModel rp hp rv alo aup haup).mem_program_step
+    ((twoSidedModel rp hp rv alo aup haup).mem_program_self _) hStep, rfl⟩
 
 theorem bounded_canReach_display (rp hp rv alo aup : ℝ) (haup : alo ≤ aup)
     (limit : TimeHorizon) (hBounds : Bounds rp hp rv alo) (advisory : ConsistentAdvisory) :
-    (bounded rp hp rv alo aup haup limit).CanReach
+    (boundedModel rp hp rv alo aup haup limit).CanReach
       (pre := fun x => BoundedRegion rp hp rv alo aup limit x.command.advisory x.state)
       (trigger := fun x => BoundedTest rp hp rv alo aup limit advisory x.state)
       (goal := fun x => x.command.advisory = advisory ∧ x.command.clock = 0) := by
   have hSafe : advisory.SafeForWithin (receding rp) rp hp rv alo aup limit 0 :=
     Or.inl (loSafeForWithin_of_loSafeFor _ _ (loSafeFor_receding hBounds _))
   refine HybridModel.CanReach.of_everywhere (fun y hy => ?_)
-    ⟨⟨(), ⟨⟨advisory, 0⟩, 0⟩, (receding rp, 0), 0⟩, ⟨includes_zero limit, hSafe⟩, _,
-      (bounded rp hp rv alo aup haup limit).mem_program_self _, hSafe⟩
+    ⟨⟨(), ⟨⟨advisory, 0⟩, 0⟩, ⟨receding rp, 0⟩, 0⟩, ⟨includes_zero limit, hSafe⟩, _,
+      (boundedModel rp hp rv alo aup haup limit).mem_program_self _, hSafe⟩
   obtain ⟨k, c, ⟨s, clock⟩, t⟩ := y
   obtain ⟨a, hFollow⟩ := exists_isSatisfied haup advisory s.v
-  have hStep := (bounded rp hp rv alo aup haup limit).mem_step_of_evolution
-    ⟨k, c, (s, clock), t⟩ (c := { advisory, a, clock := 0 }) (Set.mem_singleton _)
+  have hStep := (boundedModel rp hp rv alo aup haup limit).mem_step_of_evolution
+    ⟨k, c, ⟨s, clock⟩, t⟩ (c := { advisory, a, clock := 0 }) (Set.mem_singleton _)
     ((mem_clockedController (Safe := fun encounter advisory =>
       advisory.SafeForWithin encounter rp hp rv alo aup limit 0)).mpr
       ⟨Or.inr ⟨hy, rfl⟩, hFollow⟩) le_rfl ()
-    (stay_isEvolution _ _ (s, 0) trivial)
+    (stay_isEvolution _ _ (⟨s, 0⟩ : ClockedEncounter) trivial)
     (fun _ _ => ⟨includes_zero limit, hFollow⟩)
-  exact ⟨_, (bounded rp hp rv alo aup haup limit).mem_program_step
-    ((bounded rp hp rv alo aup haup limit).mem_program_self _) hStep, rfl, rfl⟩
+  exact ⟨_, (boundedModel rp hp rv alo aup haup limit).mem_program_step
+    ((boundedModel rp hp rv alo aup haup limit).mem_program_self _) hStep, rfl, rfl⟩
 
 theorem safeable_canReach_display (rp hp rv alo aup : ℝ) (haup : alo ≤ aup)
-    (duration : Duration) (vloEx vupEx : ℝ) (hBounds : Bounds rp hp rv alo)
+    (duration : Duration) (escape : EscapeSpeeds) (hBounds : Bounds rp hp rv alo)
     (advisory : ConsistentAdvisory) :
-    (safeable rp hp rv alo aup haup duration vloEx vupEx).CanReach
+    (safeableModel rp hp rv alo aup haup duration escape).CanReach
       (pre := fun x =>
-        SafeableRegion rp hp rv alo aup duration vloEx vupEx x.command.advisory x.state)
-      (trigger := fun x => SafeableTest rp hp rv alo aup duration vloEx vupEx advisory x.state)
+        SafeableRegion rp hp rv alo aup duration escape x.command.advisory x.state)
+      (trigger := fun x => SafeableTest rp hp rv alo aup duration escape advisory x.state)
       (goal := fun x => x.command.advisory = advisory ∧ x.command.clock = 0) := by
   have hSafe := safeableFor_receding (aup := aup) hBounds advisory.toTwoSidedAdvisory duration
-    vloEx vupEx
+    (escape.strengthenTarget advisory.direction) (escape.reverseTarget advisory.direction)
   refine HybridModel.CanReach.of_everywhere (fun y hy => ?_)
-    ⟨⟨(), ⟨⟨advisory, 0⟩, 0⟩, (receding rp, 0), 0⟩, ⟨duration.2, hSafe⟩, _,
-      (safeable rp hp rv alo aup haup duration vloEx vupEx).mem_program_self _, hSafe⟩
+    ⟨⟨(), ⟨⟨advisory, 0⟩, 0⟩, ⟨receding rp, 0⟩, 0⟩, ⟨duration.2, hSafe⟩, _,
+      (safeableModel rp hp rv alo aup haup duration escape).mem_program_self _, hSafe⟩
   obtain ⟨k, c, ⟨s, clock⟩, t⟩ := y
   obtain ⟨a, hFollow⟩ := exists_isSatisfied haup advisory s.v
-  have hStep := (safeable rp hp rv alo aup haup duration vloEx vupEx).mem_step_of_evolution
-    ⟨k, c, (s, clock), t⟩ (c := { advisory, a, clock := 0 }) (Set.mem_singleton _)
+  have hStep := (safeableModel rp hp rv alo aup haup duration escape).mem_step_of_evolution
+    ⟨k, c, ⟨s, clock⟩, t⟩ (c := { advisory, a, clock := 0 }) (Set.mem_singleton _)
     ((mem_clockedController (Safe := fun encounter advisory =>
-      advisory.SafeableFor encounter rp hp rv alo aup duration 0 vloEx vupEx)).mpr
+      advisory.SafeableWith encounter rp hp rv alo aup duration 0 escape)).mpr
       ⟨Or.inr ⟨hy, rfl⟩, hFollow⟩) le_rfl ()
-    (stay_isEvolution _ _ (s, 0) trivial)
+    (stay_isEvolution _ _ (⟨s, 0⟩ : ClockedEncounter) trivial)
     (fun _ _ => ⟨includes_zero (.bounded duration), hFollow⟩)
-  exact ⟨_, (safeable rp hp rv alo aup haup duration vloEx vupEx).mem_program_step
-    ((safeable rp hp rv alo aup haup duration vloEx vupEx).mem_program_self _) hStep, rfl, rfl⟩
+  exact ⟨_, (safeableModel rp hp rv alo aup haup duration escape).mem_program_step
+    ((safeableModel rp hp rv alo aup haup duration escape).mem_program_self _) hStep, rfl, rfl⟩
 
 /-! ## The safety tests are needed -/
 
@@ -275,7 +256,7 @@ theorem mem_twoSidedUnchecked {alo aup : ℝ} {k : Unit} {c₀ c : Command Consi
 
 theorem mem_delayedUnchecked {alo ad δ ε : ℝ} {k : Unit} {c₀ c : DelayedCommand}
     {encounter : Encounter} {d t : ℝ} :
-    c ∈ SetM.run (delayedUnchecked alo ad δ ε k c₀ (encounter, d) t) ↔
+    c ∈ SetM.run (delayedUnchecked alo ad δ ε k c₀ ⟨encounter, d⟩ t) ↔
       ((c.advisory = c₀.advisory ∧ c.delay = d) ∨ (c.delay = δ ∨ c.delay = δ + ε)) ∧
         -ad ≤ c.advisory.direction.sign * c.a ∧
         (0 ≤ c.delay ∨ c.advisory.IsSatisfiedLo encounter.v c.a alo) := by
@@ -346,18 +327,18 @@ theorem isSatisfied_descent {v alo aup : ℝ} (hv : v ≤ 0) :
   ⟨isSatisfiedLo_down hv, Or.inr (by change (-1 : ℝ) * 0 ≤ 0; norm_num)⟩
 
 theorem immediate_testNeeded (rp hp rv alo : ℝ) (hBounds : Bounds rp hp rv alo) :
-    (immediate rp hp rv alo).ControllerNeeded
+    (immediateModel rp hp rv alo).ControllerNeeded
       (pre := fun x => x.command.advisory.LoSafeFor x.state rp hp rv alo)
       (post := fun x => NoNMAC rp hp x.state)
       (relaxed := immediateUnchecked alo) := by
-  have hRelaxes : ∀ k c s t, SetM.run ((immediate rp hp rv alo).controller k c s t) ⊆
+  have hRelaxes : ∀ k c s t, SetM.run ((immediateModel rp hp rv alo).controller k c s t) ⊆
       SetM.run (immediateUnchecked alo k c s t) :=
     fun _ _ _ _ _ hc => mem_immediateUnchecked.mpr (mem_immediateController.mp hc).2
   refine ⟨hRelaxes, ?_⟩
-  let m : TriggeredModel (flightPlant Advisory rv) Unit := { immediate rp hp rv alo with
+  let m : TriggeredModel (flightPlant Advisory rv) := { immediateModel rp hp rv alo with
     controller := immediateUnchecked alo
     controller_total := fun k c s t =>
-      ((immediate rp hp rv alo).controller_total k c s t).mono (hRelaxes k c s t) }
+      ((immediateModel rp hp rv alo).controller_total k c s t).mono (hRelaxes k c s t) }
   let x₀ : Config Unit (Command Advisory) Encounter :=
     ⟨(), ⟨⟨.up, 0⟩, 0⟩, descending hp rv alo 1, 0⟩
   have hc : (⟨⟨.down, 0⟩, 0⟩ : Command Advisory) ∈
@@ -373,22 +354,22 @@ theorem immediate_testNeeded (rp hp rv alo : ℝ) (hBounds : Bounds rp hp rv alo
 
 theorem delayed_testNeeded (rp hp rv alo ad δ : ℝ) (ε : PosReal)
     (hBounds : Bounds rp hp rv alo) (had : 0 ≤ ad) :
-    (delayed rp hp rv alo ad δ ε).ControllerNeeded
+    (delayedModel rp hp rv alo ad δ ε).ControllerNeeded
       (pre := fun x => DelayedRegion rp hp rv alo ad x.command.advisory x.state)
-      (post := fun x => NoNMACOf rp hp x.state)
+      (post := fun x => NoNMAC rp hp x.state.toEncounter)
       (relaxed := delayedUnchecked alo ad δ ε) := by
-  have hRelaxes : ∀ k c s t, SetM.run ((delayed rp hp rv alo ad δ ε).controller k c s t) ⊆
+  have hRelaxes : ∀ k c s t, SetM.run ((delayedModel rp hp rv alo ad δ ε).controller k c s t) ⊆
       SetM.run (delayedUnchecked alo ad δ ε k c s t) := by
     rintro k c ⟨s, d⟩ t c' hc
     obtain ⟨hChoice, hAcc, hTest⟩ := mem_delayedController.mp hc
     exact mem_delayedUnchecked.mpr ⟨hChoice.imp id fun h => h.1, hAcc, hTest⟩
   refine ⟨hRelaxes, ?_⟩
-  let m : TriggeredModel (delayPlant rv) Unit := { delayed rp hp rv alo ad δ ε with
+  let m : TriggeredModel (delayPlant rv) := { delayedModel rp hp rv alo ad δ ε with
     controller := delayedUnchecked alo ad δ ε
     controller_total := fun k c s t =>
-      ((delayed rp hp rv alo ad δ ε).controller_total k c s t).mono (hRelaxes k c s t) }
-  let x₀ : Config Unit DelayedCommand (Encounter × ℝ) :=
-    ⟨(), ⟨⟨⟨.up, 0⟩, 0⟩, 0⟩, (descending hp rv alo ε, 0), 0⟩
+      ((delayedModel rp hp rv alo ad δ ε).controller_total k c s t).mono (hRelaxes k c s t) }
+  let x₀ : Config Unit DelayedCommand DelayedEncounter :=
+    ⟨(), ⟨⟨⟨.up, 0⟩, 0⟩, 0⟩, ⟨descending hp rv alo ε, 0⟩, 0⟩
   have hc : (⟨⟨⟨.down, 0⟩, 0⟩, δ⟩ : DelayedCommand) ∈
       SetM.run (delayedUnchecked alo ad δ ε () x₀.command x₀.state x₀.time) :=
     mem_delayedUnchecked.mpr ⟨Or.inr (Or.inl rfl), by change -ad ≤ -1 * 0; linarith,
@@ -396,7 +377,7 @@ theorem delayed_testNeeded (rp hp rv alo ad δ : ℝ) (ε : PosReal)
         change -(alo * ε) ≤ 0
         nlinarith [hBounds.2.2.2, ε.2]))⟩
   have hStep := m.mem_step_of_evolution x₀ (Set.mem_singleton _) hc ε.2.le ()
-    (delayFlight_isEvolution rv 0 _ (descending hp rv alo ε) δ ε fun _ _ => trivial)
+    (delayedFlight_isEvolution rv 0 _ (descending hp rv alo ε) δ ε fun _ _ => trivial)
     (fun t ht => ⟨ht.2,
       Or.inr (isSatisfiedLo_down (descending_v_nonpos hBounds.2.2.2 ε.2.le t))⟩)
   refine ⟨x₀, ?_, _, m.mem_program_step (m.mem_program_self x₀) hStep,
@@ -408,19 +389,19 @@ theorem delayed_testNeeded (rp hp rv alo ad δ : ℝ) (ε : PosReal)
 
 theorem twoSided_testNeeded (rp hp rv alo aup : ℝ) (haup : alo ≤ aup)
     (hBounds : Bounds rp hp rv alo) :
-    (twoSided rp hp rv alo aup haup).ControllerNeeded
+    (twoSidedModel rp hp rv alo aup haup).ControllerNeeded
       (pre := fun x => x.command.advisory.SafeFor x.state rp hp rv alo aup)
       (post := fun x => NoNMAC rp hp x.state)
       (relaxed := twoSidedUnchecked alo aup) := by
-  have hRelaxes : ∀ k c s t, SetM.run ((twoSided rp hp rv alo aup haup).controller k c s t) ⊆
+  have hRelaxes : ∀ k c s t, SetM.run ((twoSidedModel rp hp rv alo aup haup).controller k c s t) ⊆
       SetM.run (twoSidedUnchecked alo aup k c s t) :=
     fun _ _ _ _ _ hc => mem_twoSidedUnchecked.mpr (mem_twoSidedController.mp hc).2
   refine ⟨hRelaxes, ?_⟩
-  let m : TriggeredModel (flightPlant ConsistentAdvisory rv) Unit :=
-    { twoSided rp hp rv alo aup haup with
+  let m : TriggeredModel (flightPlant ConsistentAdvisory rv) :=
+    { twoSidedModel rp hp rv alo aup haup with
       controller := twoSidedUnchecked alo aup
       controller_total := fun k c s t =>
-        ((twoSided rp hp rv alo aup haup).controller_total k c s t).mono (hRelaxes k c s t) }
+        ((twoSidedModel rp hp rv alo aup haup).controller_total k c s t).mono (hRelaxes k c s t) }
   let x₀ : Config Unit (Command ConsistentAdvisory) Encounter :=
     ⟨(), ⟨⟨⟨.up, 0, 0⟩, le_rfl⟩, 0⟩, descending hp rv alo 1, 0⟩
   have hc : (⟨descentAdvisory, 0⟩ : Command ConsistentAdvisory) ∈
@@ -436,9 +417,9 @@ theorem twoSided_testNeeded (rp hp rv alo aup : ℝ) (haup : alo ≤ aup)
 
 theorem bounded_testNeeded (rp hp rv alo aup : ℝ) (haup : alo ≤ aup) (limit : TimeHorizon)
     (hBounds : Bounds rp hp rv alo) (hLimit : limit ≠ .bounded ⟨0, le_rfl⟩) :
-    (bounded rp hp rv alo aup haup limit).ControllerNeeded
+    (boundedModel rp hp rv alo aup haup limit).ControllerNeeded
       (pre := fun x => BoundedRegion rp hp rv alo aup limit x.command.advisory x.state)
-      (post := fun x => NoNMACOf rp hp x.state)
+      (post := fun x => NoNMAC rp hp x.state.toEncounter)
       (relaxed := clockedUnchecked alo aup) := by
   obtain ⟨D, hD, hIncludes⟩ :
       ∃ D : ℝ, 0 < D ∧ ∀ t ∈ Set.Icc 0 D, limit.includes 0 (0 + t) := by
@@ -451,7 +432,7 @@ theorem bounded_testNeeded (rp hp rv alo aup : ℝ) (haup : alo ≤ aup) (limit 
       change 0 + t ≤ duration.val - 0
       linarith [ht.2]
   have hRelaxes : ∀ k c s t,
-      SetM.run ((bounded rp hp rv alo aup haup limit).controller k c s t) ⊆
+      SetM.run ((boundedModel rp hp rv alo aup haup limit).controller k c s t) ⊆
         SetM.run (clockedUnchecked alo aup k c s t) := by
     rintro k c ⟨s, clock⟩ t c' hc
     obtain ⟨hChoice, hFollow⟩ := (mem_clockedController (Safe := fun encounter advisory =>
@@ -459,13 +440,13 @@ theorem bounded_testNeeded (rp hp rv alo aup : ℝ) (haup : alo ≤ aup) (limit 
     exact (mem_clockedController (Safe := fun _ _ => True)).mpr
       ⟨hChoice.imp id fun h => ⟨trivial, h.2⟩, hFollow⟩
   refine ⟨hRelaxes, ?_⟩
-  let m : TriggeredModel (clockedPlant rv) Unit := { bounded rp hp rv alo aup haup limit with
+  let m : TriggeredModel (clockedPlant rv) := { boundedModel rp hp rv alo aup haup limit with
     controller := clockedUnchecked alo aup
     controller_total := fun k c s t =>
-      ((bounded rp hp rv alo aup haup limit).controller_total k c s t).mono
+      ((boundedModel rp hp rv alo aup haup limit).controller_total k c s t).mono
         (hRelaxes k c s t) }
-  let x₀ : Config Unit ClockedCommand (Encounter × ℝ) :=
-    ⟨(), ⟨⟨⟨⟨.up, 0, 0⟩, le_rfl⟩, 0⟩, 0⟩, (descending hp rv alo D, 0), 0⟩
+  let x₀ : Config Unit ClockedCommand ClockedEncounter :=
+    ⟨(), ⟨⟨⟨⟨.up, 0, 0⟩, le_rfl⟩, 0⟩, 0⟩, ⟨descending hp rv alo D, 0⟩, 0⟩
   have hc : (⟨⟨descentAdvisory, 0⟩, 0⟩ : ClockedCommand) ∈
       SetM.run (clockedUnchecked alo aup () x₀.command x₀.state x₀.time) :=
     (mem_clockedController (Safe := fun _ _ => True)).mpr ⟨Or.inr ⟨trivial, rfl⟩,
@@ -479,12 +460,6 @@ theorem bounded_testNeeded (rp hp rv alo aup : ℝ) (haup : alo ≤ aup) (limit 
   exact ⟨x₀, ⟨includes_zero limit,
     Or.inl (loSafeForWithin_of_loSafeFor _ _ (loSafeFor_descending hBounds hD))⟩, _,
     m.mem_program_step (m.mem_program_self x₀) hStep, descending_nmac hBounds D⟩
-
-/-- A direction in which the target `V` does not point backwards. -/
-theorem exists_sign_mul_nonneg (V : ℝ) : ∃ w : Direction, 0 ≤ w.sign * V := by
-  rcases le_total 0 V with hV | hV
-  · exact ⟨.up, by simp only [Direction.sign, one_mul]; exact hV⟩
-  · exact ⟨.down, by simp only [Direction.sign]; linarith⟩
 
 theorem abs_sign (w : Direction) : |w.sign| = 1 := by
   cases w <;> simp [Direction.sign]
@@ -620,31 +595,34 @@ theorem isSatisfied_approach {w : Direction} {alo aup D v : ℝ}
   ⟨Or.inl hv, Or.inr (by change w.sign * 0 ≤ 0; rw [mul_zero])⟩
 
 theorem safeable_testNeeded (rp hp rv alo aup : ℝ) (haup : alo ≤ aup) (duration : Duration)
-    (vloEx vupEx : ℝ) (hBounds : Bounds rp hp rv alo) (hDuration : 0 < duration.val) :
-    (safeable rp hp rv alo aup haup duration vloEx vupEx).ControllerNeeded
+    (escape : EscapeSpeeds) (hBounds : Bounds rp hp rv alo) (hDuration : 0 < duration.val)
+    (hStrengthen : 0 ≤ escape.strengthen) :
+    (safeableModel rp hp rv alo aup haup duration escape).ControllerNeeded
       (pre := fun x =>
-        SafeableRegion rp hp rv alo aup duration vloEx vupEx x.command.advisory x.state)
-      (post := fun x => NoNMACOf rp hp x.state)
+        SafeableRegion rp hp rv alo aup duration escape x.command.advisory x.state)
+      (post := fun x => NoNMAC rp hp x.state.toEncounter)
       (relaxed := clockedUnchecked alo aup) := by
   have hRelaxes : ∀ k c s t,
-      SetM.run ((safeable rp hp rv alo aup haup duration vloEx vupEx).controller k c s t) ⊆
+      SetM.run ((safeableModel rp hp rv alo aup haup duration escape).controller k c s t) ⊆
         SetM.run (clockedUnchecked alo aup k c s t) := by
     rintro k c ⟨s, clock⟩ t c' hc
     obtain ⟨hChoice, hFollow⟩ := (mem_clockedController (Safe := fun encounter advisory =>
-      advisory.SafeableFor encounter rp hp rv alo aup duration 0 vloEx vupEx)).mp hc
+      advisory.SafeableWith encounter rp hp rv alo aup duration 0 escape)).mp hc
     exact (mem_clockedController (Safe := fun _ _ => True)).mpr
       ⟨hChoice.imp id fun h => ⟨trivial, h.2⟩, hFollow⟩
   refine ⟨hRelaxes, ?_⟩
-  let m : TriggeredModel (clockedPlant rv) Unit :=
-    { safeable rp hp rv alo aup haup duration vloEx vupEx with
+  let m : TriggeredModel (clockedPlant rv) :=
+    { safeableModel rp hp rv alo aup haup duration escape with
       controller := clockedUnchecked alo aup
       controller_total := fun k c s t =>
-        ((safeable rp hp rv alo aup haup duration vloEx vupEx).controller_total k c s t).mono
+        ((safeableModel rp hp rv alo aup haup duration escape).controller_total k c s t).mono
           (hRelaxes k c s t) }
-  obtain ⟨w, hw⟩ := exists_sign_mul_nonneg vloEx
-  let x₀ : Config Unit ClockedCommand (Encounter × ℝ) :=
+  let w := Direction.up
+  have hw : 0 ≤ w.sign * escape.strengthenTarget w := by
+    simpa [w, EscapeSpeeds.strengthenTarget, Direction.sign] using hStrengthen
+  let x₀ : Config Unit ClockedCommand ClockedEncounter :=
     ⟨(), ⟨⟨approachAdvisory w alo duration.val, 0⟩, duration.val⟩,
-      (approaching w hp rv alo duration.val, duration.val), 0⟩
+      ⟨approaching w hp rv alo duration.val, duration.val⟩, 0⟩
   have hc : (⟨⟨approachAdvisory w alo duration.val, 0⟩, 0⟩ : ClockedCommand) ∈
       SetM.run (clockedUnchecked alo aup () x₀.command x₀.state x₀.time) :=
     (mem_clockedController (Safe := fun _ _ => True)).mpr

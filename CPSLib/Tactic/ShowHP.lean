@@ -8,7 +8,7 @@ import Lean.Elab.ConfigEval
 `#show_hp m` prints the hybrid program of a model as imperative Lean code: the loop of
 `HybridModel.program`, read from its source text (`attribute [show_hp_template]`, in
 `CPSLib.Tactic.ShowHPTemplate`), so that it is the program as written and not a copy of it. Its
-`h.flow k c s d` is the flow of the model's kind written out: the right-hand side of the kind's
+`h.flow k c s τ` is the flow of the model's kind written out: the right-hand side of the kind's
 `flow_def` (e.g. the two branches of `SimpleEventTriggeredModel.flow_def_single` for one event, or
 the choice of one region of every event of `EventTriggeredModel.flow_def`), read from its source
 text in the same way, with the types of this model for the theorem's (`choose (E → Bool)` becomes
@@ -24,8 +24,8 @@ the model's program, with an error where that fails: the printed text is Lean th
 `CPSLib/Tests/Models.lean` checks every program it prints. It does not show that the printed
 program is the model's: some of the flows are equal to the model's only as sets.
 
-By default the values of the fields are written out: `model.controller k c s t` becomes what the
-model gives `controller`, applied to the loop's `k c s t` (e.g. `eventController c s`), and
+By default the values of the fields are written out: `model.controller k c s time` becomes what
+the model gives `controller`, applied to the loop's `k c s time` (e.g. `eventController c s`), and
 `plant.dynamics k c` the plant's dynamics. The definitions these values call are not unfolded. A
 field whose value cannot be read off, such as a field of a model that is a variable, stays as it
 is. `#show_hp (detail := .fields) m` keeps the fields by name, which shows the loop of the model's
@@ -38,7 +38,7 @@ open Lean Meta Elab Term
 
 /-- How much of a model `#show_hp` writes out. -/
 inductive ShowHPDetail where
-  /-- The fields of the model and its plant by name, e.g. `model.controller k c s t`. -/
+  /-- The fields of the model and its plant by name, e.g. `model.controller k c s time`. -/
   | fields
   /-- The values the model and its plant give their fields, e.g. `eventController c s`. -/
   | model
@@ -218,7 +218,7 @@ private def programTemplate : MetaM (Syntax × Name × Name) := do
     return (body, ← named ``HybridModel, ← named ``Config)
 
 /-- The flow of a model of type `modelType`, from the source text of the theorem `decl` that writes
-it out (`m.flow k c s d = …`): the right-hand side, the names of the theorem's `m k c s d`, and the
+it out (`m.flow k c s τ = …`): the right-hand side, the names of the theorem's `m k c s τ`, and the
 values its other parameters, such as the type of the events, take for this model, by name. -/
 private def flowTemplate (decl : Name) (modelType : Expr) :
     MetaM (Syntax × Array Name × Array (Name × Expr)) := do
@@ -426,7 +426,7 @@ elab "#show_hp " cfg:Lean.Parser.Tactic.optConfig input:term : command => do
     let showDomain := !(← isDefault (← mkAppM ``Plant.domain #[plant]) (← `(fun _ _ => True)))
     let avoid ← params.toList.mapM fun p => return (← p.fvarId!.getDecl).userName
     let fresh (base : Name) : Ident := mkIdent (freshName (`x :: avoid) base)
-    let (k, c, s, t, d, i) := (fresh `k, fresh `c, fresh `s, fresh `t, fresh `d, fresh `i)
+    let (k, c, s, time, τ, i) := (fresh `k, fresh `c, fresh `s, fresh `time, fresh `τ, fresh `i)
     let (e, regionOf) := (fresh `e, fresh `regionOf)
     let choose := mkIdent (← unresolveNameGlobalAvoidingLocals ``CPSLib.choose)
     let evolve ← unresolveNameGlobalAvoidingLocals ``CPSLib.evolve
@@ -437,7 +437,7 @@ elab "#show_hp " cfg:Lean.Parser.Tactic.optConfig input:term : command => do
     -- The variables the fields are read at, to write the fields out.
     let real := Lean.mkConst ``Real
     let mut locals : Array (Name × Expr) := #[(`model, modelType), (`plant, ← inferType plant),
-      (k.getId, K), (c.getId, C), (s.getId, S), (t.getId, real), (d.getId, real)]
+      (k.getId, K), (c.getId, C), (s.getId, S), (time.getId, real), (τ.getId, real)]
     match kind with
     | .simpleEventTriggered => locals := locals.push (e.getId, modelType.getArg! 7)
     | .eventTriggered =>
@@ -500,18 +500,18 @@ elab "#show_hp " cfg:Lean.Parser.Tactic.optConfig input:term : command => do
         unless readsField stx do return none
         if let some flow := flow? then
           if stx[0].getId == `model.flow &&
-              stx[1].getArgs.map (·.getId) == #[k, c, s, d].map (·.getId) then
+              stx[1].getArgs.map (·.getId) == #[k, c, s, τ].map (·.getId) then
             return some flow
         return some (← field ⟨stx⟩)
       -- The flow: the right-hand side of the kind's `flow_def`, with this model's types for the
       -- theorem's (a choice from `Unit` is left out), and without the plant's domain where it is
       -- `True`. A `HybridModel` has its own flow.
       let flow ← match flowSource? with
-        | none => field (← `(model.flow $k $c $s $d))
+        | none => field (← `(model.flow $k $c $s $τ))
         | some (decl, rhs, binders, values) => do
           let ownNames := values.toList.map fun (name, value) =>
             (name, if value == plant then `plant else name)
-          let fixed := (binders.toList.zip [`model, k.getId, c.getId, s.getId, d.getId]) ++ ownNames
+          let fixed := (binders.toList.zip [`model, k.getId, c.getId, s.getId, τ.getId]) ++ ownNames
           let rhs ← renameIdents (rename decl.getPrefix fixed) rhs
           let resolve (type : Syntax) : MetaM (Option Syntax) := do
             let value? ← Term.TermElabM.run' do

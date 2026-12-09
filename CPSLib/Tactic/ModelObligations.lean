@@ -4,7 +4,7 @@ import Mathlib.Topology.Algebra.Order.Field
 import Mathlib.Tactic.FunProp
 import Mathlib.Tactic.Push
 import Mathlib.Tactic.Linarith
-import CPSLib.Core.SetMFacts
+import CPSLib.Stdlib.SetMFacts
 import CPSLib.Stdlib.Helpers
 
 /-!
@@ -39,7 +39,7 @@ single test determines is written by hand.
 
 The facts that the tactics apply are in the library, so that hand proofs can use them too: about
 `SetM` programs (`nonempty_*`, `mem_*`, `subset_*`, and the normal forms of tests) in
-`CPSLib.Core.SetMFacts`, and about closed sets (`isClosed_and` and the others) in
+`CPSLib.Stdlib.SetMFacts`, and about closed sets (`isClosed_and` and the others) in
 `CPSLib.Stdlib.Helpers`.
 -/
 

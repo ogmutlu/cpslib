@@ -1,11 +1,12 @@
 import CPSLib.Core.ODE
 import CPSLib.Tactic.ModelObligations
+import CPSLib.Tactic.HideDefaultArgs
 import CPSLib.Tactic.ShowHPTemplate
 
 /-!
 # Hybrid models: definitions
 
-- One `Plant` with a context `K` (use `Unit` when there is none). Its `domain` is where the
+- One `Plant` with a context `K` (`Unit` by default, for none). Its `domain` is where the
   physics is valid. Assumptions about the environment during a flow that read the command
   belong in the flow of a `HybridModel` (`Plant.flowUnder`).
 - A `Controller` is one decision program. It reads the context, the previous command, the state
@@ -21,7 +22,7 @@ import CPSLib.Tactic.ShowHPTemplate
   about models is defined once on it. A model whose flow is not an evolution of the plant in a
   closed domain is a `HybridModel` with its own flow.
 - Model kinds fix the flow. A `TriggeredModel ι` evolves the plant inside
-  `constraints i k c s d ∧ plant.domain k s` for an index `i : ι` chosen in every cycle, where `d`
+  `constraints i k c s τ ∧ plant.domain k s` for an index `i : ι` chosen in every cycle, where `τ`
   is the time since the decision (`Plant.triggeredFlow`); every evolution domain must be closed,
   so no run misses its boundary, and `flow_eq` rejects any other flow. The kinds derive the
   constraints from their own fields and fix them by an `_eq` field. An event-triggered model has
@@ -96,12 +97,13 @@ abbrev PosReal := { ε : ℝ // 0 < ε }
 
 /-! ## Building blocks -/
 
-/-- Physics. `K` is discrete state that is fixed during a flow and owned by the environment
-(modes, populations, disturbance inputs). `C` is the controller's command.
+/-- Physics. `S` is the continuous state and `C` the controller's command. `K` is discrete state
+that is fixed during a flow and owned by the environment (modes, populations, disturbance inputs).
+Most plants have no such context, so `K` is `Unit` by default.
 
 `D` is the kind of dynamics a command selects. By default it is an ODE `S → S` on the state.
 Only dynamics that need more name it. A QODE also says which indices move, `Set I × (S → S)` -/
-structure Plant (K S C : Type) (D : Type := S → S) where
+structure Plant (S C : Type) (K : Type := Unit) (D : Type := S → S) where
   dynamics : K → C → D
   /-- Where the physics is valid, e.g. `0 ≤ v`. -/
   domain : K → S → Prop := fun _ _ => True
@@ -140,7 +142,8 @@ structure ControlLoop (K S C : Type) where
   environment_stays : ∀ k s, k ∈ SetM.run (environment k s) := by environment_stays
   /-- The controller always has an answer. By default one is found from the facts in scope, such
   as the bounds on the parameters. -/
-  controller_total : ∀ k c s t, (SetM.run (controller k c s t)).Nonempty := by controller_total
+  controller_total : ∀ k c s time, (SetM.run (controller k c s time)).Nonempty := by
+    controller_total
 
 /-! ## Hybrid models
 
@@ -152,42 +155,42 @@ decision there. Time- and event-triggered models are written as one of the kinds
 part of the model that a reader has to check, as the evolution domain of a dL model is. -/
 
 /-- A control loop together with the flow of one cycle. -/
-structure HybridModel {K S C D : Type} (plant : Plant K S C D) extends ControlLoop K S C where
-  /-- One segment of the flow under command `c`: from state `s` when `d` has passed since the
+structure HybridModel {K S C D : Type} (plant : Plant S C K D) extends ControlLoop K S C where
+  /-- One segment of the flow under command `c`: from state `s` when `τ` has passed since the
   decision, the state where it ends and the time since the decision there. -/
   flow : K → C → S → ℝ → SetM (S × ℝ)
 
 /-- A flow of the plant for any duration, in its domain and under a further constraint that may
 read the command, e.g. pilot compliance with an advisory. A clock measures the time since the
 decision. -/
-def Plant.flowUnder {K S C D : Type} [Evolvable D S] (plant : Plant K S C D)
-    (constraint : K → C → S → Prop) (k : K) (c : C) (s : S) (d : ℝ) : SetM (S × ℝ) :=
+def Plant.flowUnder {K S C D : Type} [Evolvable D S] (plant : Plant S C K D)
+    (constraint : K → C → S → Prop) (k : K) (c : C) (s : S) (τ : ℝ) : SetM (S × ℝ) :=
   evolve (plant.dynamics k c, timeODE)
          (fun (s, _) => plant.domain k s ∧ constraint k c s)
-         (s, d)
+         (s, τ)
 
 namespace HybridModel
 
-variable {K S C D : Type} {plant : Plant K S C D}
+variable {K S C D : Type} {plant : Plant S C K D}
 
-/-- The hybrid program. `d` is the time since the decision. Between two decisions the
-environment may interrupt the flow any number of times; with the default `interrupt` the inner
-loop has no runs. -/
+/-- The hybrid program. `time` is the time of the run, and `τ` the time since the decision.
+Between two decisions the environment may interrupt the flow any number of times; with the default
+`interrupt` the inner loop has no runs. -/
 def program (h : HybridModel plant) (x : Config K C S) : SetM (Config K C S) := do
-  let mut (k, c, s, t) := (x.context, x.command, x.state, x.time)
+  let mut (k, c, s, time) := (x.context, x.command, x.state, x.time)
   let n ← choose ℕ
   for _ in [:n] do
     k ← h.environment k s
-    c ← h.controller k c s t
+    c ← h.controller k c s time
     s := h.reset k c s
-    let mut d : ℝ := 0
-    (s, d) ← h.flow k c s d
+    let mut τ : ℝ := 0
+    (s, τ) ← h.flow k c s τ
     let m ← choose ℕ
     for _ in [:m] do
       k ← h.interrupt k c s
-      (s, d) ← h.flow k c s d
-    t := t + d
-  return ⟨k, c, s, t⟩
+      (s, τ) ← h.flow k c s τ
+    time := time + τ
+  return ⟨k, c, s, time⟩
 
 -- `#show_hp` prints the loop of a model from this source text.
 attribute [show_hp_template] program
@@ -196,21 +199,21 @@ attribute [show_hp_template] program
 of interrupts, each followed by another segment. It returns the context, the state and the time
 since the decision where it stops. -/
 def interruptedFlow (h : HybridModel plant) (k : K) (c : C) (s : S) : SetM (K × S × ℝ) := do
-  let mut (k, s, d) := (k, s, (0 : ℝ))
-  (s, d) ← h.flow k c s d
+  let mut (k, s, τ) := (k, s, (0 : ℝ))
+  (s, τ) ← h.flow k c s τ
   let m ← choose ℕ
   for _ in [:m] do
     k ← h.interrupt k c s
-    (s, d) ← h.flow k c s d
-  return (k, s, d)
+    (s, τ) ← h.flow k c s τ
+  return (k, s, τ)
 
 /-- One cycle: environment, decision, reset, flow with its interrupts. The program runs any
 number of them (`program_eq`), and the theorems are proved one cycle at a time. -/
 def step (h : HybridModel plant) (x : Config K C S) : SetM (Config K C S) := do
   let k ← h.environment x.context x.state
   let c ← h.controller k x.command x.state x.time
-  let (k, s, d) ← h.interruptedFlow k c (h.reset k c x.state)
-  return ⟨k, c, s, x.time + d⟩
+  let (k, s, τ) ← h.interruptedFlow k c (h.reset k c x.state)
+  return ⟨k, c, s, x.time + τ⟩
 
 /-- Any finite number of cycles: the program, one `step` at a time. -/
 def iterate (h : HybridModel plant) (x : Config K C S) : SetM (Config K C S) := do
@@ -225,8 +228,8 @@ def Ready (h : HybridModel plant) (x : Config K C S) : Prop :=
   ∀ k ∈ SetM.run (h.environment x.context x.state),
     ∀ c ∈ SetM.run (h.controller k x.command x.state x.time),
       (SetM.run (h.flow k c (h.reset k c x.state) 0)).Nonempty ∧
-      ∀ k' s d, (k', s, d) ∈ SetM.run (h.interruptedFlow k c (h.reset k c x.state)) →
-        ∀ k'' ∈ SetM.run (h.interrupt k' c s), (SetM.run (h.flow k'' c s d)).Nonempty
+      ∀ k' s τ, (k', s, τ) ∈ SetM.run (h.interruptedFlow k c (h.reset k c x.state)) →
+        ∀ k'' ∈ SetM.run (h.interrupt k' c s), (SetM.run (h.flow k'' c s τ)).Nonempty
 
 /-- Divergence at `x`: runs from `x` reach every time. A time-lock (no run gets past some time)
 and Zeno behaviour (infinitely many cycles in bounded time) are failures of this. Outside the
@@ -244,15 +247,15 @@ def Continues (h : HybridModel plant) (x : Config K C S) : Prop :=
     ∀ c ∈ SetM.run (h.controller k x.command x.state x.time),
       -- after the decision
       (∀ T : ℝ, ∃ y ∈ SetM.run (do
-          let (s, d) ← h.flow k c (h.reset k c x.state) 0
-          h.program ⟨k, c, s, x.time + d⟩),
+          let (s, τ) ← h.flow k c (h.reset k c x.state) 0
+          h.program ⟨k, c, s, x.time + τ⟩),
         x.time + T ≤ y.time) ∧
       -- after every interrupt of its flow
-      ∀ k' s' d', (k', s', d') ∈ SetM.run (h.interruptedFlow k c (h.reset k c x.state)) →
+      ∀ k' s' τ', (k', s', τ') ∈ SetM.run (h.interruptedFlow k c (h.reset k c x.state)) →
         ∀ k'' ∈ SetM.run (h.interrupt k' c s'),
           ∀ T : ℝ, ∃ y ∈ SetM.run (do
-              let (s, d) ← h.flow k'' c s' d'
-              h.program ⟨k'', c, s, x.time + d⟩),
+              let (s, τ) ← h.flow k'' c s' τ'
+              h.program ⟨k'', c, s, x.time + τ⟩),
             x.time + T ≤ y.time
 
 /-- A verified safety claim about a model, which cannot hold vacuously. A safety claim speaks
@@ -291,11 +294,12 @@ Together with safety of the model, the violation needs a decision the model's co
 forbids, so it cannot come from the plant alone (`ControllerNeeded.forbidden_decision`). -/
 structure ControllerNeeded (h : HybridModel plant) (pre post : Config K C S → Prop)
     (relaxed : Controller K S C := fun _ _ _ _ => choose C) : Prop where
-  relaxes : ∀ k c s t, SetM.run (h.controller k c s t) ⊆ SetM.run (relaxed k c s t) := by
+  relaxes : ∀ k c s time, SetM.run (h.controller k c s time) ⊆ SetM.run (relaxed k c s time) := by
     intro _ _ _ _; exact Set.subset_univ _
   counterexample : ∃ x, pre x ∧ ∃ y ∈ SetM.run (HybridModel.program ({ h with
     controller := relaxed
-    controller_total := fun k c s t => (h.controller_total k c s t).mono (relaxes k c s t) } :
+    controller_total := fun k c s time => (h.controller_total k c s time).mono
+      (relaxes k c s time) } :
       HybridModel plant) x), ¬ post y
 
 /-- What the model can still do: whenever `trigger` holds on a run from `pre`, the run can go on
@@ -319,29 +323,29 @@ end HybridModel
 
 /-! ## Triggered models -/
 
-/-- One segment of a triggered flow in context `k` under command `c`, from `s` when `d` has
+/-- One segment of a triggered flow in context `k` under command `c`, from `s` when `τ` has
 passed since the decision: some index `i` is chosen, and the plant evolves inside
-`constraints i k c s d ∧ plant.domain k s`, where a clock measures the time since the decision.
+`constraints i k c s τ ∧ plant.domain k s`, where a clock measures the time since the decision.
 After an interrupt the index is chosen again. -/
-def Plant.triggeredFlow {K S C D ι : Type} [Evolvable D S] (plant : Plant K S C D)
-    (constraints : ι → K → C → S → ℝ → Prop) (k : K) (c : C) (s : S) (d : ℝ) :
+def Plant.triggeredFlow {K S C D ι : Type} [Evolvable D S] (plant : Plant S C K D)
+    (constraints : ι → K → C → S → ℝ → Prop) (k : K) (c : C) (s : S) (τ : ℝ) :
     SetM (S × ℝ) := do
   let i ← choose ι
   evolve (plant.dynamics k c, timeODE)
-    (fun (s, d) => constraints i k c s d ∧ plant.domain k s) (s, d)
+    (fun (s, τ) => constraints i k c s τ ∧ plant.domain k s) (s, τ)
 
 /-- A model whose flow is an evolution of the plant inside a closed evolution domain: the domain
 of the context together with one of the constraints indexed by `ι`, which may read the context, the
-command, the state and the time since the decision. Because every evolution domain is closed, a
-run reaches every boundary of it, so the next decision comes at the latest when the state leaves
-it. By default closedness is proved for standard predicates, all at once or by cases on the index,
-the context or the command. -/
+command, the state and the time since the decision. A model with one constraint leaves `ι` at its
+default, `Unit`. Because every evolution domain is closed, a run reaches every boundary of it, so
+the next decision comes at the latest when the state leaves it. By default closedness is proved
+for standard predicates, all at once or by cases on the index, the context or the command. -/
 structure TriggeredModel {K S C D : Type} [TopologicalSpace S] [Evolvable D S]
-    (plant : Plant K S C D) (ι : Type) extends HybridModel plant where
+    (plant : Plant S C K D) (ι : Type := Unit) extends HybridModel plant where
   /-- The constraints on the flow. -/
   constraints : ι → K → C → S → ℝ → Prop
   /-- Every evolution domain, of the state and the time since the decision, is closed. -/
-  closed : ∀ i k c, IsClosed {(s, t) : S × ℝ | constraints i k c s t ∧ plant.domain k s} := by
+  closed : ∀ i k c, IsClosed {(s, τ) : S × ℝ | constraints i k c s τ ∧ plant.domain k s} := by
     first
       | (intro _ _ _; event_closed; done)
       | (intro i; cases i <;> (intro _ _; event_closed; done))
@@ -355,7 +359,7 @@ structure TriggeredModel {K S C D : Type} [TopologicalSpace S] [Evolvable D S]
 
 namespace TriggeredModel
 
-variable {K S C D ι : Type} [TopologicalSpace S] [Evolvable D S] {plant : Plant K S C D}
+variable {K S C D ι : Type} [TopologicalSpace S] [Evolvable D S] {plant : Plant S C K D}
 
 /-- `m.StaysIn region k c s since`: every flow from `s` in context `k` under command `c`, inside
 any of its evolution domains, stays in `region`. It starts when `since` has passed since the
@@ -363,8 +367,8 @@ decision, by default at the decision. -/
 def StaysIn (m : TriggeredModel plant ι) (region : S → Prop) (k : K) (c : C) (s : S)
     (since : ℝ := 0) : Prop :=
   ∀ i, Ensures (evolve (plant.dynamics k c, timeODE)
-      (fun (s, d) => m.constraints i k c s d ∧ plant.domain k s))
-    (fun (s', d) => s' = s ∧ d = since) (fun (s', _) => region s')
+      (fun (s, τ) => m.constraints i k c s τ ∧ plant.domain k s))
+    (fun (s', τ) => s' = s ∧ τ = since) (fun (s', _) => region s')
 
 /-- The safety argument of a triggered model, as named obligations: every environment move keeps
 the invariant, every flow after a decision stays in it, and so does every flow that goes on after
@@ -372,10 +376,10 @@ an interrupt. The last holds by default for a model without interrupts. -/
 structure Safety (m : TriggeredModel plant ι) (inv : K → C → S → Prop) : Prop where
   environment : ∀ k c s, inv k c s → ∀ k' ∈ SetM.run (m.environment k s), inv k' c s := by
     intro _ _ _ h _ h'; obtain rfl := Set.mem_singleton_iff.mp h'; exact h
-  controller : ∀ k c s t, inv k c s → ∀ c' ∈ SetM.run (m.controller k c s t),
+  controller : ∀ k c s time, inv k c s → ∀ c' ∈ SetM.run (m.controller k c s time),
     m.StaysIn (inv k c') k c' (m.reset k c' s)
-  interrupt : ∀ k c s d, 0 ≤ d → inv k c s → ∀ k' ∈ SetM.run (m.interrupt k c s),
-    m.StaysIn (inv k' c) k' c s d := by
+  interrupt : ∀ k c s τ, 0 ≤ τ → inv k c s → ∀ k' ∈ SetM.run (m.interrupt k c s),
+    m.StaysIn (inv k' c) k' c s τ := by
     intro _ _ _ _ _ _ _ h
     first
       | exact (h : False).elim
@@ -399,7 +403,7 @@ closedness is proved for standard predicates, all at once or by cases on the eve
 and coverage for regions that are an enumeration, by arithmetic on their disjunction.
 -/
 structure EventTriggeredModel {K S C D E : Type} [TopologicalSpace S] [Evolvable D S]
-    [Nonempty E] (plant : Plant K S C D) (Region : E → Type)
+    [Nonempty E] (plant : Plant S C K D) (Region : E → Type)
     extends TriggeredModel plant ((e : E) → Region e) where
   /-- Where region `i` of event `e` holds. -/
   regions : (e : E) → Region e → K → S → Prop
@@ -434,7 +438,7 @@ complement of the event region. In every cycle the flow stays on one side of eve
 the event regions until the first event, and along and beyond the boundary of the events it has
 reached. Closedness and coverage are proved by the defaults for standard predicates. -/
 structure SimpleEventTriggeredModel {K S C D : Type} [TopologicalSpace S] [Evolvable D S]
-    (plant : Plant K S C D) (E : Type) [Nonempty E]
+    (plant : Plant S C K D) (E : Type) [Nonempty E]
     extends EventTriggeredModel plant (fun _ : E => Bool) where
   /-- The event regions: the flow runs inside all of them until the first event. -/
   events : E → K → S → Prop
@@ -463,7 +467,7 @@ structure SimpleEventTriggeredModel {K S C D : Type} [TopologicalSpace S] [Evolv
 namespace SimpleEventTriggeredModel
 
 variable {K S C D E : Type} [TopologicalSpace S] [Evolvable D S] [Nonempty E]
-  {plant : Plant K S C D}
+  {plant : Plant S C K D}
 
 /-- `m.KeepsRegion e k c s`: a flow that starts at `s` on or beyond the boundary of event `e` under
 command `c` stays in the event region of `e`. It holds trivially when `s` is strictly inside. -/
@@ -478,8 +482,8 @@ structure Safety (m : SimpleEventTriggeredModel plant E) : Prop where
   environment : ∀ k s, (∀ e, m.events e k s) →
     ∀ k' ∈ SetM.run (m.environment k s), ∀ e, m.events e k' s := by
     intro _ _ h _ h'; obtain rfl := Set.mem_singleton_iff.mp h'; exact h
-  controller : ∀ k c s t, (∀ e, m.events e k s) →
-    ∀ c' ∈ SetM.run (m.controller k c s t), ∀ e, m.KeepsRegion e k c' (m.reset k c' s)
+  controller : ∀ k c s time, (∀ e, m.events e k s) →
+    ∀ c' ∈ SetM.run (m.controller k c s time), ∀ e, m.KeepsRegion e k c' (m.reset k c' s)
 
 end SimpleEventTriggeredModel
 
@@ -489,32 +493,32 @@ end SimpleEventTriggeredModel
 reads the context, the command and the time since the decision, e.g. a bound recorded in the command
 for the time an ODE may still run. -/
 structure TimeTriggeredModel {K S C D : Type} [TopologicalSpace S] [Evolvable D S]
-    (plant : Plant K S C D) extends TriggeredModel plant Unit where
+    (plant : Plant S C K D) extends TriggeredModel plant where
   /-- How long the flow may run after the decision. -/
   timeConstraint : K → C → ℝ → Prop
-  constraints _ k c _ d := timeConstraint k c d
+  constraints _ k c _ τ := timeConstraint k c τ
   /-- The only constraint is the time constraint. -/
-  constraints_eq : constraints = fun _ k c _ d => timeConstraint k c d := by rfl
+  constraints_eq : constraints = fun _ k c _ τ => timeConstraint k c τ := by rfl
 
 /-- `plant.StaysIn region period k c s`: flowing from `s` under command `c` for at most
 `period` never leaves `region`. -/
-def Plant.StaysIn {K S C D : Type} [Evolvable D S] (plant : Plant K S C D)
+def Plant.StaysIn {K S C D : Type} [Evolvable D S] (plant : Plant S C K D)
     (region : S → Prop) (period : PosReal) (k : K) (c : C) (s : S) : Prop :=
   Ensures (evolve (plant.dynamics k c, timeODE)
-      (fun (s, t) => t ≤ (period : ℝ) ∧ plant.domain k s))
-    (fun (s', t) => s' = s ∧ t = 0) (fun (s', _) => region s')
+      (fun (s, τ) => τ ≤ (period : ℝ) ∧ plant.domain k s))
+    (fun (s', τ) => s' = s ∧ τ = 0) (fun (s', _) => region s')
 
 /-- A simple time-triggered model: the next decision comes at the latest after `period`. -/
 structure SimpleTimeTriggeredModel {K S C D : Type} [TopologicalSpace S] [Evolvable D S]
-    (plant : Plant K S C D) extends TimeTriggeredModel plant where
+    (plant : Plant S C K D) extends TimeTriggeredModel plant where
   period : PosReal
-  timeConstraint _ _ d := d ≤ (period : ℝ)
+  timeConstraint _ _ τ := τ ≤ (period : ℝ)
   /-- The time constraint is the period. -/
-  timeConstraint_eq : timeConstraint = fun _ _ d => d ≤ (period : ℝ) := by rfl
+  timeConstraint_eq : timeConstraint = fun _ _ τ => τ ≤ (period : ℝ) := by rfl
 
 namespace SimpleTimeTriggeredModel
 
-variable {K S C D : Type} [TopologicalSpace S] [Evolvable D S] {plant : Plant K S C D}
+variable {K S C D : Type} [TopologicalSpace S] [Evolvable D S] {plant : Plant S C K D}
 
 /-- The safety argument of a simple time-triggered model, as named obligations. A flow that goes
 on after an interrupt runs for less than a period, so its obligation is the one of a decision;
@@ -522,7 +526,7 @@ it holds by default for a model without interrupts. -/
 structure Safety (m : SimpleTimeTriggeredModel plant) (inv : K → C → S → Prop) : Prop where
   environment : ∀ k c s, inv k c s → ∀ k' ∈ SetM.run (m.environment k s), inv k' c s := by
     intro _ _ _ h _ h'; obtain rfl := Set.mem_singleton_iff.mp h'; exact h
-  controller : ∀ k c s t, inv k c s → ∀ c' ∈ SetM.run (m.controller k c s t),
+  controller : ∀ k c s time, inv k c s → ∀ c' ∈ SetM.run (m.controller k c s time),
     plant.StaysIn (inv k c') m.period k c' (m.reset k c' s)
   interrupt : ∀ k c s, inv k c s → ∀ k' ∈ SetM.run (m.interrupt k c s),
     plant.StaysIn (inv k' c) m.period k' c s := by
@@ -546,14 +550,14 @@ variable {K S C : Type}
 /-- A nominal controller next to a `fallback` that is always available, written
 `nominal.withFallback fallback`. Totality follows from the fallback alone
 (`withFallback_total`), so the nominal part can be changed without a new totality proof. -/
-def withFallback (nominal fallback : Controller K S C) : Controller K S C := fun k c s t =>
-  fallback k c s t <|> nominal k c s t
+def withFallback (nominal fallback : Controller K S C) : Controller K S C := fun k c s time =>
+  fallback k c s time <|> nominal k c s time
 
 /-- Only the decisions of `nominal` that the guard permits, written `nominal.withGuard permits`.
 Dropping the guard only adds decisions (`withGuard_subset`). -/
 def withGuard (nominal : Controller K S C) (permits : K → S → C → Prop) : Controller K S C :=
-  fun k c s t => do
-    let a ← nominal k c s t
+  fun k c s time => do
+    let a ← nominal k c s time
     ensure (permits k s a)
     return a
 
@@ -568,15 +572,15 @@ def monitored (fallback proposals : Controller K S C) (permits : K → S → C �
 
 /-- Sensing: the controller sees the plant only through a measurement. -/
 def observing {O : Type} (sense : K → S → SetM O) (ctrl : Controller K O C) :
-    Controller K S C := fun k c s t => do
+    Controller K S C := fun k c s time => do
   let o ← sense k s
-  ctrl k c o t
+  ctrl k c o time
 
 /-- A population: every active agent decides for itself from the same state, and inactive
 agents keep their command. -/
 noncomputable def forEach {I A : Type} (active : K → Set I) (agent : I → Controller K S A) :
-    Controller K S (I → A) := fun k c s t => chooseFrom {a |
-  (∀ i ∈ active k, a i ∈ SetM.run (agent i k (c i) s t)) ∧
+    Controller K S (I → A) := fun k c s time => chooseFrom {a |
+  (∀ i ∈ active k, a i ∈ SetM.run (agent i k (c i) s time)) ∧
     ∀ i, i ∉ active k → a i = c i}
 
 end Controller

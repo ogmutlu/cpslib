@@ -3,30 +3,39 @@ import CPSLib.Stdlib.Models
 import CPSLib.Tactic.ShowHP
 
 /-!
-# Ground-Robot Obstacle Avoidance and Navigation (IJRR17): the models as hybrid models
+# Ground-Robot Obstacle Avoidance and Navigation (IJRR17): the paper's models as hybrid models
 
-The paper's models as simple time-triggered models of `CPSLib.Stdlib.Models`: a decision at least
-every `ε`. The robot, the clearance margins, the sensors and the environment of the tracked
-obstacles are those of `CPSLib.Examples.IJRR17.Defs`; only the control loop differs from the
-programs of `Direct/Model.lean`.
+A ground robot drives among obstacles, some of which move. It steers along circular arcs: at every
+decision it may brake, stay where it is if it is stopped, or take a new curve with a new
+acceleration. Between two decisions up to `ε` time passes, in which the robot cannot react while
+the obstacles keep moving. Before it takes a new curve, the robot must therefore check that it
+could still stop in time, whatever the obstacles do until its next decision.
 
-- The state that evolves is a `Scene`: the robot's position, heading, speed and angular velocity,
-  and the position of the obstacle point the robot checked last.
-- The context is a `Disturbance`, what the environment sets for a cycle: the obstacle's velocity,
-  of speed at most `Vobs`, and the fraction `δa ∈ [Δa, 1]` of the commanded acceleration that the
-  actuator delivers. With `Vobs = 0` the obstacle stands still (Model 2); with `Δa = 1` actuation
-  is exact (all models but Model 9). The bounds are part of the type, so the environment can
-  always keep its choice (`environment_stays`).
-- The command is the paper's control output `(a, ω, r, o)`: the acceleration, the angular velocity
-  and radius of the curve, and the obstacle point checked. The reset (`adopt`) sets the robot's
-  angular velocity and the tracked obstacle point to the ones chosen.
-- `robotController` is Model 1: brake, stay stopped, or take a new curve that passes the clearance
-  test. It measures the robot only in the new-curve branch, the only one that reads the
-  measurement, so braking is always available whatever the sensor.
-- `dynamicWindow` is the loop of Models 2--4 and 7--10, which instantiate it. Model 11 adds
-  interrupts to Model 3. Models 6, 12, 13 and 14 have their own state.
+Against moving obstacles the robot cannot avoid every collision: an obstacle may run into a robot
+that stands still. The paper therefore asks for *passive safety*: if a collision happens, the
+robot is stopped. Two variants follow: *passive-friendly safety* also leaves the obstacle room to
+stop, and *passive orientation safety* protects only against the obstacles the robot could see.
 
-Differences from the paper's programs (`Direct/Model.lean`), none of which changes the runs:
+The case study IJRR17 builds this up in fourteen models, all variations of one controller:
+- Model 1, a parametric controller: the robot's choices, with the clearance test left open.
+- Models 2 to 5, obstacle avoidance: static obstacles (2), moving obstacles (3), and moving
+  obstacles that must be able to stop as well (4, with the obstacle's stopping in 5).
+- Model 6, a limited field of view.
+- Models 7 to 11, refinements towards a real robot: the chosen acceleration instead of the
+  maximum (7), uncertain position (8), actuation (9) and speed (10), and obstacles that change
+  their velocity between two decisions of the robot (11).
+- Model 12, several obstacles at once.
+- Models 13 and 14, navigation: reaching a waypoint, and crossing an intersection.
+
+This file writes the models as simple time-triggered models of `CPSLib.Stdlib.Models`, the same
+models as the programs of `Direct/Model.lean`, and explains each idea where its model uses it. The
+robot, the clearance margins, the sensors, the environment of the tracked obstacles, the tests of
+the intersection controller and the refined obstacle of Model 5 are in
+`CPSLib.Examples.IJRR17.Defs`, to be consulted for their definitions.
+
+How the models write the paper's programs, none of which changes the runs:
+- Models 1 to 4 and 7 to 11 are one generic loop, `dynamicWindow`, instantiated with an
+  acceleration choice, a clearance and a sensor.
 - Actuation (Model 9): the program applies the actuator's fraction after the decision; here the
   environment sets it before the decision, as part of the context. The controller does not read
   the context, so its decisions are the same.
@@ -49,7 +58,29 @@ namespace IJRR17.Structured
 
 noncomputable section
 
-/-! ## The plant -/
+/-!
+## Model 1: Parametric Robot Controller
+
+The robot is at `pos` and drives forward with `speed` along its heading `dir`, a unit vector. It
+turns with angular velocity `ω`. On a circle of signed radius `r` the two are related by
+`r * ω = speed`; while the robot accelerates by `a`, its angular velocity changes by `a / r`, so
+the robot stays on its circle. The model chooses the radius, not the circle's center.
+
+At every decision the robot has three options. It may always brake by `b`. It may stay where it is
+if it is stopped. It may take a new curve, with angular velocity at most `Ω` in absolute value,
+only if a clearance test passes: the distance it needs to react and then stop (`margin`) is
+shorter than its distance to the obstacle. Model 1 leaves open the clearance, the acceleration of a
+new curve (`drive`), and how the robot measures its position and speed (`sense`). Later models fill
+them in.
+
+The robot checks against one obstacle point, which the model chooses without restriction. Safety
+must hold for every choice, so also for the closest point of the nearest obstacle: the model
+needs no search for the nearest obstacle. The test measures distance with the maximum norm
+`infNorm`, the paper's `‖·‖∞`, which is never larger than the Euclidean distance, so the test is
+conservative. (see Section 6.1.1, Model 1)
+-/
+
+/-! ### The plant -/
 
 /-- The robot and the obstacle point it tracks.
 - `pos`, `dir`: position and heading in the plane.
@@ -95,11 +126,11 @@ def sceneODE (a r : ℝ) (vObs : Vec2) : Scene → Scene
       posObs := vObs }
 
 /-- The robot drives with the acceleration the actuator delivers, and never backwards. -/
-def robotPlant (Vobs Δa : ℝ) : Plant (Disturbance Vobs Δa) Scene Command where
+def robotPlant (Vobs Δa : ℝ) : Plant Scene Command (Disturbance Vobs Δa) where
   dynamics d c := sceneODE (d.δa * c.a) c.r d.vObs
   domain _ s := 0 ≤ s.speed
 
-/-! ## The controller -/
+/-! ### The controller -/
 
 /-- Model 1: brake on the current curve, remain stopped without turning, or measure the robot and
 take a new curve with an acceleration from `drive` whose clearance `margin speedMeas a` fits
@@ -131,7 +162,7 @@ it checked. -/
 def adopt : Command → Scene → Scene
   | { ω, posObs, .. }, s => { s with ω, posObs }
 
-/-! ## The control loop -/
+/-! ### The control loop -/
 
 /-- The dynamic-window loop: in every cycle the environment sets the obstacle's velocity and the
 actuator's fraction, the robot decides with `robotController`, and both move for at most `ε`. -/
@@ -147,7 +178,15 @@ def exact (pos : Vec2) (speed : ℝ) : SetM (Vec2 × ℝ) := pure (pos, speed)
 
 #show_hp dynamicWindow
 
-/-! ## Models 2--4 and 7--10 -/
+/-!
+## Model 2: Static Safety
+
+The obstacles stand still, and a new curve always accelerates by the maximum `A`. The worst case
+until the next decision is that the robot accelerates by `A` for the whole period `ε`, and only
+then brakes by `b`. The clearance `stoppingMargin A b 0 ε speed` is the distance it covers in that
+time: its braking distance at its current speed, `speed ^ 2 / (2 * b)`, plus what accelerating for
+`ε` adds. Static safety asks that the robot never reaches the obstacle point. (see Section 6.1)
+-/
 
 /-- Model 2, static safety: the obstacle stands still, and a new curve accelerates at `A` with the
 static clearance. (see Model 2, archive Theorem 1) -/
@@ -162,6 +201,16 @@ def staticSafety (A b Ω : ℝ) (ε : PosReal) :=
     (margin := fun speed _ => stoppingMargin A b 0 ε speed)
     (sense := exact)
 
+/-!
+## Model 3: Passive Safety
+
+Obstacles now move: in every cycle the environment chooses an obstacle velocity of speed at most
+`Vobs`, kept until the next decision. The clearance adds the distance an obstacle can cover while
+the robot accelerates for `ε` and then brakes to a stop. The robot cannot keep an obstacle from
+running into it while it stands still, so the property is passive safety: whenever the robot
+drives, it is apart from the obstacle. (see Section 6.2)
+-/
+
 /-- Model 3, passive safety: obstacles move with speed at most `Vobs`. (see Model 3, archive
 Theorem 2) -/
 def passiveSafety (A b Vobs Ω : ℝ) (ε : PosReal) :=
@@ -174,6 +223,22 @@ def passiveSafety (A b Vobs Ω : ℝ) (ε : PosReal) :=
     (drive := pure A)
     (margin := fun speed _ => stoppingMargin A b Vobs ε speed)
     (sense := exact)
+
+/-!
+## Models 4 and 5: Passive-Friendly Safety
+
+Passive safety lets the robot stop right in front of an obstacle, too late for the obstacle to
+stop. Passive-friendly safety leaves the obstacle room as well. After the robot has stopped, an
+obstacle reacts within `τ` and then brakes by at least `bObs`, covering at most
+`friendlyMargin bObs τ Vobs`, which is `τ * Vobs + Vobs ^ 2 / (2 * bObs)`. The robot adds this
+distance to its clearance.
+
+The property says that whenever the robot drives, it is farther from the obstacle than this
+distance, and that from such a distance the obstacle can indeed stop without a collision. Model 5
+describes the obstacle's stopping: the refined obstacle `obstacleProg` of `Defs` keeps its
+direction and chooses accelerations of at least `-bObs`. Model 5 occurs only in this property, so
+it stays a program. (see Section 6.3)
+-/
 
 /-- Model 4, passive-friendly safety: the clearance also leaves the obstacle room to react and
 brake. (see Model 4, archive Theorem 3) -/
@@ -188,71 +253,25 @@ def passiveFriendlySafety (A b bObs τ Vobs Ω : ℝ) (ε : PosReal) :=
     (margin := fun speed _ => stoppingMargin A b Vobs ε speed + friendlyMargin bObs τ Vobs)
     (sense := exact)
 
-/-- Model 7, actual acceleration: a new curve chooses an acceleration in `[-b, A]` and checks the
-clearance of that acceleration. (see Model 7, archive Theorem 5) -/
-def actualAcceleration (A b Vobs Ω : ℝ) (ε : PosReal) :=
-  dynamicWindow
-    (b := b)
-    (Ω := Ω)
-    (Vobs := Vobs)
-    (Δa := 1)
-    (ε := ε)
-    (drive := chooseFrom {a : ℝ | -b ≤ a ∧ a ≤ A})
-    (margin := fun speed a => actualMargin b Vobs ε speed a)
-    (sense := exact)
+/-!
+## Model 6: Passive Orientation Safety
 
-/-- Model 8, location uncertainty: the measured position is within `Δp` of the actual one.
-(see Model 8, archive Theorem 6) -/
-def locationUncertainty (A b Vobs Ω Δp : ℝ) (ε : PosReal) :=
-  dynamicWindow
-    (b := b)
-    (Ω := Ω)
-    (Vobs := Vobs)
-    (Δa := 1)
-    (ε := ε)
-    (drive := pure A)
-    (margin := fun speed _ => stoppingMargin A b Vobs ε speed + Δp)
-    (sense := locate Δp)
+The robot may see only part of its surroundings: `γ / 2` to either side of its heading. It cannot
+avoid what it cannot see. A vehicle approaching unseen from behind may hit it, and avoiding that
+is the other vehicle's responsibility. Passive orientation safety therefore protects only against
+the obstacles the robot could see.
 
-/-- Model 9, actuator uncertainty: the actuator delivers a fraction in `[Δa, 1]` of the commanded
-acceleration, and the clearance uses the guaranteed braking `b * Δa`. (see Model 9, archive
-Theorem 7) -/
-def actuatorUncertainty (A b Vobs Ω Δa : ℝ) (ε : PosReal) :=
-  dynamicWindow
-    (b := b)
-    (Ω := Ω)
-    (Vobs := Vobs)
-    (Δa := Δa)
-    (ε := ε)
-    (drive := pure A)
-    (margin := fun speed _ => stoppingMargin A (b * Δa) Vobs ε speed)
-    (sense := exact)
+The robot still may not drive blindly into the region it cannot see. When it takes a new curve, it
+must be able to stop before the curve leaves the region it saw at that moment. On a circle of
+radius `|r|` the robot reaches the edge of that region after turning by `γ`, so the visible arc is
+`γ * |r|`, and the robot's stopping distance must be shorter. Against a visible obstacle point the
+usual clearance applies as well.
 
-/-- Model 10, velocity uncertainty: the clearance uses an upper estimate of the speed. Staying
-stopped reads the true speed, as in the paper. (see Model 10, archive Theorem 8) -/
-def velocityUncertainty (A b Vobs Ω Δs : ℝ) (ε : PosReal) :=
-  dynamicWindow
-    (b := b)
-    (Ω := Ω)
-    (Vobs := Vobs)
-    (Δa := 1)
-    (ε := ε)
-    (drive := pure A)
-    (margin := fun speed _ => stoppingMargin A b Vobs ε speed)
-    (sense := sense Δs)
-
-/-! ## Model 11: asynchronous obstacle control -/
-
-/-- Model 11: Model 3, where the obstacle may change its velocity during a flow. The flow goes on
-under the robot's decision, on the same clock, so all segments together last at most `ε`.
-(see Model 11, Eq. (54), archive Theorem 9) -/
-def asynchronous (A b Vobs Ω : ℝ) (ε : PosReal) : SimpleTimeTriggeredModel (robotPlant Vobs 1) :=
-  { passiveSafety A b Vobs Ω ε with
-    interrupt _ _ _ := choose (Disturbance Vobs 1) }
-
-#show_hp asynchronous
-
-/-! ## Model 6: passive orientation safety -/
+The state records the angular progress `β` on the current curve (`β' = ω`, starting at `0`), and
+the decision records whether the obstacle point was visible when the curve was chosen. The
+property: while the robot drives, it is apart from the obstacle point, or the point was invisible
+and the robot has not yet turned out of the region it saw (`|β| < γ`). (see Section 6.4)
+-/
 
 /-- The scene with the angular progress `β` on the current curve. -/
 structure OrientationScene where
@@ -282,7 +301,7 @@ def orientationODE (a r : ℝ) (vObs : Vec2) : OrientationScene → OrientationS
 
 /-- The robot and the obstacle with angular progress. Actuation is exact. -/
 def orientationPlant (Vobs : ℝ) :
-    Plant (Disturbance Vobs 1) OrientationScene OrientationCommand where
+    Plant OrientationScene OrientationCommand (Disturbance Vobs 1) where
   dynamics d c := orientationODE (d.δa * c.a) c.r d.vObs
   domain _ s := 0 ≤ s.speed
 
@@ -319,7 +338,116 @@ def passiveOrientationSafety (A b Vobs Ω γ : ℝ) (ε : PosReal) :
   controller _ c s _ := orientationController A b Vobs Ω γ ε c s
   reset _ c s := { s with ω := c.ω, posObs := c.posObs, β := c.β }
 
-/-! ## Model 12: multiple tracked obstacles -/
+/-!
+## Model 7: Actual Acceleration
+
+Until now a new curve always accelerated by `A`, and the clearance assumed this maximum. Now the
+robot chooses any acceleration in `[-b, A]` and checks the clearance of that choice
+(`actualMargin`). If the chosen acceleration stops the robot before `ε`, the clearance counts only
+the distance until it stops. (see Section 7.1)
+-/
+
+/-- Model 7, actual acceleration: a new curve chooses an acceleration in `[-b, A]` and checks the
+clearance of that acceleration. (see Model 7, archive Theorem 5) -/
+def actualAcceleration (A b Vobs Ω : ℝ) (ε : PosReal) :=
+  dynamicWindow
+    (b := b)
+    (Ω := Ω)
+    (Vobs := Vobs)
+    (Δa := 1)
+    (ε := ε)
+    (drive := chooseFrom {a : ℝ | -b ≤ a ∧ a ≤ A})
+    (margin := fun speed a => actualMargin b Vobs ε speed a)
+    (sense := exact)
+
+/-!
+## Model 8: Location Uncertainty
+
+The robot knows its position only by measurement, which may be off by up to `Δp`. It tests the
+clearance from the measured position and adds `Δp` to the clearance. (see Section 7.2)
+-/
+
+/-- Model 8, location uncertainty: the measured position is within `Δp` of the actual one.
+(see Model 8, archive Theorem 6) -/
+def locationUncertainty (A b Vobs Ω Δp : ℝ) (ε : PosReal) :=
+  dynamicWindow
+    (b := b)
+    (Ω := Ω)
+    (Vobs := Vobs)
+    (Δa := 1)
+    (ε := ε)
+    (drive := pure A)
+    (margin := fun speed _ => stoppingMargin A b Vobs ε speed + Δp)
+    (sense := locate Δp)
+
+/-!
+## Model 9: Actuator Uncertainty
+
+The actuator delivers only a fraction `δa` in `[Δa, 1]` of the commanded acceleration, with
+`0 < Δa`. Braking by `b` may then brake only by `b * Δa`, and the clearance uses this guaranteed
+braking. (see Section 7.2)
+-/
+
+/-- Model 9, actuator uncertainty: the actuator delivers a fraction in `[Δa, 1]` of the commanded
+acceleration, and the clearance uses the guaranteed braking `b * Δa`. (see Model 9, archive
+Theorem 7) -/
+def actuatorUncertainty (A b Vobs Ω Δa : ℝ) (ε : PosReal) :=
+  dynamicWindow
+    (b := b)
+    (Ω := Ω)
+    (Vobs := Vobs)
+    (Δa := Δa)
+    (ε := ε)
+    (drive := pure A)
+    (margin := fun speed _ => stoppingMargin A (b * Δa) Vobs ε speed)
+    (sense := exact)
+
+/-!
+## Model 10: Velocity Uncertainty
+
+The robot knows its speed only by measurement, which may be off by up to `Δs`. The clearance uses
+the largest speed consistent with the measurement, `speedMeas + Δs`. The robot still moves with its
+actual speed. (see Section 7.2)
+-/
+
+/-- Model 10, velocity uncertainty: the clearance uses an upper estimate of the speed. Staying
+stopped reads the true speed, as in the paper. (see Model 10, archive Theorem 8) -/
+def velocityUncertainty (A b Vobs Ω Δs : ℝ) (ε : PosReal) :=
+  dynamicWindow
+    (b := b)
+    (Ω := Ω)
+    (Vobs := Vobs)
+    (Δa := 1)
+    (ε := ε)
+    (drive := pure A)
+    (margin := fun speed _ => stoppingMargin A b Vobs ε speed)
+    (sense := sense Δs)
+
+/-!
+## Model 11: Asynchronous Obstacle Control
+
+Obstacles need not wait for the robot: they may change their velocity several times between two
+decisions of the robot. The robot keeps its acceleration and curve meanwhile, and a shared clock
+limits all segments together to `ε`. (see Section 7.3)
+-/
+
+/-- Model 11: Model 3, where the obstacle may change its velocity during a flow. The flow goes on
+under the robot's decision, on the same clock, so all segments together last at most `ε`.
+(see Model 11, Eq. (54), archive Theorem 9) -/
+def asynchronous (A b Vobs Ω : ℝ) (ε : PosReal) : SimpleTimeTriggeredModel (robotPlant Vobs 1) :=
+  { passiveSafety A b Vobs Ω ε with
+    interrupt _ _ _ := choose (Disturbance Vobs 1) }
+
+#show_hp asynchronous
+
+/-!
+## Model 12: Multiple Tracked Obstacles
+
+The robot tracks a set of obstacles `obsIds`, each with its own position, velocity and speed bound
+`Vobs i`. A new curve must pass the clearance test against every tracked obstacle, and all tracked
+obstacles move together with the robot. Passive safety then holds for each of them.
+(see Section 7.4; not in the archive)
+-/
 
 /-- The robot's decision without an obstacle point: every tracked obstacle is checked. -/
 structure NobsCommand where
@@ -338,7 +466,7 @@ def robotODE (a r : ℝ) : Robot → Robot
 /-- The robot and the tracked obstacles `obsIds`, which move with the velocities in the context;
 the other obstacles stand still. -/
 def nobsPlant (obsIds : Set Obstacle) :
-    Plant (Obstacle → Vec2) (Robot × (Obstacle → Vec2)) NobsCommand
+    Plant (Robot × (Obstacle → Vec2)) NobsCommand (Obstacle → Vec2)
       ((Robot → Robot) × (Set Obstacle × ((Obstacle → Vec2) → (Obstacle → Vec2)))) where
   dynamics vObs c := (robotODE c.a c.r, (obsIds, fun _ => vObs))
   domain _ := fun (robot, _) => 0 ≤ robot.speed
@@ -374,7 +502,17 @@ def multipleObstacles (A b Ω : ℝ) (ε : PosReal) (obsIds : Set Obstacle) (Vob
   controller _ c s _ := nobsController A b Ω ε obsIds Vobs c s
   reset _ c := fun (robot, posObs) => ({ robot with ω := c.ω }, posObs)
 
-/-! ## Model 13: waypoint navigation -/
+/-!
+## Model 13: Waypoint Navigation
+
+Navigation asks more than avoiding obstacles: the robot should also get somewhere. On a straight
+path, the robot should reach the region around the waypoint `g`, from `g - Δg` to `g + Δg`, at a
+speed of at most `Vg`, without overshooting its far boundary. It may brake, stay stopped,
+accelerate fully if it can still stop before the far boundary without exceeding `Vg`, or, before
+the region, choose any acceleration that keeps its speed at most `Vg`. Safety is that the robot
+never passes the far boundary; that it reaches the region is a claim of `Sanity/`.
+(see Section 8.1)
+-/
 
 /-- Position and speed on a straight path. -/
 structure Line where
@@ -383,7 +521,7 @@ structure Line where
   deriving ODEState
 
 /-- Straight-line motion with the commanded acceleration, never backwards. -/
-def linePlant : Plant Unit Line ℝ where
+def linePlant : Plant Line ℝ where
   dynamics _ a s :=
     { pos := s.speed
       speed := a }
@@ -418,7 +556,17 @@ def waypoint (A b g Δg Vg : ℝ) (ε : PosReal) : SimpleTimeTriggeredModel line
   period := ε
   controller _ _ s _ := waypointController A b g Δg Vg ε s
 
-/-! ## Model 14: intersection navigation -/
+/-!
+## Model 14: Intersection Navigation
+
+The robot and an obstacle approach an intersection on two straight paths that cross at `0`. The
+obstacle drives at least at `Vmin`, with accelerations in `[-b, A]`. Once either has passed the
+intersection, the robot may drive freely. Before that, it crosses ahead of the obstacle if it can:
+it accelerates if accelerating gets it across before the obstacle arrives (`PassFaster`), and
+coasts if coasting does (`PassCoast`). Otherwise it brakes, stays stopped, or accelerates fully
+only if it can still stop before the intersection. The tests are tried in this order. Safety is
+that the robot and the obstacle are never at the intersection together. (see Section 8.2)
+-/
 
 /-- The robot and the obstacle on their straight paths, which cross at `0`. -/
 structure Crossing where
@@ -436,7 +584,7 @@ structure ObstacleAccel (A b : ℝ) where
 /-- The robot and the obstacle on their paths: the robot never backwards, the obstacle at least
 at speed `Vmin`. -/
 def crossingPlant (A b Vmin : ℝ) :
-    Plant (ObstacleAccel A b) Crossing ℝ where
+    Plant Crossing ℝ (ObstacleAccel A b) where
   dynamics o a s :=
     { pos := s.speed
       speed := a

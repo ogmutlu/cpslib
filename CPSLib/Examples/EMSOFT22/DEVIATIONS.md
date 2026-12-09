@@ -52,7 +52,7 @@ free driving and holding can be taken (`CanReach`) and that the stopping-distanc
 ```
 -- deriving ODEState automatically generates:
 -- /-- A train state is the tuple `(p, v, ab)` of its fields. ODEs on `TrainState`, their
--- derivatives and its topology are those of `ℝ × ℝ × ℝ` (`CPSLib.Stdlib.State`). -/
+-- derivatives and its topology are those of `ℝ × ℝ × ℝ` (`CPSLib.Core.State`). -/
 -- instance : ODEState TrainState (ℝ × ℝ × ℝ) where
 --   toFields s := (s.p, s.v, s.ab)
 --   ofFields := fun (p, v, ab) => { p, v, ab }

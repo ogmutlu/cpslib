@@ -59,7 +59,7 @@ deriving Inhabited
 
 /-- The fleet's flight (Section 4.1): in free flight every aircraft turns at its pilot's rate,
 in the roundabout all turn at its angular velocity (`circ`). -/
-def ntrmPlant (n : ℕ) : Plant (TurnRates n) (xd n) NtrmAdvisory where
+def ntrmPlant (n : ℕ) : Plant (xd n) NtrmAdvisory (TurnRates n) where
   dynamics turn advisory := match advisory with
     | .free => flightQODE turn
     | .roundabout ω _ => flightQODE (fun _ => ω)
@@ -70,7 +70,7 @@ def ntrmPlant (n : ℕ) : Plant (TurnRates n) (xd n) NtrmAdvisory where
 - `reset`: entering a roundabout turns every velocity tangential to it (`entryn`).
 - `constraints`: free flight stays pairwise separated, the paper's evolution domain; the
   roundabout has none (`circ`). -/
-def ntrm (p : ℝ) (n : ℕ) : TriggeredModel (ntrmPlant n) Unit where
+def ntrm (p : ℝ) (n : ℕ) : TriggeredModel (ntrmPlant n) where
   environment _ _ := choose (TurnRates n)
   controller _ _ _ _ :=
     (return .free)
@@ -108,7 +108,7 @@ deriving Inhabited
 /-- The flight of two aircraft (Section 4.1) in each phase: in free flight each turns at its
 pilot's rate, in the entry both turn at `-ω` (`entry`), on the circle at `ω` (`circ`), and the
 exit is straight (`exit`). -/
-def ftrmPlant : Plant (TurnRates 2) (xd 2) FtrmAdvisory where
+def ftrmPlant : Plant (xd 2) FtrmAdvisory (TurnRates 2) where
   dynamics turn advisory := match advisory with
     | .free _ => flightQODE turn
     | .entry ⟨ω, _, _⟩ => flightQODE (fun _ => -ω)
@@ -144,7 +144,7 @@ def nextPhase (p : ℝ) (advisory : FtrmAdvisory) (s : xd 2) : SetM FtrmAdvisory
 - `controller`: keep the phase, or go on to the next one (`nextPhase`).
 - `constraints`: free flight stays far apart, the paper's evolution domain. The phases of the
   roundabout have none. -/
-def ftrm (p : ℝ) : TriggeredModel ftrmPlant Unit where
+def ftrm (p : ℝ) : TriggeredModel ftrmPlant where
   environment _ _ := choose (TurnRates 2)
   controller _ advisory s _ :=
     (return advisory)

@@ -5,21 +5,14 @@ import Mathlib.Analysis.InnerProductSpace.PiL2
 /-!
 # Ground-Robot Obstacle Avoidance and Navigation (IJRR17): shared definitions
 
-A ground robot moves among obstacles along circular paths. It repeatedly chooses whether to
-brake, remain stopped, or follow a new path, then moves continuously until its next control
-step. The models identify conditions under which these choices avoid collisions, given bounds on
-acceleration, braking, obstacle speed, and the time between control steps. For moving obstacles,
-passive safety requires the robot to be stopped whenever a collision occurs.
+The definitions both formulations of the case study use: the plane and the robot, the clearance
+margins of the controllers, the sensors, the environment of the tracked obstacles, the ODEs and
+evolution domains of the motion, the tests of the intersection controller, the refined obstacle
+of Model 5, and the assumptions on the constants. They are listed here for reference. The ideas
+behind them are explained in `Structured/Model.lean`, which introduces each where its model uses
+it.
 
-The case study begins with a parametric robot controller and a model for static obstacles, then
-progressively extends it to moving obstacles, limited visibility, sensing and actuator
-uncertainty, and asynchronous control. The final models address navigation: reaching a waypoint
-and crossing an intersection.
-
-This file holds what both formulations of the case study use: the plane and the robot, the
-clearance margins of the controllers, the sensors, the environment of the tracked obstacles, the
-ODEs and evolution domains of the motion, the tests of the intersection controller, the refined
-obstacle of Model 5, and the assumptions on the constants. The models are written twice:
+The models are written twice:
 - `Direct/`: the paper's Models 1 to 14, transcribed as programs.
 - `Structured/`: the same models as simple time-triggered models of `CPSLib.Stdlib.Models`.
 
@@ -245,15 +238,7 @@ will have passed the intersection by the robot's coasting arrival time.
 def PassCoast (Vmin pos speed posObs : ℝ) : Prop :=
   0 < speed ∧ 0 < posObs + Vmin * (-pos) / speed
 
-/-!
-## Model 5: Refined Obstacle Motion
-
-To express the obstacle's ability to stop, the obstacle's motion is described separately while
-the robot stays fixed. The obstacle follows a fixed direction and chooses an acceleration at each
-step, with braking magnitude at most `bObs`. Each physical phase lasts at most `ε`. The model
-occurs only in the statement of passive-friendly safety (Model 4), in both formulations.
-(see Section 6.3, Model 5, and archive Theorem 3)
--/
+/-! ## The refined obstacle of Model 5 -/
 
 /--
 An obstacle moves in the fixed direction `dirObs`, with speed `speedObs`
@@ -272,7 +257,7 @@ def obstacleDomain (ε : ℝ) : (Vec2 × ℝ) × ℝ → Prop :=
 Repeated obstacle acceleration choices and motion along a fixed direction.
 Each choice is at least `-bObs` and satisfies `speedObs + aObs * ε ≤ Vobs`.
 Motion may end before `ε`; any finite number of control steps, including zero, is
-permitted.
+permitted. (see Section 6.3, Model 5, and archive Theorem 3)
 -/
 def obstacleProg (bObs Vobs ε : ℝ) (dirObs posObs : Vec2) (speedObs : ℝ) := do
   let mut (posObs, speedObs) := (posObs, speedObs)

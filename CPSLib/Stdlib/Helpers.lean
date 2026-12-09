@@ -1,5 +1,5 @@
 import CPSLib.Core.ODE
-import CPSLib.Stdlib.State
+import CPSLib.Core.State
 import Mathlib.Analysis.Calculus.LocalExtr.Basic
 
 /-!

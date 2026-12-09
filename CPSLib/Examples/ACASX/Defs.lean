@@ -4,22 +4,12 @@ import CPSLib.Tactic.DeriveState
 /-!
 # ACASX Case Study (STTT17): shared definitions
 
-ACAS X is an airborne collision avoidance system that gives pilots vertical guidance.
-We consider two aircraft: the ownship, equipped with ACAS X, and an intruder that may
-collide with it. Advisories request changes to, or maintenance of, the ownship’s
-vertical velocity. The models identify the conditions under which an advisory is safe,
-i.e. if the aircraft start in those conditions and the pilot follows the advisory as
-assumed, a near mid-air collision (NMAC) will be avoided. The models consider head-on
-encounters: viewed from above, the aircraft approach each other along the same straight
-line, with constant relative horizontal speed.
+The definitions both formulations of the case study use: the advisories, the encounter, the
+safe regions in their implicit form, the response conditions of the pilot, and the assumptions on
+the constants. They are listed here for reference. The ideas behind them are explained in
+`Structured/Model.lean`, which introduces each where its model uses it.
 
-The case study STTT17 begins with a simple model assuming immediate pilot response,
-then progressively extends it to account for response delays, two-sided advisories, and
-advisories whose safety depends on a suitable follow-up.
-
-This file holds what both formulations of the case study use: the advisories, the encounter,
-the safe regions in their implicit form, the response conditions of the pilot, and the
-assumptions on the constants. The control loop is modelled twice:
+The advisory models are modelled twice:
 - `Direct/`: the paper's Models 1 to 5, transcribed directly as programs.
 - `Structured/`: the same five models as triggered models of `CPSLib.Stdlib.Models`.
 -/
@@ -99,11 +89,6 @@ def AircraftSeparatedUp
 
 /-!
 ## Model 1: Immediate Response
-
-In this first model, the pilot responds to advisories without delay.
-Clear-of-Conflict (COC), which tells the pilot that no action is needed, is not allowed.
-The advisory may change during the encounter, but each new advisory must be safe
-even if followed forever. (see Section 3)
 -/
 
 /--
@@ -151,15 +136,6 @@ def Advisory.IsSatisfiedLo (advisory : Advisory) (v a alo : ℝ) : Prop :=
 
 /-!
 ## Model 2: Delayed Response
-
-The model now allows the pilot to respond after a delay of at most `δ`.
-Before responding, the ownship may accelerate opposite to the advisory's direction,
-with magnitude bounded by `ad`. Once the delay expires, the response condition from
-Model 1 applies.
-
-The model also permits COC if there is an advisory that can safely be followed after
-the combined system delay `ε` and pilot delay `δ`. Each flight segment lasts at most
-`ε`, allowing the system to reconsider its advisory. (see Section 4)
 -/
 
 /--
@@ -185,24 +161,6 @@ def Advisory.DelayedSafeFor
 
 /-!
 ## Model 3: Two-Sided Advisories
-
-An initial advisory may move the ownship toward the intruder before a later
-advisory reverses its direction. For example, the ownship may first climb toward
-an intruder above, then receive a downward advisory.
-
-To reason about that reversal, we need to bound the position and vertical velocity
-reached during the initial climb. Model 1 gives only a lower bound on that motion.
-This model adds an upper bound, forming an envelope of possible ownship motion.
-
-This allows more advisories to be accepted, while placing extra limits on the
-pilot's response. For example, an upward advisory with an intruder above may be
-safe if the upper velocity and acceleration bounds keep the ownship sufficiently
-below the intruder while horizontally close. Model 1 may reject that advisory
-because there we only consider a lower bound on displacement. The minimum response
-accelaration bound `alo` is retained; the upper response condition also uses `aup`.
-
-This prepares for later models with follow-up advisories. Here, each advisory
-must still be safe if followed forever. (see Section 5.1)
 -/
 
 /--
@@ -273,14 +231,6 @@ def Advisory.IsSatisfiedUp (advisory : Advisory) (v a aup : ℝ) : Prop :=
 
 /-!
 ## Model 4: Bounded-Time Safety
-
-This model allows advisories that are safe only for a bounded time. A clock records
-how long the current advisory has been followed. The same advisory may span several
-flight segments, but the clock is not reset between them. To continue beyond the
-horizon, the system must select an advisory and reset the clock.
-
-Bounded-time safety alone does not ensure a safe follow-up exists at the horizon.
-It is a building block for the safeable model below. (see Section 5.2)
 -/
 
 abbrev Duration := { duration : ℝ // 0 ≤ duration }
@@ -334,32 +284,6 @@ def TwoSidedAdvisory.SafeForWithin (advisory : TwoSidedAdvisory) (encounter : En
 
 /-!
 ## Model 5: Safeability
-
-An advisory that is safe for a bounded time may leave the ownship without a safe
-action when that time ends. Safeability adds the requirement that a safe follow-up
-remains available at the horizon. That follow-up must be safe for an unlimited time.
-
-To check this, we consider the position and vertical velocity the ownship can reach
-at the horizon, using lower and upper bounds in the current advisory's direction.
-
-The lower branch protects against an intruder on the opposite side of that direction.
-The lower bounds describe the least displacement and vertical velocity in the
-advisory's direction, which is the worst case for moving away. We check whether the
-strongest available strengthening, with target `vloEx`, can safely continue moving
-away. For an upward advisory, this means strengthening the climb away from an
-intruder below.
-
-The upper branch protects against an intruder on the same side as the advisory's
-direction. The upper bounds describe the greatest displacement and vertical velocity
-in that direction, which is the worst case for reversing away from the intruder.
-We check whether the strongest available reversal, with target `vupEx`, can safely
-move away. For an upward advisory, this means reversing downward to avoid an
-intruder above.
-
-If either branch provides bounded-time safety and a safe follow-up, the encounter
-lies in the safeable region. The ownship can then switch to an appropriate advisory
-at the horizon instead of being left without a safe continuation.
-(see Section 5.3 and Figs. 11–12)
 -/
 
 /--
@@ -416,6 +340,38 @@ def TwoSidedAdvisory.SafeableFor (advisory : TwoSidedAdvisory) (encounter : Enco
         let nextAdv : Advisory := { direction := reverse, targetv := vupEx }
         let newEnc := { r := encounter.r - rv * τ, h := encounter.h - hn, v := vn }
         nextAdv.LoSafeFor newEnc rp hp rv alo)
+
+/--
+The vertical speeds of the escapes, relative to the displayed advisory's direction.
+- `strengthen`: a strengthening flies at `strengthen` in the advisory's direction.
+- `reverse`: a reversal flies at `reverse` in the opposite direction.
+
+For example, with `strengthen = 2500` and `reverse = 1500` (ft/min), the escapes of a climb are
+"climb at least 2500" and "descend at least 1500", and those of a descent are "descend at least
+2500" and "climb at least 1500".
+-/
+structure EscapeSpeeds where
+  strengthen : ℝ
+  reverse : ℝ
+
+/-- The target of the strengthening of an advisory in `direction`. -/
+def EscapeSpeeds.strengthenTarget (escape : EscapeSpeeds) (direction : Direction) : ℝ :=
+  direction.sign * escape.strengthen
+
+/-- The target of the reversal of an advisory in `direction`: it points the other way. -/
+def EscapeSpeeds.reverseTarget (escape : EscapeSpeeds) (direction : Direction) : ℝ :=
+  -direction.sign * escape.reverse
+
+/--
+`SafeableFor` with escapes relative to the advisory's direction: the strengthening targets
+`escape.strengthenTarget` and the reversal `escape.reverseTarget` of the advisory's direction.
+The artifact fixes both targets as vertical speeds shared by both directions (`vloEx`, `vupEx`).
+-/
+@[reducible]
+def TwoSidedAdvisory.SafeableWith (advisory : TwoSidedAdvisory) (encounter : Encounter)
+    (rp hp rv alo aup : ℝ) (duration : Duration) (t : ℝ) (escape : EscapeSpeeds) : Prop :=
+  advisory.SafeableFor encounter rp hp rv alo aup duration t
+    (escape.strengthenTarget advisory.direction) (escape.reverseTarget advisory.direction)
 
 /-!
 ## Assumptions on the constants

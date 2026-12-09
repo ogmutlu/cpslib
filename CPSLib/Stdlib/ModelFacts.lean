@@ -10,8 +10,9 @@ The definitions are in `CPSLib.Stdlib.Models`. This file proves what models need
 Once for every model (`HybridModel`): the program is the loop of cycles (`program_eq`), the loop
 rule, the rule for the flow of a cycle with its interrupts (`interruptedFlow_induction`, and
 `mem_step_iff_of_no_interrupt` for models without them), `Continues` as `Ready` and
-`Diverges`, `Continues` from a uniform gain of time, the gain from progress in a rank
-(`gain_of_rank`), and what `ControllerNeeded` means. Once for every triggered model
+`Diverges`, `Continues` from a uniform gain of time, everywhere or within an invariant
+(`continues_of_invariant`), the gain from progress in a rank (`gain_of_rank`,
+`gain_of_rank_within`), and what `ControllerNeeded` means. Once for every triggered model
 (`TriggeredModel`): the flow unfolded, cycles from trajectories, readiness, condition ②, and
 safety from flows that stay in an invariant. For each kind: its flow in readable
 form and the generic theorem of its safety argument. `Verified` is proved field by field: `safe`
@@ -35,7 +36,7 @@ per cycle; `program_eq` connects it to the program once. -/
 
 namespace HybridModel
 
-variable {K S C D : Type} {plant : Plant K S C D}
+variable {K S C D : Type} {plant : Plant S C K D}
 
 private theorem iterate_eq (h : HybridModel plant) (x : Config K C S) :
     h.iterate x = (do
@@ -145,16 +146,16 @@ theorem program_subset_of_controller (h : HybridModel plant) (controller : Contr
   obtain ⟨k, hk, c, hc, rest⟩ := hz
   exact ⟨k, hk, c, hSub y hy k hk hc, rest⟩
 
-/-- Divergence from a uniform gain: if every cycle ends in the domain and from every state of
-the domain some run gains at least `δ > 0`, runs reach every time. The gain may take several
-cycles, so single cycles may be arbitrarily short. Models use it through `continues_of_uniform`. -/
-private theorem diverges_of_uniform (h : HybridModel plant)
-    (hKeep : ∀ x : Config K C S, ∀ y ∈ SetM.run (h.step x), plant.domain y.context y.state)
+/-- Divergence from a uniform gain within an invariant: if every cycle keeps `inv` and from every
+configuration in `inv` some run gains at least `δ > 0`, runs reach every time. The gain may take
+several cycles, so single cycles may be arbitrarily short. Models use it through
+`continues_of_uniform` and `continues_of_invariant`. -/
+private theorem diverges_of_invariant (h : HybridModel plant) (inv : Config K C S → Prop)
+    (hKeep : ∀ x, inv x → ∀ y ∈ SetM.run (h.step x), inv y)
     {δ : ℝ} (hδ : 0 < δ)
-    (hGain : ∀ x : Config K C S, plant.domain x.context x.state →
-      ∃ y ∈ SetM.run (h.program x), x.time + δ ≤ y.time) :
-    ∀ x, plant.domain x.context x.state → h.Diverges x := by
-  have hMany : ∀ n : ℕ, ∀ x : Config K C S, plant.domain x.context x.state →
+    (hGain : ∀ x, inv x → ∃ y ∈ SetM.run (h.program x), x.time + δ ≤ y.time) :
+    ∀ x, inv x → h.Diverges x := by
+  have hMany : ∀ n : ℕ, ∀ x, inv x →
       ∃ y ∈ SetM.run (h.program x), x.time + n * δ ≤ y.time := by
     intro n
     induction n with
@@ -162,8 +163,7 @@ private theorem diverges_of_uniform (h : HybridModel plant)
     | succ n ih =>
       intro x hx
       obtain ⟨y, hy, hxy⟩ := hGain x hx
-      obtain ⟨z, hz, hyz⟩ := ih y (h.program_invariant
-        (fun w => plant.domain w.context w.state) (fun w _ => hKeep w) x hx y hy)
+      obtain ⟨z, hz, hyz⟩ := ih y (h.program_invariant inv hKeep x hx y hy)
       refine ⟨z, h.mem_program_trans hy hz, ?_⟩
       push_cast
       linarith
@@ -172,6 +172,37 @@ private theorem diverges_of_uniform (h : HybridModel plant)
   obtain ⟨y, hy, hxy⟩ := hMany n x hx
   have hT : T ≤ n * δ := (div_le_iff₀ hδ).mp hn
   exact ⟨y, hy, by linarith⟩
+
+/-- Divergence from a uniform gain: if every cycle ends in the domain and from every state of
+the domain some run gains at least `δ > 0`, runs reach every time. -/
+private theorem diverges_of_uniform (h : HybridModel plant)
+    (hKeep : ∀ x : Config K C S, ∀ y ∈ SetM.run (h.step x), plant.domain y.context y.state)
+    {δ : ℝ} (hδ : 0 < δ)
+    (hGain : ∀ x : Config K C S, plant.domain x.context x.state →
+      ∃ y ∈ SetM.run (h.program x), x.time + δ ≤ y.time) :
+    ∀ x, plant.domain x.context x.state → h.Diverges x :=
+  h.diverges_of_invariant (fun x => plant.domain x.context x.state) (fun x _ => hKeep x) hδ hGain
+
+/-- A gain of time from progress in a rank within an invariant: if every cycle keeps `inv`, and
+from every configuration in `inv` some cycle ends no earlier and either gains `δ` or lowers the
+rank, some run gains `δ`. Cycles that only lower the rank may be arbitrarily short; the rank
+bounds how many of them come in a row. -/
+theorem gain_of_rank_within (h : HybridModel plant) (inv : Config K C S → Prop) {δ : ℝ}
+    (rank : Config K C S → ℕ)
+    (hKeep : ∀ x, inv x → ∀ y ∈ SetM.run (h.step x), inv y)
+    (hStep : ∀ x, inv x → ∃ y ∈ SetM.run (h.step x),
+      x.time ≤ y.time ∧ (x.time + δ ≤ y.time ∨ rank y < rank x)) :
+    ∀ x, inv x → ∃ y ∈ SetM.run (h.program x), x.time + δ ≤ y.time := by
+  intro x
+  induction hn : rank x using Nat.strong_induction_on generalizing x with
+  | _ n ih =>
+    intro hx
+    obtain ⟨y, hy, hTime, hProgress⟩ := hStep x hx
+    have hOne := h.mem_program_step (h.mem_program_self x) hy
+    rcases hProgress with hGain | hLower
+    · exact ⟨y, hOne, hGain⟩
+    obtain ⟨z, hz, hGain⟩ := ih (rank y) (hn ▸ hLower) y rfl (hKeep x hx y hy)
+    exact ⟨z, h.mem_program_trans hOne hz, by linarith⟩
 
 /-- A gain of time from progress in a rank: if from every state of the domain some cycle ends no
 earlier and either gains `δ` or lowers the rank, some run gains `δ`. Cycles that only lower the
@@ -182,17 +213,8 @@ theorem gain_of_rank (h : HybridModel plant) {δ : ℝ} (rank : Config K C S →
     (hStep : ∀ x : Config K C S, plant.domain x.context x.state → ∃ y ∈ SetM.run (h.step x),
       x.time ≤ y.time ∧ (x.time + δ ≤ y.time ∨ rank y < rank x)) :
     ∀ x : Config K C S, plant.domain x.context x.state →
-      ∃ y ∈ SetM.run (h.program x), x.time + δ ≤ y.time := by
-  intro x
-  induction hn : rank x using Nat.strong_induction_on generalizing x with
-  | _ n ih =>
-    intro hx
-    obtain ⟨y, hy, hTime, hProgress⟩ := hStep x hx
-    have hOne := h.mem_program_step (h.mem_program_self x) hy
-    rcases hProgress with hGain | hLower
-    · exact ⟨y, hOne, hGain⟩
-    obtain ⟨z, hz, hGain⟩ := ih (rank y) (hn ▸ hLower) y rfl (hKeep x y hy)
-    exact ⟨z, h.mem_program_trans hOne hz, by linarith⟩
+      ∃ y ∈ SetM.run (h.program x), x.time + δ ≤ y.time :=
+  h.gain_of_rank_within (fun x => plant.domain x.context x.state) rank (fun x _ => hKeep x) hStep
 
 /-! ### The flow of a cycle and its interrupts -/
 
@@ -393,6 +415,18 @@ theorem continues_of_uniform (h : HybridModel plant)
     {x : Config K C S} (hReady : h.Ready x) : h.Continues x :=
   h.continues_of_ready hReady fun y hy => h.diverges_of_uniform hKeep hδ hGain y (hKeep x y hy)
 
+/-- `continues_of_uniform` within an invariant: the run continues from `x` in `inv` if every
+decision at `x` can start its flow, every cycle keeps `inv`, and from every configuration in `inv`
+some run gains at least `δ > 0`. For models that gain time only where their safety argument holds,
+for example only where a safe follow-up can be displayed. -/
+theorem continues_of_invariant (h : HybridModel plant) (inv : Config K C S → Prop)
+    (hKeep : ∀ x, inv x → ∀ y ∈ SetM.run (h.step x), inv y)
+    {δ : ℝ} (hδ : 0 < δ)
+    (hGain : ∀ x, inv x → ∃ y ∈ SetM.run (h.program x), x.time + δ ≤ y.time)
+    {x : Config K C S} (hx : inv x) (hReady : h.Ready x) : h.Continues x :=
+  h.continues_of_ready hReady fun y hy =>
+    h.diverges_of_invariant inv hKeep hδ hGain y (hKeep x hx y hy)
+
 /-- What `ControllerNeeded` means, given safety of the model: some run from `pre` reaches a
 configuration where the relaxed controller makes a decision the model's controller does not. So
 the violation is not caused by the plant alone. -/
@@ -451,14 +485,14 @@ domain), and safety from flows that stay in an invariant. -/
 
 namespace TriggeredModel
 
-variable {K S C D ι : Type} [TopologicalSpace S] [Evolvable D S] {plant : Plant K S C D}
+variable {K S C D ι : Type} [TopologicalSpace S] [Evolvable D S] {plant : Plant S C K D}
 
 /-- The flow, unfolded. -/
-theorem flow_def (m : TriggeredModel plant ι) (k : K) (c : C) (s : S) (d : ℝ) :
-    m.flow k c s d = (do
+theorem flow_def (m : TriggeredModel plant ι) (k : K) (c : C) (s : S) (τ : ℝ) :
+    m.flow k c s τ = (do
       let i ← choose ι
       evolve (ode := (plant.dynamics k c, timeODE))
-        (domain := fun (s, d) => m.constraints i k c s d ∧ plant.domain k s) (s, d)) := by
+        (domain := fun (s, τ) => m.constraints i k c s τ ∧ plant.domain k s) (s, τ)) := by
   rw [m.flow_eq]
   rfl
 
@@ -531,6 +565,18 @@ theorem gain_of_rank (m : TriggeredModel plant ι) {δ : ℝ} (rank : Config K C
     ∀ x : Config K C S, plant.domain x.context x.state →
       ∃ y ∈ SetM.run (m.program x), x.time + δ ≤ y.time :=
   m.toHybridModel.gain_of_rank rank m.step_domain fun x hx => by
+    obtain ⟨y, hy, hProgress⟩ := hStep x hx
+    exact ⟨y, hy, m.step_time x y hy, hProgress⟩
+
+/-- A gain of time from progress in a rank within an invariant (`HybridModel.gain_of_rank_within`):
+every cycle keeps `inv`, and from every configuration in `inv` some cycle gains `δ` or lowers the
+rank. -/
+theorem gain_of_rank_within (m : TriggeredModel plant ι) (inv : Config K C S → Prop) {δ : ℝ}
+    (rank : Config K C S → ℕ)
+    (hKeep : ∀ x, inv x → ∀ y ∈ SetM.run (m.step x), inv y)
+    (hStep : ∀ x, inv x → ∃ y ∈ SetM.run (m.step x), x.time + δ ≤ y.time ∨ rank y < rank x) :
+    ∀ x, inv x → ∃ y ∈ SetM.run (m.program x), x.time + δ ≤ y.time :=
+  m.toHybridModel.gain_of_rank_within inv rank hKeep fun x hx => by
     obtain ⟨y, hy, hProgress⟩ := hStep x hx
     exact ⟨y, hy, m.step_time x y hy, hProgress⟩
 
@@ -646,14 +692,14 @@ end TriggeredModel
 
 namespace TimeTriggeredModel
 
-variable {K S C D : Type} [TopologicalSpace S] [Evolvable D S] {plant : Plant K S C D}
+variable {K S C D : Type} [TopologicalSpace S] [Evolvable D S] {plant : Plant S C K D}
 
 /-- The flow, unfolded. -/
-theorem flow_def (m : TimeTriggeredModel plant) (k : K) (c : C) (s : S) (d : ℝ) :
-    m.flow k c s d = evolve (ode := (plant.dynamics k c, timeODE))
-      (domain := fun (s, d) => m.timeConstraint k c d ∧ plant.domain k s) (s, d) := by
+theorem flow_def (m : TimeTriggeredModel plant) (k : K) (c : C) (s : S) (τ : ℝ) :
+    m.flow k c s τ = evolve (ode := (plant.dynamics k c, timeODE))
+      (domain := fun (s, τ) => m.timeConstraint k c τ ∧ plant.domain k s) (s, τ) := by
   refine Set.ext fun p => ?_
-  change p ∈ SetM.run (m.flow k c s d) ↔ p ∈ SetM.run (evolve _ _ _)
+  change p ∈ SetM.run (m.flow k c s τ) ↔ p ∈ SetM.run (evolve _ _ _)
   rw [TriggeredModel.flow_def, m.constraints_eq]
   simp only [mem_run_bind, mem_run_choose, true_and, exists_const]
 
@@ -678,14 +724,14 @@ end TimeTriggeredModel
 
 namespace SimpleTimeTriggeredModel
 
-variable {K S C D : Type} [TopologicalSpace S] [Evolvable D S] {plant : Plant K S C D}
+variable {K S C D : Type} [TopologicalSpace S] [Evolvable D S] {plant : Plant S C K D}
 
 /-- The flow, unfolded. -/
-theorem flow_def (m : SimpleTimeTriggeredModel plant) (k : K) (c : C) (s : S) (d : ℝ) :
-    m.flow k c s d = evolve (ode := (plant.dynamics k c, timeODE))
-      (domain := fun (s, d) => d ≤ (m.period : ℝ) ∧ plant.domain k s) (s, d) := by
+theorem flow_def (m : SimpleTimeTriggeredModel plant) (k : K) (c : C) (s : S) (τ : ℝ) :
+    m.flow k c s τ = evolve (ode := (plant.dynamics k c, timeODE))
+      (domain := fun (s, τ) => τ ≤ (m.period : ℝ) ∧ plant.domain k s) (s, τ) := by
   refine Set.ext fun p => ?_
-  change p ∈ SetM.run (m.flow k c s d) ↔ p ∈ SetM.run (evolve _ _ _)
+  change p ∈ SetM.run (m.flow k c s τ) ↔ p ∈ SetM.run (evolve _ _ _)
   rw [TriggeredModel.flow_def, m.constraints_eq, m.timeConstraint_eq]
   simp only [mem_run_bind, mem_run_choose, true_and, exists_const]
 
@@ -823,7 +869,7 @@ end SimpleTimeTriggeredModel
 
 /-- The countdown-margin rule of the current API, for the extended plant. -/
 theorem Plant.staysIn_pos_of_reserve {K S C D : Type} [Evolvable D S]
-    (plant : Plant K S C D) (period : PosReal) {k : K} {c : C} {s : S}
+    (plant : Plant S C K D) (period : PosReal) {k : K} {c : C} {s : S}
     (margin : S → ℝ) (reserve deriv : S × ℝ → ℝ)
     (hPrime : HasPrime (Evolvable.denotation (plant.dynamics k c, timeODE))
       (fun (s, t) => t ≤ (period : ℝ) ∧ plant.domain k s)
@@ -844,7 +890,7 @@ theorem Plant.staysIn_pos_of_reserve {K S C D : Type} [Evolvable D S]
 
 /-- Non-strict twin of `Plant.staysIn_pos_of_reserve`. -/
 theorem Plant.staysIn_nonneg_of_reserve {K S C D : Type} [Evolvable D S]
-    (plant : Plant K S C D) (period : PosReal) {k : K} {c : C} {s : S}
+    (plant : Plant S C K D) (period : PosReal) {k : K} {c : C} {s : S}
     (margin : S → ℝ) (reserve deriv : S × ℝ → ℝ)
     (hPrime : HasPrime (Evolvable.denotation (plant.dynamics k c, timeODE))
       (fun (s, t) => t ≤ (period : ℝ) ∧ plant.domain k s)
@@ -871,16 +917,16 @@ of `TriggeredModel`, reached by dot notation. -/
 namespace EventTriggeredModel
 
 variable {K S C D E : Type} {Region : E → Type} [TopologicalSpace S] [Evolvable D S] [Nonempty E]
-  {plant : Plant K S C D}
+  {plant : Plant S C K D}
 
 /-- The flow, unfolded: one region of every event is chosen, and the plant evolves inside all of
 them and the plant's domain. -/
-theorem flow_def (m : EventTriggeredModel plant Region) (k : K) (c : C) (s : S) (d : ℝ) :
-    m.flow k c s d = (do
+theorem flow_def (m : EventTriggeredModel plant Region) (k : K) (c : C) (s : S) (τ : ℝ) :
+    m.flow k c s τ = (do
       let regionOf ← choose ((e : E) → Region e)
       evolve (ode := (plant.dynamics k c, timeODE))
         (domain := fun (s, _) => (∀ e, m.regions e (regionOf e) k s) ∧ plant.domain k s)
-        (s, d)) := by
+        (s, τ)) := by
   rw [TriggeredModel.flow_def, m.constraints_eq]
 
 attribute [show_hp_template] flow_def
@@ -913,7 +959,7 @@ end EventTriggeredModel
 namespace SimpleEventTriggeredModel
 
 variable {K S C D E : Type} [TopologicalSpace S] [Evolvable D S] [Nonempty E]
-  {plant : Plant K S C D}
+  {plant : Plant S C K D}
 
 /-- The event region of an event within the domain is closed. -/
 theorem events_closed (m : SimpleEventTriggeredModel plant E) (e : E) (k : K) :
@@ -961,28 +1007,28 @@ theorem mem_beyond_of_closure_not_event (m : SimpleEventTriggeredModel plant E) 
 
 /-- The flow, unfolded: for every event the flow stays inside its event region (`inside e`) or
 along and beyond its boundary. -/
-theorem flow_def (m : SimpleEventTriggeredModel plant E) (k : K) (c : C) (s : S) (d : ℝ) :
-    m.flow k c s d = (do
+theorem flow_def (m : SimpleEventTriggeredModel plant E) (k : K) (c : C) (s : S) (τ : ℝ) :
+    m.flow k c s τ = (do
       let inside ← choose (E → Bool)
       evolve (ode := (plant.dynamics k c, timeODE))
         (domain := fun (s, _) =>
           (∀ e, if inside e then m.events e k s else m.beyond e k s) ∧ plant.domain k s)
-        (s, d)) := by
+        (s, τ)) := by
   rw [EventTriggeredModel.flow_def, m.regions_eq]
 
 attribute [show_hp_template] flow_def
 
 /-- With one event, the flow runs inside the event region or along and beyond its boundary. -/
 theorem flow_def_single (m : SimpleEventTriggeredModel plant Unit) (k : K) (c : C) (s : S)
-    (d : ℝ) :
-    m.flow k c s d =
+    (τ : ℝ) :
+    m.flow k c s τ =
       (evolve (ode := (plant.dynamics k c, timeODE))
-        (domain := fun (s, _) => m.events () k s ∧ plant.domain k s) (s, d)
+        (domain := fun (s, _) => m.events () k s ∧ plant.domain k s) (s, τ)
       <|>
       evolve (ode := (plant.dynamics k c, timeODE))
-        (domain := fun (s, _) => m.beyond () k s ∧ plant.domain k s) (s, d)) := by
+        (domain := fun (s, _) => m.beyond () k s ∧ plant.domain k s) (s, τ)) := by
   refine Set.ext fun p => ?_
-  change p ∈ SetM.run (m.flow k c s d) ↔ p ∈ SetM.run (_ <|> _)
+  change p ∈ SetM.run (m.flow k c s τ) ↔ p ∈ SetM.run (_ <|> _)
   rw [flow_def]
   simp only [mem_run_bind, mem_run_choose, mem_run_orElse, true_and]
   constructor
@@ -1062,7 +1108,7 @@ end SimpleEventTriggeredModel
 namespace SimpleTimeTriggeredModel
 
 variable {K S C D E : Type} [TopologicalSpace S] [Evolvable D S] [Nonempty E]
-  {plant : Plant K S C D}
+  {plant : Plant S C K D}
 
 /-- A periodic flow that stays in a region contained in every event region is an event flow. -/
 theorem flow_subset_event_flow (m : SimpleTimeTriggeredModel plant)

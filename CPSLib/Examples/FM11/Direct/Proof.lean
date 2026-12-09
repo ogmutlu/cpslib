@@ -420,27 +420,6 @@ theorem llc_safe :
   rw [llc_eq] at hrun
   exact (llc'.spec A b B ε f l x v a).le_wp ⟨hp, hbehind⟩ res hrun
 
-def leaders' (cars : Finset Car) (x : Car → ℝ) (i : Car) : SetM Car
-    requires i ∈ cars
-    ensures k => k ∈ cars ∧ x i ≤ x k
-    := do
-  let mut k := i
-  let n ← choose ℕ
-  for _ in [:n]
-      invariant _pref _suff => k ∈ cars ∧ x i ≤ x k do
-    let l ← chooseFrom {l | l.IsLeaderOf k cars x}
-    k := l
-  return k
-where finally
-  | spec => all_goals simp_all [SetM.run]; all_goals grind
-
-theorem laneSafe_star (cars : Finset Car) (b B : ℝ) (hb : 0 < b) (hbB : b ≤ B)
-    (x v : Car → ℝ) (hsafe : LaneSafe cars b B x v) :
-    ∀ i ∈ cars, i.IsBehindLStar cars b B x v := by
-  intro i hi k hk
-  have hpath := (leaders'.spec cars x i).le_wp hi k hk
-  exact laneSafe_pairwise cars b B hb hbB x v hsafe i hi k hpath.1 hpath.2
-
 def ctrl_i' (A b B ε : ℝ) (cars : Finset Car) (i : Car)
     (x v a : Car → ℝ) : SetM (Car → ℝ)
     requires True

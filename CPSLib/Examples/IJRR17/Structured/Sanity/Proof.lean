@@ -199,7 +199,7 @@ theorem waypoint_canReach (A b g Δg Vg : ℝ) (ε : PosReal) (hBounds : Waypoin
 /-! ## Model 14: the intersection can be crossed -/
 
 /-- A run that goes on from the end of one cycle is a run from its start. -/
-theorem exists_program_of_step {K S C D : Type} {plant : Plant K S C D} (h : HybridModel plant)
+theorem exists_program_of_step {K S C D : Type} {plant : Plant S C K D} (h : HybridModel plant)
     {x y : Config K C S} (hy : y ∈ SetM.run (h.step x)) {goal : Config K C S → Prop}
     (hz : ∃ z ∈ SetM.run (h.program y), goal z) : ∃ z ∈ SetM.run (h.program x), goal z :=
   let ⟨z, hz, hg⟩ := hz

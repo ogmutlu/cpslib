@@ -222,7 +222,7 @@ theorem zeroFlow_isEvolution {D S : Type} [Evolvable D S] (ode : D) (domain : S 
 /-- Every command of the controller is taken on some run, by a cycle whose flow has length `0`,
 from where the plant's domain holds. -/
 theorem reaches_of_controller {K S C D : Type} [TopologicalSpace S] [Evolvable D S]
-    {plant : Plant K S C D} (m : SimpleTimeTriggeredModel plant) (k : K) (u c : C) (s : S)
+    {plant : Plant S C K D} (m : SimpleTimeTriggeredModel plant) (k : K) (u c : C) (s : S)
     (t : ℝ) (hc : c ∈ SetM.run (m.controller k u s t))
     (hDom : plant.domain k (m.reset k c s)) :
     ∃ z ∈ SetM.run (m.program ⟨k, u, s, t⟩), z.command = c := by
@@ -420,8 +420,8 @@ theorem tailgate_mem_ctrlCar {A b B ε : ℝ} (hA : 0 ≤ A) (hb : 0 < b) (hbB :
 
 /-- Stopped far behind a stopped leader, the follower follows safely. -/
 theorem farBehind_following {A b B : ℝ} (hA : 0 ≤ A) (hb : 0 < b) (ε : ℝ) {f l : Car}
-    (hfl : f ≠ l) (u : Accel) (t : ℝ) :
-    Following b B f l ⟨(), u, (farBehind A b ε f, fun _ => 0), t⟩ := by
+    (hfl : f ≠ l) :
+    Following b B f l (farBehind A b ε f, fun _ => 0) := by
   have hLt := farBehind_lt hA hb ε (Ne.symm hfl) (i := f)
   exact ⟨by linarith, fun _ => ⟨by linarith, by norm_num; linarith, le_rfl, le_rfl⟩⟩
 
@@ -429,12 +429,12 @@ theorem farBehind_following {A b B : ℝ} (hA : 0 ≤ A) (hb : 0 < b) (ε : ℝ)
 theorem llc_canReach_accelerate (A b B : ℝ) (ε : PosReal) (hA : 0 ≤ A) (hb : 0 < b)
     (hbB : b ≤ B) {f l : Car} (hfl : f ≠ l) (af : ℝ) (haf : -B ≤ af ∧ af ≤ A) :
     (llc A b B ε hA hb hbB f l).CanReach
-      (pre := Following b B f l)
+      (pre := fun x => Following b B f l x.state)
       (trigger := fun x => PassesSafe A b B ε f l x.state)
       (goal := fun x => x.command f = af) := by
   have hB : 0 < B := hb.trans_le hbB
   refine ⟨fun x₀ hx₀ y hy hTrigger => ?_, ?_⟩
-  · have hDom := ((following_iff hfl y).mp (llc_safe A b B ε hA hb hbB f l x₀ hx₀ y hy)).2
+  · have hDom := ((following_iff hfl y.state).mp (llc_safe A b B ε hA hb hbB f l x₀ hx₀ y hy)).2
     obtain ⟨⟨⟩, u, ⟨x, v⟩, t⟩ := y
     have hSafe : Safe_ε A b B ε x v f l := hTrigger
     let a : Accel := Function.update (Function.update u l 0) f af
@@ -443,19 +443,20 @@ theorem llc_canReach_accelerate (A b B : ℝ) (ε : PosReal) (hA : 0 ≤ A) (hb 
     obtain ⟨z, hz, hCmd⟩ :=
       reaches_of_controller (llc A b B ε hA hb hbB f l) () u a (x, v) t ha hDom
     exact ⟨z, hz, by rw [hCmd]; exact Function.update_self _ _ _⟩
-  · exact ⟨_, farBehind_following hA hb ε hfl (fun _ => 0) 0, _,
+  · exact ⟨⟨(), fun _ => 0, (farBehind A b ε f, fun _ => 0), 0⟩,
+      farBehind_following (B := B) hA hb ε hfl, _,
       (llc A b B ε hA hb hbB f l).mem_program_self _, farBehind_safe hA hb ε (Ne.symm hfl)⟩
 
 /-- Whenever on a run the follower is stopped, it can stay stopped. -/
 theorem llc_canReach_stay (A b B : ℝ) (ε : PosReal) (hA : 0 ≤ A) (hb : 0 < b) (hbB : b ≤ B)
     {f l : Car} (hfl : f ≠ l) :
     (llc A b B ε hA hb hbB f l).CanReach
-      (pre := Following b B f l)
+      (pre := fun x => Following b B f l x.state)
       (trigger := fun x => Stopped f x.state)
       (goal := fun x => x.command f = 0) := by
   have hB : 0 < B := hb.trans_le hbB
   refine ⟨fun x₀ hx₀ y hy hTrigger => ?_, ?_⟩
-  · have hDom := ((following_iff hfl y).mp (llc_safe A b B ε hA hb hbB f l x₀ hx₀ y hy)).2
+  · have hDom := ((following_iff hfl y.state).mp (llc_safe A b B ε hA hb hbB f l x₀ hx₀ y hy)).2
     obtain ⟨⟨⟩, u, ⟨x, v⟩, t⟩ := y
     have hvf : v f = 0 := hTrigger
     let a : Accel := Function.update (Function.update u l 0) f 0
@@ -464,15 +465,16 @@ theorem llc_canReach_stay (A b B : ℝ) (ε : PosReal) (hA : 0 ≤ A) (hb : 0 < 
     obtain ⟨z, hz, hCmd⟩ :=
       reaches_of_controller (llc A b B ε hA hb hbB f l) () u a (x, v) t ha hDom
     exact ⟨z, hz, by rw [hCmd]; exact Function.update_self _ _ _⟩
-  · exact ⟨_, farBehind_following hA hb ε hfl (fun _ => 0) 0, _,
+  · exact ⟨⟨(), fun _ => 0, (farBehind A b ε f, fun _ => 0), 0⟩,
+      farBehind_following (B := B) hA hb ε hfl, _,
       (llc A b B ε hA hb hbB f l).mem_program_self _, rfl⟩
 
 /-- Without `Safe_ε`, the follower can come too close to the leader. -/
 theorem llc_testNeeded (A b B : ℝ) (ε : PosReal) (hA : 0 ≤ A) (hb : 0 < b) (hbB : b ≤ B)
     {f l : Car} (hfl : f ≠ l) :
     (llc A b B ε hA hb hbB f l).ControllerNeeded
-      (pre := Following b B f l)
-      (post := Following b B f l)
+      (pre := fun x => Following b B f l x.state)
+      (post := fun x => Following b B f l x.state)
       (relaxed := llcUnchecked A b B f l) := by
   have hB : 0 < B := hb.trans_le hbB
   have hRelaxes : ∀ k c s t, SetM.run ((llc A b B ε hA hb hbB f l).controller k c s t) ⊆
@@ -542,7 +544,7 @@ theorem glc_canReach_accelerate (A b B : ℝ) (ε : PosReal) (hA : 0 ≤ A) (hb 
     (hbB : b ≤ B) {cars : Finset Car} (hTwo : 1 < cars.card) {i : Car} (hi : i ∈ cars)
     (ai : ℝ) (hai : -B ≤ ai ∧ ai ≤ A) :
     (glc A b B ε hbB cars).CanReach
-      (pre := GlcSafe b B cars)
+      (pre := fun x => SafeLane b B cars x.state)
       (trigger := fun x => MayAccelerate A b B ε cars i x.state)
       (goal := fun x => x.command i = ai) := by
   refine ⟨?_, ?_⟩
@@ -561,7 +563,7 @@ theorem glc_canReach_accelerate (A b B : ℝ) (ε : PosReal) (hA : 0 ≤ A) (hb 
 theorem glc_canReach_stay (A b B : ℝ) (ε : PosReal) (hA : 0 ≤ A) (hb : 0 < b) (hbB : b ≤ B)
     {cars : Finset Car} (hCars : cars.Nonempty) (i : Car) :
     (glc A b B ε hbB cars).CanReach
-      (pre := GlcSafe b B cars)
+      (pre := fun x => SafeLane b B cars x.state)
       (trigger := fun x => Stopped i x.state)
       (goal := fun x => x.command i = 0) := by
   refine ⟨?_, ?_⟩
@@ -580,8 +582,8 @@ theorem glc_canReach_stay (A b B : ℝ) (ε : PosReal) (hA : 0 ≤ A) (hb : 0 < 
 theorem glc_testNeeded (A b B : ℝ) (ε : PosReal) (hA : 0 ≤ A) (hb : 0 < b) (hbB : b ≤ B)
     {cars : Finset Car} (hTwo : 1 < cars.card) :
     (glc A b B ε hbB cars).ControllerNeeded
-      (pre := GlcSafe b B cars)
-      (post := GlcSafe b B cars)
+      (pre := fun x => SafeLane b B cars x.state)
+      (post := fun x => SafeLane b B cars x.state)
       (relaxed := fun _ _ (x, v) _ => laneUnchecked A b B cars x v) := by
   have hRelaxes : ∀ k c s t, SetM.run ((glc A b B ε hbB cars).controller k c s t) ⊆
       SetM.run ((fun _ _ (x, v) _ => laneUnchecked A b B cars x v :
@@ -613,7 +615,7 @@ with `ai`. -/
 theorem lhc_canReach_accelerate (A b B : ℝ) (ε : PosReal) (hA : 0 ≤ A) (hb : 0 < b)
     (hbB : b ≤ B) (i : Car) (ai : ℝ) (hai : -B ≤ ai ∧ ai ≤ A) :
     (lhc A b B ε hbB).CanReach
-      (pre := LhcSafe b B)
+      (pre := fun x => SafeLane b B x.context x.state)
       (trigger := fun x => MayAccelerate A b B ε x.context i x.state)
       (goal := fun x => x.command i = ai) := by
   refine ⟨?_, ?_⟩
@@ -636,7 +638,7 @@ theorem lhc_canReach_accelerate (A b B : ℝ) (ε : PosReal) (hA : 0 ≤ A) (hb 
 theorem lhc_canReach_stay (A b B : ℝ) (ε : PosReal) (hA : 0 ≤ A) (hb : 0 < b) (hbB : b ≤ B)
     (i : Car) :
     (lhc A b B ε hbB).CanReach
-      (pre := LhcSafe b B)
+      (pre := fun x => SafeLane b B x.context x.state)
       (trigger := fun x => Stopped i x.state)
       (goal := fun x => x.command i = 0) := by
   refine ⟨?_, ?_⟩
@@ -653,8 +655,8 @@ theorem lhc_canReach_stay (A b B : ℝ) (ε : PosReal) (hA : 0 ≤ A) (hb : 0 < 
 /-- Without `Safe_ε`, a car of the lane can come too close to its leader. -/
 theorem lhc_testNeeded (A b B : ℝ) (ε : PosReal) (hA : 0 ≤ A) (hb : 0 < b) (hbB : b ≤ B) :
     (lhc A b B ε hbB).ControllerNeeded
-      (pre := LhcSafe b B)
-      (post := LhcSafe b B)
+      (pre := fun x => SafeLane b B x.context x.state)
+      (post := fun x => SafeLane b B x.context x.state)
       (relaxed := fun cars _ (x, v) _ => laneUnchecked A b B cars x v) := by
   have hRelaxes : ∀ k c s t, SetM.run ((lhc A b B ε hbB).controller k c s t) ⊆
       SetM.run ((fun cars _ (x, v) _ => laneUnchecked A b B cars x v :
@@ -689,12 +691,12 @@ theorem ghc_canReach_accelerate (A b B : ℝ) (ε : PosReal) (hA : 0 ≤ A) (hb 
     (hbB : b ≤ B) {lanes : Finset Lane} (hLanes : lanes.Nonempty) (i : Car) (ai : ℝ)
     (hai : -B ≤ ai ∧ ai ≤ A) :
     (ghc A b B ε hbB lanes).CanReach
-      (pre := fun x => GhcSafe b B lanes x.context x.state)
+      (pre := fun x => SafeHighway b B lanes x.context x.state)
       (trigger := MayAccelerateEverywhere A b B ε lanes i)
       (goal := fun x => x.command i = ai) := by
   refine ⟨?_, ?_⟩
   · rintro x₀ hx₀ ⟨k, u, ⟨x, v⟩, t⟩ hy ⟨hiAct, hMay⟩
-    have hSafe : GhcSafe b B lanes k (x, v) := ghc_safe A b B ε hA hb hbB lanes x₀ hx₀ _ hy
+    have hSafe : SafeHighway b B lanes k (x, v) := ghc_safe A b B ε hA hb hbB lanes x₀ hx₀ _ hy
     have hDom : ∀ j ∈ lanes.biUnion k, 0 ≤ v j := fun j hj => by
       obtain ⟨L, hL, hjL⟩ := Finset.mem_biUnion.mp hj
       exact (hSafe L hL).1 j hjL
@@ -727,12 +729,12 @@ theorem ghc_canReach_accelerate (A b B : ℝ) (ε : PosReal) (hA : 0 ≤ A) (hb 
 theorem ghc_canReach_stay (A b B : ℝ) (ε : PosReal) (hA : 0 ≤ A) (hb : 0 < b) (hbB : b ≤ B)
     {lanes : Finset Lane} (hLanes : lanes.Nonempty) (i : Car) :
     (ghc A b B ε hbB lanes).CanReach
-      (pre := fun x => GhcSafe b B lanes x.context x.state)
+      (pre := fun x => SafeHighway b B lanes x.context x.state)
       (trigger := fun x => Stopped i x.state)
       (goal := fun x => x.command i = 0) := by
   refine ⟨?_, ?_⟩
   · rintro x₀ hx₀ ⟨k, u, ⟨x, v⟩, t⟩ hy hStop
-    have hSafe : GhcSafe b B lanes k (x, v) := ghc_safe A b B ε hA hb hbB lanes x₀ hx₀ _ hy
+    have hSafe : SafeHighway b B lanes k (x, v) := ghc_safe A b B ε hA hb hbB lanes x₀ hx₀ _ hy
     have hDom : ∀ j ∈ lanes.biUnion k, 0 ≤ v j := fun j hj => by
       obtain ⟨L, hL, hjL⟩ := Finset.mem_biUnion.mp hj
       exact (hSafe L hL).1 j hjL
@@ -747,8 +749,8 @@ theorem ghc_canReach_stay (A b B : ℝ) (ε : PosReal) (hA : 0 ≤ A) (hb : 0 < 
 theorem ghc_testNeeded (A b B : ℝ) (ε : PosReal) (hA : 0 ≤ A) (hb : 0 < b) (hbB : b ≤ B)
     {lanes : Finset Lane} (hLanes : lanes.Nonempty) :
     (ghc A b B ε hbB lanes).ControllerNeeded
-      (pre := fun x => GhcSafe b B lanes x.context x.state)
-      (post := fun x => GhcSafe b B lanes x.context x.state)
+      (pre := fun x => SafeHighway b B lanes x.context x.state)
+      (post := fun x => SafeHighway b B lanes x.context x.state)
       (relaxed := fun cars _ (x, v) _ =>
         ghcController A b B lanes (fun _ _ _ _ => True) cars x v) := by
   have hRelaxes : ∀ k c s t, SetM.run ((ghc A b B ε hbB lanes).controller k c s t) ⊆

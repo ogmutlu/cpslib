@@ -3,18 +3,16 @@ import CPSLib.Core.Semantics
 /-!
 # Highway Car Control Case Study (FM11): shared definitions
 
-The FM11 case study develops four controllers: a follower and leader in one lane,
-a fixed population in one lane, a changing population in one lane, and a changing
-population across several lanes. Each controller alternates discrete acceleration
-choices with continuous car motion.
+The definitions both formulations of the case study use: the cars and lanes, safe following and
+lane order, lane safety, the response-time test `Safe_ε`, and the population changes. They are
+listed here for reference. The ideas behind them are explained in `Structured/Model.lean`, which
+introduces each where its model uses it.
 
-This file holds what both formulations of the case study use: safe following and lane order,
-the response-time test `Safe_ε`, and the population changes. Each formulation writes its own
-controllers and the cars' motion next to its models:
+The controllers and the cars' motion are modelled twice:
 - `Direct/`: the paper's Models 1 to 4, transcribed directly as programs, with the motion as
   FM11's differential equation `dyn`.
-- `Structured/`: the same four models as time-triggered models of `CPSLib.Stdlib.Models`, with
-  the motion as the plant of each model.
+- `Structured/`: the same four models as simple time-triggered models of `CPSLib.Stdlib.Models`,
+  with the motion as the plant of each model.
 -/
 
 noncomputable section
@@ -24,31 +22,12 @@ open CPSLib
 namespace FM11
 
 /-!
-## Car state and braking parameters
-
-Cars are identified by natural number indices. The `Car → ℝ` functions `x`, `v`, and
-`a` give their positions, velocities, and accelerations along the road. A finite set
-`cars` records which cars participate in a lane.
-
-The controller parameters are maximum acceleration `A`, minimum guaranteed braking
-magnitude `b`, maximum braking magnitude `B`, and maximum time `ε` between control
-updates. The safety specifications assume `0 ≤ A`, `0 < b ≤ B`, and `0 < ε`.
+## Cars and safe following
 -/
 
+/-- Cars are identified by natural numbers. Their positions, velocities and accelerations along
+the road are functions `Car → ℝ` (`x`, `v`, `a`). -/
 abbrev Car := ℕ
-
-/-!
-## Safe following and lane order
-
-Safe following depends on braking distances as well as position. For distinct cars,
-`f.IsBehind l b B x v` requires the follower to be strictly behind the leader and
-to stop short of the leader's stopping position under the respective braking bounds.
-It also requires both velocities to be nonnegative.
-
-The relation `l.IsLeaderOf i cars x` identifies the next car ahead, with no participating
-car between the two. It is a relation rather than a total function: the frontmost car
-has no leader.
--/
 
 /--
 The relation `f << l` from Section 5.2.
@@ -114,11 +93,6 @@ def Safe_ε (A b B ε : ℝ) (x v : Car → ℝ) (f l : Car) : Prop :=
 
 /-!
 ## Population changes
-
-On a highway the population changes between motion segments. Deletion removes a car from
-the participating set. Creation selects an unused identifier and checks that the
-new car fits safely between its neighbors. With several lanes, each lane has its own changing
-set of cars, and deletion and creation happen lane by lane. (see Models 3 and 4)
 -/
 
 /--

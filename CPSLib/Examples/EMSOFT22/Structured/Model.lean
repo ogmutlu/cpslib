@@ -84,7 +84,7 @@ def trainODE (params : Parameters) (track : Track) (al mb : â„) : TrainState â†
 /-- The train on its track. Driving with `al` leaves the air brakes as they are; braking applies
 full service braking and builds up the air brakes at rate `mp`; holding keeps everything as it
 is. The train never moves backwards. -/
-def trainPlant (params : Parameters) (track : Track) : Plant Unit TrainState Decision where
+def trainPlant (params : Parameters) (track : Track) : Plant TrainState Decision where
   dynamics _
     | .drive al => trainODE params track al 0
     | .brake => trainODE params track (-params.bmax) params.mp

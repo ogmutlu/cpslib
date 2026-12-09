@@ -6,7 +6,8 @@ import CPSLib.Examples.ACASX.Defs
 The paper's five advisory models, transcribed directly: each is one hybrid program that repeats
 an advisory choice followed by the flight of the encounter. The advisories, the encounter, the
 safe regions and the response conditions are those of `CPSLib.Examples.ACASX.Defs`; this file
-adds the evolutions and the loops.
+adds the evolutions and the loops. The problem and the idea of each model are explained in
+`Structured/Model.lean`.
 -/
 
 open CPSLib
@@ -15,7 +16,11 @@ namespace ACASX.Direct
 
 noncomputable section
 
-/-! ## Model 1: Immediate Response (see Section 3) -/
+/-!
+## Model 1: Immediate Response (see Section 3)
+
+The idea of this model is explained in `Structured/Model.lean`.
+-/
 
 /--
 The ODE describing the change of the `Encounter` state `(r, h, v)` during flight.
@@ -66,7 +71,11 @@ def immediateResponseProg
     encounter := { r, h, v }
   return { encounter, advisory }
 
-/-! ## Model 2: Delayed Response (see Section 4) -/
+/-!
+## Model 2: Delayed Response (see Section 4)
+
+The idea of this model is explained in `Structured/Model.lean`.
+-/
 
 /--
 The ODE describing the encounter, remaining response delay, and segment clock
@@ -123,7 +132,11 @@ def delayedResponseProg (rp hp rv alo ad δ ε : ℝ)
     d := nextDelay
   return { encounter, advisory, d }
 
-/-! ## Model 3: Two-Sided Advisories (see Section 5.1) -/
+/-!
+## Model 3: Two-Sided Advisories (see Section 5.1)
+
+The idea of this model is explained in `Structured/Model.lean`.
+-/
 
 /--
 The evolution requires both response conditions throughout the flight segment.
@@ -173,6 +186,7 @@ def twoSidedResponseProg (rp hp rv alo aup : ℝ)
 ## Model 4: Bounded-Time Safety (see Section 5.2)
 
 Models 4 and 5 share one program with a clock; they differ in the test a new advisory must pass.
+The idea of this model is explained in `Structured/Model.lean`.
 -/
 
 
@@ -246,7 +260,11 @@ def boundedResponseProg (rp hp rv alo aup : ℝ) (limit : TimeHorizon)
       advisory.SafeForWithin encounter rp hp rv alo aup limit t)
     encounter advisory t
 
-/-! ## Model 5: Safeability (see Section 5.3) -/
+/-!
+## Model 5: Safeability (see Section 5.3)
+
+The idea of this model is explained in `Structured/Model.lean`.
+-/
 
 /--
 Program for advisory selection and flight with safe follow-up conditions.

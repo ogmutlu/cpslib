@@ -86,7 +86,7 @@ def ghcEvent (A b B : ℝ) (hbB : b ≤ B) (lanes : Finset Lane) :
 /-- Time-triggered GHC refines event-triggered GHC from any safe highway state. -/
 theorem ghc_refines_ghcEvent (A b B : ℝ) (ε : PosReal) (hA : 0 ≤ A) (hb : 0 < b) (hbB : b ≤ B)
     (lanes : Finset Lane) (x : Config (Lane → Finset Car) Accel OdeSt)
-    (hSafe : GhcSafe b B lanes x.context x.state) :
+    (hSafe : SafeHighway b B lanes x.context x.state) :
     SetM.run ((ghc A b B ε hbB lanes).program x) ⊆
       SetM.run ((ghcEvent A b B hbB lanes).program x) := by
   refine (ghc A b B ε hbB lanes).refines_event (ghcEvent A b B hbB lanes)

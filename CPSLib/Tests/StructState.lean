@@ -149,4 +149,31 @@ noncomputable def drive (A B : ℝ) (f l : Car) : LaneState → SetM ℝ
 example (A B : ℝ) (f l : Car) : ∀ s, (SetM.run (drive A B f l s)).Nonempty := by
   controller_total
 
+/-! ### A state that extends another -/
+
+/-- A falling ball with a clock of its own. -/
+structure ClockedBall extends Ball where
+  clock : ℝ
+  deriving ODEState
+
+example : ODEState ClockedBall (ℝ × ℝ × ℝ) := inferInstance
+example (s : ClockedBall) : ODEState.toFields s = (s.x, s.v, s.clock) := rfl
+example : Continuous ClockedBall.toBall := ClockedBall.continuous_toBall
+example : Continuous ClockedBall.clock := ClockedBall.continuous_clock
+
+-- The fields of the parent are continuous through it.
+example : IsClosed {s : ClockedBall | 0 ≤ s.x ∧ s.clock ≤ 1} := by event_closed
+
+/-- The ball falls, and its clock runs. -/
+def clockedFall (g : ℝ) : ClockedBall → ClockedBall
+  | { v, .. } =>
+    { x := v
+      v := -g
+      clock := 1 }
+
+example (g : ℝ) :
+    HasPrime (Evolvable.denotation (clockedFall g)) (fun _ => True)
+      (fun s => s.v + g * s.clock) (fun _ => 0) := by
+  ode_deriv [clockedFall]
+
 end CPSLib.Tests.StructState

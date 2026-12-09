@@ -1051,6 +1051,145 @@ theorem safeable_region_noNMAC (rp hp rv alo aup tl clock vloEx vupEx r h v w vl
   apply bounded_region_noNMAC rp hp rv alo aup tl clock r h v w vlo vup ha haup hw ht
   exact hsafe.elim (fun h => Or.inl h.1) (fun h => Or.inr h.1)
 
+/-!
+### Displaying an escape
+
+A safeable advisory promises an escape that is safe forever. To fly it after the horizon, ACAS X
+displays it, so the escape must be safeable itself: its own strengthening must be safe from where
+following the escape for a horizon ends. The lemmas below give that when the strengthening's
+target is at least as strong as the escape's (`escape_strengthened`), and they recover the
+escape's safety at the end of the horizon (`lowerEscape_at_end`, `upperEscape_at_end`).
+-/
+
+/-- `lowerRelative g u + 2gu` does not decrease in the shortfall `g`. -/
+theorem lowerRelative_shift (g δ u : ℝ) (hu : 0 ≤ u) (hδ : 0 ≤ δ) :
+    lowerRelative g u ≤ lowerRelative (g + δ) u + 2 * δ * u := by
+  unfold lowerRelative
+  by_cases hg : g ≤ 0
+  · rw [max_eq_left hg, ite_eq_right (not_lt_of_ge hu)]
+    split_ifs with h
+    · nlinarith
+    · rcases le_total (g + δ) 0 with h' | h'
+      · rw [max_eq_left h']; nlinarith
+      · rw [max_eq_right h'] at h ⊢
+        nlinarith [mul_nonneg h' (show 0 ≤ u - (g + δ) by linarith)]
+  · push Not at hg
+    rw [max_eq_right hg.le, max_eq_right (by linarith : 0 ≤ g + δ)]
+    split_ifs with h h' h'
+    · nlinarith
+    · linarith
+    · nlinarith [sq_nonneg (u - g)]
+    · nlinarith [mul_nonneg hδ (show 0 ≤ 2 * u - 2 * g - δ by linarith)]
+
+/-- A target at least as strong gives a nominal height at least as far in the advisory's
+direction. -/
+theorem A_target_mono (alo t hn hn' v w vlo vlo' : ℝ) (ha : 0 < alo) (hw : (w = -1 ∨ w = 1))
+    (hTarget : w * vlo ≤ w * vlo') (hA : A alo t hn v w vlo) (hA' : A alo t hn' v w vlo') :
+    w * hn ≤ w * hn' := by
+  have ht := A_time_nonneg alo t hn v w vlo ha hA
+  have hShift := lowerRelative_shift (w * (vlo - v)) (w * vlo' - w * vlo) (alo * t)
+    (mul_nonneg ha.le ht) (sub_nonneg.mpr hTarget)
+  rw [show w * (vlo - v) + (w * vlo' - w * vlo) = w * (vlo' - v) by ring] at hShift
+  nlinarith [A_scaled alo t hn v w vlo ha hw hA, A_scaled alo t hn' v w vlo' ha hw hA']
+
+/-- The nominal trajectory from its own endpoint continues it: from the endpoint after `τ`, the
+nominal height after `t` adds up to the nominal height after `τ + t`, or goes beyond it. -/
+theorem A_after_endpoint (alo τ t oldH hn vn newH v w vlo : ℝ) (ha : 0 < alo)
+    (hw : (w = -1 ∨ w = 1)) (ht : 0 ≤ t)
+    (hEnd : lowerEndpoint alo τ hn vn v w vlo) (hOld : A alo (τ + t) oldH v w vlo)
+    (hNew : A alo t newH vn w vlo) :
+    w * oldH ≤ w * (hn + newH) := by
+  have hw2 : w * w = 1 := by rcases hw with rfl | rfl <;> norm_num
+  rcases hEnd with ⟨hτ, _, rfl, rfl⟩ | ⟨hs, rfl, hv⟩
+  · have hLo : advisoryLo alo v w vlo (w * alo) := Or.inr (by rw [← mul_assoc, hw2, one_mul])
+    have hLo' : advisoryLo alo (v + w * alo * τ) w vlo (w * alo) :=
+      Or.inr (by rw [← mul_assoc, hw2, one_mul])
+    have := nominal_dominates alo τ t oldH newH v w vlo (w * alo) ha hw hτ ht hLo hLo' hOld
+      (by rwa [show v + w * alo * τ = w * alo * τ + v by ring])
+    linarith
+  · rw [hv] at hNew
+    have hm : maxI vlo w vlo = 0 := by simp [maxI]
+    have hNew' : newH = vlo * t := by
+      rcases hNew with ⟨_, hlt, _⟩ | ⟨_, rfl⟩
+      · rw [hm, zero_div] at hlt
+        linarith
+      · rw [hm]; ring
+    have hOld' : oldH = vlo * (τ + t) - w * maxI v w vlo ^ 2 / (2 * alo) := by
+      rcases hOld with ⟨_, hlt, _⟩ | ⟨_, rfl⟩
+      · linarith
+      · rfl
+    rw [hOld', hNew']
+    nlinarith
+
+/-- The escape's own strengthening: if an advisory is safe forever and the strengthening's target
+is at least as strong, the strengthening is safe forever from where following the advisory for
+`τ` ends. -/
+theorem escape_strengthened (rp hp rv alo r h v w vlo vlo' τ hn vn : ℝ) (ha : 0 < alo)
+    (hw : (w = -1 ∨ w = 1)) (hTarget : w * vlo ≤ w * vlo')
+    (hEnd : lowerEndpoint alo τ hn vn v w vlo) (hSafe : Limpl rp hp rv alo r h v w vlo) :
+    Limpl rp hp rv alo (r - rv * τ) (h - hn) vn w vlo' := by
+  intro t rn hn' ⟨hrn, hA'⟩
+  have ht := A_time_nonneg alo t hn' vn w vlo' ha hA'
+  have hτ : 0 ≤ τ := by
+    rcases hEnd with ⟨hτ, _⟩ | ⟨hs, _⟩
+    · exact hτ
+    · exact (div_nonneg (le_max_left _ _) ha.le).trans hs
+  obtain ⟨newH, hNew⟩ := A_exists alo t vn w vlo ht
+  obtain ⟨oldH, hOld⟩ := A_exists alo (τ + t) v w vlo (add_nonneg hτ ht)
+  have hDom := A_after_endpoint alo τ t oldH hn vn newH v w vlo ha hw ht hEnd hOld hNew
+  have hMono := A_target_mono alo t newH hn' vn w vlo vlo' ha hw hTarget hNew hA'
+  rcases hSafe (τ + t) (rv * (τ + t)) oldH ⟨rfl, hOld⟩ with hsep | hsep
+  · left
+    rwa [hrn, show r - rv * τ - rv * t = r - rv * (τ + t) by ring]
+  · right
+    nlinarith
+
+/-- At the end of the horizon the lower escape is safe from the current encounter. Its endpoint
+is the encounter itself, except that the velocity is lowered to the target if beyond it. -/
+theorem lowerEscape_at_end (rp hp rv alo r h v w vlo vEx : ℝ) (ha : 0 < alo)
+    (hw : (w = -1 ∨ w = 1))
+    (hEscape : ∀ hn vn, lowerEndpoint alo 0 hn vn v w vlo →
+      Limpl rp hp rv alo (r - rv * 0) (h - hn) vn w vEx) :
+    Limpl rp hp rv alo r h v w vEx := by
+  obtain ⟨hn, vn, hEnd⟩ := lowerEndpoint_exists alo 0 v w vlo le_rfl
+  have hv := lowerEndpoint_velocity alo 0 hn vn v w vlo ha hw le_rfl hEnd
+  have hn0 : hn = 0 := by
+    rcases hEnd with ⟨_, _, rfl, _⟩ | ⟨hs, rfl, _⟩
+    · ring
+    · have : maxI v w vlo = 0 :=
+        le_antisymm ((div_nonpos_iff.mp hs).elim (fun h => by linarith [h.2]) (fun h => h.1))
+          (le_max_left _ _)
+      rw [this]; ring
+  have hSafe := hEscape hn vn hEnd
+  rw [hn0, mul_zero, sub_zero, sub_zero] at hSafe
+  exact lower_region_mono rp hp rv alo r h h vn v w vEx ha hw le_rfl
+    (by rw [hv, mul_zero, add_zero]; exact min_le_right _ _) hSafe
+
+/-- At the end of the horizon the upper escape is safe from the current encounter: its endpoint
+is the encounter itself. -/
+theorem upperEscape_at_end (rp hp rv alo aup r h v w vup vEx : ℝ) (haup : 0 < aup)
+    (hw : (w = -1 ∨ w = 1))
+    (hEscape : ∀ hn vn, upperEndpoint aup 0 hn vn v w vup →
+      Limpl rp hp rv alo (r - rv * 0) (h - hn) vn (-w) vEx) :
+    Limpl rp hp rv alo r h v (-w) vEx := by
+  obtain ⟨hn, vn, hEnd⟩ := upperEndpoint_exists aup 0 v w vup le_rfl
+  have hv := upperEndpoint_velocity aup 0 hn vn v w vup haup hw le_rfl hEnd
+  have hw2 : w * w = 1 := by rcases hw with rfl | rfl <;> norm_num
+  have hvn : vn = v := by
+    rw [mul_zero, add_zero, min_eq_left (le_max_right _ _)] at hv
+    have := congrArg (w * ·) hv
+    simp only [← mul_assoc, hw2, one_mul] at this
+    exact this
+  have hn0 : hn = 0 := by
+    rcases hEnd with ⟨_, _, rfl, _⟩ | ⟨hs, rfl, _⟩
+    · ring
+    · have : maxI v w vup = 0 :=
+        le_antisymm ((div_nonpos_iff.mp hs).elim (fun h => by linarith [h.2]) (fun h => h.1))
+          (le_max_left _ _)
+      rw [this]; ring
+  have hSafe := hEscape hn vn hEnd
+  rwa [hn0, hvn, mul_zero, sub_zero, sub_zero] at hSafe
+
 end Scalar
 
 /-! The record-based predicates are equivalent to the original scalar formulas. -/

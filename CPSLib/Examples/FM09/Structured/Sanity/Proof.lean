@@ -374,7 +374,7 @@ theorem ftrm_farSeparationNeeded (p : ℝ) (hp : 0 < p) :
   have hRelaxes : ∀ k c s t, SetM.run ((ftrm p).controller k c s t) ⊆
       SetM.run (nearController p k c s t) := fun _ _ _ _ _ hc => mem_orElse_left hc
   refine ⟨hRelaxes, ?_⟩
-  let m : TriggeredModel ftrmPlant Unit := { ftrm p with
+  let m : TriggeredModel ftrmPlant := { ftrm p with
     controller := nearController p
     controller_total := fun k c s t =>
       ((ftrm p).controller_total k c s t).mono (hRelaxes k c s t) }
