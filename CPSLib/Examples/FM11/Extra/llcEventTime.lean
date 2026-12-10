@@ -21,8 +21,8 @@ theorem of `ModelFacts.lean`:
   argument, because it is only issued strictly inside the event region.
 - `llcTimed_safe` from `SimpleTimeTriggeredModel.Safety`.
 - `llcTimed_refines_llcEvent` from `SimpleTimeTriggeredModel.refines_event`.
-- `llcTimed_continues`: wherever the plant is defined, whatever is decided, the run can go on
-  past every time, from `SimpleTimeTriggeredModel.continues_of_uniform`. Every decision can be
+- `llcTimed_timeLockFree`: wherever the plant is defined, whatever is decided, the run can go on
+  past every time, from `SimpleTimeTriggeredModel.timeLockFree_of_uniform`. Every decision can be
   carried out, and some run gains a full period (`llcTimed_gain`): a braking cycle can be
   arbitrarily short, since it ends when the follower stops, but within two cycles a full period
   passes. Without the third branch, a stopped follower close behind a stopped leader could only
@@ -491,9 +491,9 @@ theorem llcTimed_gain (A B : ℝ) (hA : 0 ≤ A) (hB : 0 < B) (ε : PosReal) (f 
 /-- Wherever the plant is defined, whatever is decided, the run can go on past every time: every
 decision can be carried out, since a flow only needs the plant's domain, and some run gains a
 full period (`llcTimed_gain`). -/
-theorem llcTimed_continues (A B : ℝ) (hA : 0 ≤ A) (hB : 0 < B) (ε : PosReal) (f l : Car) :
-    ∀ x, (llcPlant f l).domain x.context x.state → (llcTimed A B hA hB ε f l).Continues x :=
-  fun _ hx => (llcTimed A B hA hB ε f l).continues_of_uniform ε.2
+theorem llcTimed_timeLockFree (A B : ℝ) (hA : 0 ≤ A) (hB : 0 < B) (ε : PosReal) (f l : Car) :
+    ∀ x, (llcPlant f l).domain x.context x.state → (llcTimed A B hA hB ε f l).TimeLockFree x :=
+  fun _ hx => (llcTimed A B hA hB ε f l).timeLockFree_of_uniform ε.2
     (llcTimed_gain A B hA hB ε f l) fun _ _ _ _ => hx
 
 /-! ### The guard is needed -/
@@ -571,8 +571,8 @@ theorem llcTimed_safety_domain (A B : ℝ) (hA : 0 ≤ A) (hB : 0 < B) (ε : Pos
 
 /-- Lane control, verified from a safe state where both cars move forward:
 - `safe`: every run stays safe (`llcTimed_safety_domain`), and in the plant's domain;
-- `continues`: whatever is decided on such a run, it can go on past every time
-  (`llcTimed_continues`);
+- `timeLockFree`: whatever is decided on such a run, it can go on past every time
+  (`llcTimed_timeLockFree`);
 - `nontrivial`: a stopped follower one unit behind a stopped leader is admitted, and both cars
   at the same position, where the follower is not strictly behind, are rejected. -/
 theorem llcTimed_verified (A B : ℝ) (hA : 0 ≤ A) (hB : 0 < B) (ε : PosReal) {f l : Car}
@@ -581,7 +581,7 @@ theorem llcTimed_verified (A B : ℝ) (hA : 0 ≤ A) (hB : 0 < B) (ε : PosReal)
       (fun x => Safe B f l x.state ∧ (llcPlant f l).domain x.context x.state)
       (fun x => Safe B f l x.state) where
   safe x hx y hy := ((llcTimed_safety_domain A B hA hB ε f l).ensures x hx y hy).1
-  continues x hx y hy := llcTimed_continues A B hA hB ε f l y
+  timeLockFree x hx y hy := llcTimed_timeLockFree A B hA hB ε f l y
     ((llcTimed_safety_domain A B hA hB ε f l).ensures x hx y hy).2
   nontrivial := by
     let x : Car → ℝ := fun i => if i = l then 1 else 0

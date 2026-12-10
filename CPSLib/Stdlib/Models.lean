@@ -56,12 +56,12 @@ import CPSLib.Tactic.ShowHPTemplate
   time-lock nor Zeno behaviour stops them). It is a property of one configuration; the lemmas
   require it at every configuration in the plant's domain, since outside it no flow can start.
 - `Verified` bundles a safety claim with what keeps it from being vacuous: whatever is decided on
-  a run, the run can go on past every time (`HybridModel.Continues`), and the claim is not
+  a run, the run can go on past every time (`HybridModel.TimeLockFree`), and the claim is not
   trivial: some configuration satisfies the precondition and some violates the postcondition.
-  On the configurations a run reaches, `Continues` is exactly that every decision can be
-  carried out (`HybridModel.Ready`) and that time diverges (`continues_iff`). A model proves
-  `Verified` field by field: `safe` by any method, typically a safety argument; `continues` from
-  readiness and a uniform gain of time (`continues_of_uniform`); `nontrivial` by two
+  On the configurations a run reaches, `TimeLockFree` is exactly that every decision can be
+  carried out (`HybridModel.Ready`) and that time diverges (`timeLockFree_iff`). A model proves
+  `Verified` field by field: `safe` by any method, typically a safety argument; `timeLockFree` from
+  readiness and a uniform gain of time (`timeLockFree_of_uniform`); `nontrivial` by two
   configurations.
 - Two checks from Selvaraj et al.: `ControlLoop.environment_stays` (the environment can always
   leave the context as it is, so it cannot be forced to help an exploiting controller; found by
@@ -237,12 +237,13 @@ plant's domain no flow can start, so it is required at every `x` in the domain. 
 def Diverges (h : HybridModel plant) (x : Config K C S) : Prop :=
   ∀ T : ℝ, ∃ y ∈ SetM.run (h.program x), x.time + T ≤ y.time
 
-/-- From `x` the run continues, whatever is decided and whenever the environment interrupts:
-after every environment move and every decision the flow can start, after every interrupt of
-that flow it can go on, and from where it ends runs reach every time. It gives `Ready` and
-`Diverges` at `x`. On the configurations a run reaches it is exactly the two together
-(`continues_iff`). -/
-def Continues (h : HybridModel plant) (x : Config K C S) : Prop :=
+/-- No time-lock at `x`, whatever is decided and whenever the environment interrupts: after
+every environment move and every decision the flow can start, after every interrupt of that
+flow it can go on, and from where it ends runs reach every time. It gives `Ready` and `Diverges`
+at `x`. On the configurations a run reaches it is exactly the two together
+(`timeLockFree_iff`). It does not say that every run reaches every time: a decision may have
+only a flow of length zero, as long as a later decision gains time. -/
+def TimeLockFree (h : HybridModel plant) (x : Config K C S) : Prop :=
   ∀ k ∈ SetM.run (h.environment x.context x.state),
     ∀ c ∈ SetM.run (h.controller k x.command x.state x.time),
       -- after the decision
@@ -263,7 +264,7 @@ only about the runs a model has. A decision whose flow cannot start ends its run
 trace, a run that cannot get past some time says nothing about later times, and an empty `pre`
 or a trivial `post` makes any claim true. `Verified` rules all of these out:
 - `safe`: every run from `pre` stays in `post`.
-- `continues`: whatever the environment and the controller choose on such a run, the flow of the
+- `timeLockFree`: whatever the environment and the controller choose on such a run, the flow of the
   decision can start, it can go on after every interrupt, and the run can go on past every time.
   So every decision can be carried out, no interrupt stops a run, there are no time-locks, and no
   run is forced into Zeno behaviour.
@@ -274,7 +275,7 @@ or a trivial `post` makes any claim true. `Verified` rules all of these out:
 It fixes no proof method: each field is proved on its own. -/
 structure Verified (h : HybridModel plant) (pre post : Config K C S → Prop) : Prop where
   safe : ∀ x, pre x → ∀ y ∈ SetM.run (h.program x), post y
-  continues : ∀ x, pre x → ∀ y ∈ SetM.run (h.program x), h.Continues y
+  timeLockFree : ∀ x, pre x → ∀ y ∈ SetM.run (h.program x), h.TimeLockFree y
   nontrivial : ∃ x y, pre x ∧ ¬ post y
 
 /-- The controller is needed for safety (the challenged controller of Selvaraj et al.): with a
@@ -302,22 +303,22 @@ structure ControllerNeeded (h : HybridModel plant) (pre post : Config K C S → 
       (relaxes k c s time) } :
       HybridModel plant) x), ¬ post y
 
-/-- What the model can still do: whenever `trigger` holds on a run from `pre`, the run can go on
-and reach `goal`; and `trigger` holds on some run from `pre`. A test or an evolution domain can
+/-- What the model can still do: whenever `condition` holds on a run from `pre`, the run can go on
+and reach `goal`; and `condition` holds on some run from `pre`. A test or an evolution domain can
 make a decision impossible, and `Verified` does not notice: a run that never takes a decision
 neither stops nor breaks safety. A claim per guarded decision rules this out, with the situation
-in which the guard should pass as `trigger` and the decision as `goal`.
-- `reaches`: from every configuration of a run from `pre` where `trigger` holds, some run reaches
+in which the guard should pass as `condition` and the decision as `goal`.
+- `reaches`: from every configuration of a run from `pre` where `condition` holds, some run reaches
   `goal`. It may take several cycles, e.g. a flow that first has to reach the guard.
-- `occurs`: `trigger` holds on some run from `pre`, so `reaches` is not vacuous. With `reaches`
+- `occurs`: `condition` holds on some run from `pre`, so `reaches` is not vacuous. With `reaches`
   it gives a run from `pre` that reaches `goal` (`CanReach.exists_run`).
 
 Which decisions matter, and when they should be possible, is the claim's choice: the model
 cannot know which of its decisions are meant to be taken. -/
-structure CanReach (h : HybridModel plant) (pre trigger goal : Config K C S → Prop) : Prop where
-  reaches : ∀ x, pre x → ∀ y ∈ SetM.run (h.program x), trigger y →
+structure CanReach (h : HybridModel plant) (pre condition goal : Config K C S → Prop) : Prop where
+  reaches : ∀ x, pre x → ∀ y ∈ SetM.run (h.program x), condition y →
     ∃ z ∈ SetM.run (h.program y), goal z
-  occurs : ∃ x, pre x ∧ ∃ y ∈ SetM.run (h.program x), trigger y
+  occurs : ∃ x, pre x ∧ ∃ y ∈ SetM.run (h.program x), condition y
 
 end HybridModel
 

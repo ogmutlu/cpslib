@@ -9,14 +9,14 @@ import Mathlib.Analysis.Calculus.Deriv.Pow
 The definitions are in `CPSLib.Stdlib.Models`. This file proves what models need about them.
 Once for every model (`HybridModel`): the program is the loop of cycles (`program_eq`), the loop
 rule, the rule for the flow of a cycle with its interrupts (`interruptedFlow_induction`, and
-`mem_step_iff_of_no_interrupt` for models without them), `Continues` as `Ready` and
-`Diverges`, `Continues` from a uniform gain of time, everywhere or within an invariant
-(`continues_of_invariant`), the gain from progress in a rank (`gain_of_rank`,
+`mem_step_iff_of_no_interrupt` for models without them), `TimeLockFree` as `Ready` and
+`Diverges`, `TimeLockFree` from a uniform gain of time, everywhere or within an invariant
+(`timeLockFree_of_invariant`), the gain from progress in a rank (`gain_of_rank`,
 `gain_of_rank_within`), and what `ControllerNeeded` means. Once for every triggered model
 (`TriggeredModel`): the flow unfolded, cycles from trajectories, readiness, condition ②, and
 safety from flows that stay in an invariant. For each kind: its flow in readable
 form and the generic theorem of its safety argument. `Verified` is proved field by field: `safe`
-from a safety argument (`Safety.ensures`), `continues` from `continues_of_uniform`, and
+from a safety argument (`Safety.ensures`), `timeLockFree` from `timeLockFree_of_uniform`, and
 `nontrivial` by two configurations. Then the refinement of event-triggered models by
 time-triggered ones, the reserve lemmas, the controller combinators, and the closed-form solution
 of constant acceleration.
@@ -149,7 +149,7 @@ theorem program_subset_of_controller (h : HybridModel plant) (controller : Contr
 /-- Divergence from a uniform gain within an invariant: if every cycle keeps `inv` and from every
 configuration in `inv` some run gains at least `δ > 0`, runs reach every time. The gain may take
 several cycles, so single cycles may be arbitrarily short. Models use it through
-`continues_of_uniform` and `continues_of_invariant`. -/
+`timeLockFree_of_uniform` and `timeLockFree_of_invariant`. -/
 private theorem diverges_of_invariant (h : HybridModel plant) (inv : Config K C S → Prop)
     (hKeep : ∀ x, inv x → ∀ y ∈ SetM.run (h.step x), inv y)
     {δ : ℝ} (hδ : 0 < δ)
@@ -350,7 +350,7 @@ theorem ready_of_no_interrupt (h : HybridModel plant) (hNone : h.interrupt = fun
 
 /-- Where the run continues, every decision can start its flow and every interrupt can resume
 it. -/
-theorem Continues.ready {h : HybridModel plant} {x : Config K C S} (hx : h.Continues x) :
+theorem TimeLockFree.ready {h : HybridModel plant} {x : Config K C S} (hx : h.TimeLockFree x) :
     h.Ready x := by
   intro k hk c hc
   obtain ⟨hFirst, hInterrupt⟩ := hx k hk c hc
@@ -365,7 +365,7 @@ theorem Continues.ready {h : HybridModel plant} {x : Config K C S} (hx : h.Conti
     exact ⟨p, hp⟩
 
 /-- Where the run continues, runs reach every time. -/
-theorem Continues.diverges {h : HybridModel plant} {x : Config K C S} (hx : h.Continues x) :
+theorem TimeLockFree.diverges {h : HybridModel plant} {x : Config K C S} (hx : h.TimeLockFree x) :
     h.Diverges x := by
   intro T
   obtain ⟨k, hk⟩ := h.toControlLoop.environment_total x.context x.state
@@ -378,8 +378,8 @@ theorem Continues.diverges {h : HybridModel plant} {x : Config K C S} (hx : h.Co
 
 /-- The run continues from `x` if every decision at `x` can start its flow, every interrupt of
 it can resume it, and runs reach every time from wherever a cycle from `x` ends. -/
-theorem continues_of_ready (h : HybridModel plant) {x : Config K C S} (hReady : h.Ready x)
-    (hDiv : ∀ y ∈ SetM.run (h.step x), h.Diverges y) : h.Continues x := by
+theorem timeLockFree_of_ready (h : HybridModel plant) {x : Config K C S} (hReady : h.Ready x)
+    (hDiv : ∀ y ∈ SetM.run (h.step x), h.Diverges y) : h.TimeLockFree x := by
   intro k hk c hc
   obtain ⟨hFirst, hInterrupt⟩ := hReady k hk c hc
   refine ⟨fun T => ?_, fun k' s' d' hp k'' hk'' T => ?_⟩
@@ -395,36 +395,36 @@ theorem continues_of_ready (h : HybridModel plant) {x : Config K C S} (hReady : 
     simp only [mem_run_bind]
     exact ⟨(s, d), hf, hz⟩
 
-/-- On the configurations a run reaches, `Continues` is exactly `Ready` and `Diverges`. -/
-theorem continues_iff (h : HybridModel plant) (x : Config K C S) :
-    (∀ y ∈ SetM.run (h.program x), h.Continues y) ↔
+/-- On the configurations a run reaches, `TimeLockFree` is exactly `Ready` and `Diverges`. -/
+theorem timeLockFree_iff (h : HybridModel plant) (x : Config K C S) :
+    (∀ y ∈ SetM.run (h.program x), h.TimeLockFree y) ↔
       (∀ y ∈ SetM.run (h.program x), h.Ready y) ∧
         (∀ y ∈ SetM.run (h.program x), h.Diverges y) :=
   ⟨fun hx => ⟨fun y hy => (hx y hy).ready, fun y hy => (hx y hy).diverges⟩,
-    fun ⟨hReady, hDiv⟩ y hy => h.continues_of_ready (hReady y hy)
+    fun ⟨hReady, hDiv⟩ y hy => h.timeLockFree_of_ready (hReady y hy)
       fun z hz => hDiv z (h.mem_program_step hy hz)⟩
 
 /-- The run continues from `x` if every decision at `x` can start its flow and time can always
 be gained: every cycle ends in the domain, and from every state of the domain some run gains at
 least `δ > 0`. `hKeep` is what each model kind contributes. -/
-theorem continues_of_uniform (h : HybridModel plant)
+theorem timeLockFree_of_uniform (h : HybridModel plant)
     (hKeep : ∀ x : Config K C S, ∀ y ∈ SetM.run (h.step x), plant.domain y.context y.state)
     {δ : ℝ} (hδ : 0 < δ)
     (hGain : ∀ x : Config K C S, plant.domain x.context x.state →
       ∃ y ∈ SetM.run (h.program x), x.time + δ ≤ y.time)
-    {x : Config K C S} (hReady : h.Ready x) : h.Continues x :=
-  h.continues_of_ready hReady fun y hy => h.diverges_of_uniform hKeep hδ hGain y (hKeep x y hy)
+    {x : Config K C S} (hReady : h.Ready x) : h.TimeLockFree x :=
+  h.timeLockFree_of_ready hReady fun y hy => h.diverges_of_uniform hKeep hδ hGain y (hKeep x y hy)
 
-/-- `continues_of_uniform` within an invariant: the run continues from `x` in `inv` if every
+/-- `timeLockFree_of_uniform` within an invariant: the run continues from `x` in `inv` if every
 decision at `x` can start its flow, every cycle keeps `inv`, and from every configuration in `inv`
 some run gains at least `δ > 0`. For models that gain time only where their safety argument holds,
 for example only where a safe follow-up can be displayed. -/
-theorem continues_of_invariant (h : HybridModel plant) (inv : Config K C S → Prop)
+theorem timeLockFree_of_invariant (h : HybridModel plant) (inv : Config K C S → Prop)
     (hKeep : ∀ x, inv x → ∀ y ∈ SetM.run (h.step x), inv y)
     {δ : ℝ} (hδ : 0 < δ)
     (hGain : ∀ x, inv x → ∃ y ∈ SetM.run (h.program x), x.time + δ ≤ y.time)
-    {x : Config K C S} (hx : inv x) (hReady : h.Ready x) : h.Continues x :=
-  h.continues_of_ready hReady fun y hy =>
+    {x : Config K C S} (hx : inv x) (hReady : h.Ready x) : h.TimeLockFree x :=
+  h.timeLockFree_of_ready hReady fun y hy =>
     h.diverges_of_invariant inv hKeep hδ hGain y (hKeep x hx y hy)
 
 /-- What `ControllerNeeded` means, given safety of the model: some run from `pre` reaches a
@@ -459,19 +459,19 @@ theorem ControllerNeeded.of_relaxed {h : HybridModel plant} {pre post : Config K
       relaxed _ x (fun _ _ _ _ => Set.subset_univ _) hy, hPost⟩
 
 /-- The goal of a `CanReach` claim is reached on some run from `pre`. -/
-theorem CanReach.exists_run {h : HybridModel plant} {pre trigger goal : Config K C S → Prop}
-    (hm : h.CanReach pre trigger goal) :
+theorem CanReach.exists_run {h : HybridModel plant} {pre condition goal : Config K C S → Prop}
+    (hm : h.CanReach pre condition goal) :
     ∃ x, pre x ∧ ∃ z ∈ SetM.run (h.program x), goal z := by
-  obtain ⟨x, hx, y, hy, hTrigger⟩ := hm.occurs
-  obtain ⟨z, hz, hGoal⟩ := hm.reaches x hx y hy hTrigger
+  obtain ⟨x, hx, y, hy, hCondition⟩ := hm.occurs
+  obtain ⟨z, hz, hGoal⟩ := hm.reaches x hx y hy hCondition
   exact ⟨x, hx, z, h.mem_program_trans hy hz, hGoal⟩
 
-/-- A `CanReach` claim from a configuration: if from every configuration where `trigger` holds,
+/-- A `CanReach` claim from a configuration: if from every configuration where `condition` holds,
 reached or not, some run reaches `goal`, then so does every one a run reaches. -/
-theorem CanReach.of_everywhere {h : HybridModel plant} {pre trigger goal : Config K C S → Prop}
-    (hReach : ∀ y, trigger y → ∃ z ∈ SetM.run (h.program y), goal z)
-    (hOccurs : ∃ x, pre x ∧ ∃ y ∈ SetM.run (h.program x), trigger y) :
-    h.CanReach pre trigger goal where
+theorem CanReach.of_everywhere {h : HybridModel plant} {pre condition goal : Config K C S → Prop}
+    (hReach : ∀ y, condition y → ∃ z ∈ SetM.run (h.program y), goal z)
+    (hOccurs : ∃ x, pre x ∧ ∃ y ∈ SetM.run (h.program x), condition y) :
+    h.CanReach pre condition goal where
   reaches _ _ y _ hy := hReach y hy
   occurs := hOccurs
 
@@ -480,7 +480,7 @@ end HybridModel
 /-! ## Triggered models
 
 What holds for every kind of `TriggeredModel`: the flow unfolded, one cycle from a trajectory,
-proof rules for readiness and `Continues`, condition ② (no run misses a boundary of its evolution
+proof rules for readiness and `TimeLockFree`, condition ② (no run misses a boundary of its evolution
 domain), and safety from flows that stay in an invariant. -/
 
 namespace TriggeredModel
@@ -551,11 +551,11 @@ theorem mem_step_of_evolution (m : TriggeredModel plant ι) (x : Config K C S) {
 
 /-- The run continues from `x` if every decision at `x` can start its flow (`flow_nonempty_iff`)
 and from every state of the domain some run gains `δ > 0`. -/
-theorem continues_of_uniform (m : TriggeredModel plant ι) {δ : ℝ} (hδ : 0 < δ)
+theorem timeLockFree_of_uniform (m : TriggeredModel plant ι) {δ : ℝ} (hδ : 0 < δ)
     (hGain : ∀ x : Config K C S, plant.domain x.context x.state →
       ∃ y ∈ SetM.run (m.program x), x.time + δ ≤ y.time)
-    {x : Config K C S} (hReady : m.Ready x) : m.Continues x :=
-  m.toHybridModel.continues_of_uniform m.step_domain hδ hGain hReady
+    {x : Config K C S} (hReady : m.Ready x) : m.TimeLockFree x :=
+  m.toHybridModel.timeLockFree_of_uniform m.step_domain hδ hGain hReady
 
 /-- A gain of time from progress in a rank (`HybridModel.gain_of_rank`): from every state of the
 domain some cycle gains `δ` or lowers the rank. -/
@@ -826,7 +826,7 @@ theorem flow_nonempty_iff (m : SimpleTimeTriggeredModel plant) (k : K) (c : C) (
 so that its flow can start, every interrupt keeps the domain, so that the flow can go on, and
 from every state of the domain some run gains `δ > 0`. The condition on interrupts holds by
 default for a model without them. -/
-theorem continues_of_uniform (m : SimpleTimeTriggeredModel plant) {δ : ℝ} (hδ : 0 < δ)
+theorem timeLockFree_of_uniform (m : SimpleTimeTriggeredModel plant) {δ : ℝ} (hδ : 0 < δ)
     (hGain : ∀ x : Config K C S, plant.domain x.context x.state →
       ∃ y ∈ SetM.run (m.program x), x.time + δ ≤ y.time)
     {x : Config K C S}
@@ -839,8 +839,8 @@ theorem continues_of_uniform (m : SimpleTimeTriggeredModel plant) {δ : ℝ} (h�
       first
         | exact (h : False).elim
         | fail "the model has interrupts: show that they keep the plant's domain") :
-    m.Continues x :=
-  m.toHybridModel.continues_of_uniform m.step_domain hδ hGain fun k hk c hc =>
+    m.TimeLockFree x :=
+  m.toHybridModel.timeLockFree_of_uniform m.step_domain hδ hGain fun k hk c hc =>
     ⟨(m.flow_nonempty_iff _ _ _ _).mpr ⟨m.period.2.le, hReady k hk c hc⟩,
       fun _ _ _ hp k'' hk'' =>
         have hEnd := m.domain_of_mem_interruptedFlow hp
@@ -911,7 +911,7 @@ theorem Plant.staysIn_nonneg_of_reserve {K S C D : Type} [Evolvable D S]
 
 /-! ## Event-triggered models
 
-The lemmas that do not mention the regions (`step_domain`, `continues_of_uniform`, ②) are those
+The lemmas that do not mention the regions (`step_domain`, `timeLockFree_of_uniform`, ②) are those
 of `TriggeredModel`, reached by dot notation. -/
 
 namespace EventTriggeredModel

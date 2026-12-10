@@ -88,7 +88,7 @@ theorem llc_canReach_accelerate (A b B : ℝ) (ε : PosReal) (hA : 0 ≤ A) (hb 
     (hbB : b ≤ B) {f l : Car} (hfl : f ≠ l) (af : ℝ) (haf : -B ≤ af ∧ af ≤ A) :
     (llc A b B ε hA hb hbB f l).CanReach
       (pre := fun x => Following b B f l x.state)
-      (trigger := fun x => PassesSafe A b B ε f l x.state)
+      (condition := fun x => PassesSafe A b B ε f l x.state)
       (goal := fun x => x.command f = af) := sorry
 
 /-- Whenever on a run the follower is stopped, it can stay stopped. -/
@@ -96,7 +96,7 @@ theorem llc_canReach_stay (A b B : ℝ) (ε : PosReal) (hA : 0 ≤ A) (hb : 0 < 
     {f l : Car} (hfl : f ≠ l) :
     (llc A b B ε hA hb hbB f l).CanReach
       (pre := fun x => Following b B f l x.state)
-      (trigger := fun x => Stopped f x.state)
+      (condition := fun x => Stopped f x.state)
       (goal := fun x => x.command f = 0) := sorry
 
 /-- Without `Safe_ε`, the follower can come too close to the leader. -/
@@ -116,7 +116,7 @@ theorem glc_canReach_accelerate (A b B : ℝ) (ε : PosReal) (hA : 0 ≤ A) (hb 
     (ai : ℝ) (hai : -B ≤ ai ∧ ai ≤ A) :
     (glc A b B ε hbB cars).CanReach
       (pre := fun x => SafeLane b B cars x.state)
-      (trigger := fun x => MayAccelerate A b B ε cars i x.state)
+      (condition := fun x => MayAccelerate A b B ε cars i x.state)
       (goal := fun x => x.command i = ai) := sorry
 
 /-- Whenever on a run car `i` is stopped, it can stay stopped. -/
@@ -124,7 +124,7 @@ theorem glc_canReach_stay (A b B : ℝ) (ε : PosReal) (hA : 0 ≤ A) (hb : 0 < 
     {cars : Finset Car} (hCars : cars.Nonempty) (i : Car) :
     (glc A b B ε hbB cars).CanReach
       (pre := fun x => SafeLane b B cars x.state)
-      (trigger := fun x => Stopped i x.state)
+      (condition := fun x => Stopped i x.state)
       (goal := fun x => x.command i = 0) := sorry
 
 /-- Without `Safe_ε`, a car of the lane can come too close to its leader. -/
@@ -143,7 +143,7 @@ theorem lhc_canReach_accelerate (A b B : ℝ) (ε : PosReal) (hA : 0 ≤ A) (hb 
     (hbB : b ≤ B) (i : Car) (ai : ℝ) (hai : -B ≤ ai ∧ ai ≤ A) :
     (lhc A b B ε hbB).CanReach
       (pre := fun x => SafeLane b B x.context x.state)
-      (trigger := fun x => MayAccelerate A b B ε x.context i x.state)
+      (condition := fun x => MayAccelerate A b B ε x.context i x.state)
       (goal := fun x => x.command i = ai) := sorry
 
 /-- Whenever on a run car `i` is stopped, it can stay stopped. -/
@@ -151,7 +151,7 @@ theorem lhc_canReach_stay (A b B : ℝ) (ε : PosReal) (hA : 0 ≤ A) (hb : 0 < 
     (i : Car) :
     (lhc A b B ε hbB).CanReach
       (pre := fun x => SafeLane b B x.context x.state)
-      (trigger := fun x => Stopped i x.state)
+      (condition := fun x => Stopped i x.state)
       (goal := fun x => x.command i = 0) := sorry
 
 /-- Without `Safe_ε`, a car of the lane can come too close to its leader. -/
@@ -170,7 +170,7 @@ theorem ghc_canReach_accelerate (A b B : ℝ) (ε : PosReal) (hA : 0 ≤ A) (hb 
     (hai : -B ≤ ai ∧ ai ≤ A) :
     (ghc A b B ε hbB lanes).CanReach
       (pre := fun x => SafeHighway b B lanes x.context x.state)
-      (trigger := MayAccelerateEverywhere A b B ε lanes i)
+      (condition := MayAccelerateEverywhere A b B ε lanes i)
       (goal := fun x => x.command i = ai) := sorry
 
 /-- Whenever on a run car `i` is stopped, it can stay stopped. -/
@@ -178,7 +178,7 @@ theorem ghc_canReach_stay (A b B : ℝ) (ε : PosReal) (hA : 0 ≤ A) (hb : 0 < 
     {lanes : Finset Lane} (hLanes : lanes.Nonempty) (i : Car) :
     (ghc A b B ε hbB lanes).CanReach
       (pre := fun x => SafeHighway b B lanes x.context x.state)
-      (trigger := fun x => Stopped i x.state)
+      (condition := fun x => Stopped i x.state)
       (goal := fun x => x.command i = 0) := sorry
 
 /-- Without `Safe_ε`, a car on the highway can come too close to its leader. -/

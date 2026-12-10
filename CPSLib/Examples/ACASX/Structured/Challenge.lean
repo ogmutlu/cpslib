@@ -81,7 +81,7 @@ theorem immediate_verified (rp hp rv alo : ℝ) (hBounds : Bounds rp hp rv alo) 
       (post := fun x =>
         NoNMAC rp hp x.state ∧ x.command.advisory.LoSafeFor x.state rp hp rv alo) where
   safe := sorry
-  continues := sorry
+  timeLockFree := sorry
   nontrivial := sorry
 
 /-! ## Model 2: Delayed Response -/
@@ -93,7 +93,7 @@ theorem delayed_verified (rp hp rv alo ad δ : ℝ) (ε : PosReal) (hBounds : Bo
       (pre := fun x => DelayedRegion rp hp rv alo ad x.command.advisory x.state)
       (post := fun x => DelayedSafe rp hp rv alo ad x.command.advisory x.state) where
   safe := sorry
-  continues := sorry
+  timeLockFree := sorry
   nontrivial := sorry
 
 /-! ## Model 3: Two-Sided Advisories -/
@@ -106,7 +106,7 @@ theorem twoSided_verified (rp hp rv alo aup : ℝ) (haup : alo ≤ aup)
       (pre := fun x => x.command.advisory.SafeFor x.state rp hp rv alo aup)
       (post := fun x => NoNMAC rp hp x.state) where
   safe := sorry
-  continues := sorry
+  timeLockFree := sorry
   nontrivial := sorry
 
 /-! ## Model 4: Bounded-Time Safety -/
@@ -133,7 +133,7 @@ theorem safeable_verified (rp hp rv alo aup : ℝ) (haup : alo ≤ aup) (duratio
       (post := fun x =>
         SafeableSafe rp hp rv alo aup duration escape x.command.advisory x.state) where
   safe := sorry
-  continues := sorry
+  timeLockFree := sorry
   nontrivial := sorry
 
 end

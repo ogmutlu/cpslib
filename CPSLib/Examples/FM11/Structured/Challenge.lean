@@ -49,7 +49,7 @@ theorem llc_verified (A b B : ℝ) (ε : PosReal) (hA : 0 ≤ A) (hb : 0 < b) (h
       (pre := fun x => Following b B f l x.state)
       (post := fun x => Following b B f l x.state) where
   safe := sorry
-  continues := sorry
+  timeLockFree := sorry
   nontrivial := sorry
 
 /-- Proposition 2 as a verified claim: global lane control keeps a fixed lane safe. -/
@@ -59,7 +59,7 @@ theorem glc_verified (A b B : ℝ) (ε : PosReal) (hA : 0 ≤ A) (hb : 0 < b) (h
       (pre := fun x => SafeLane b B cars x.state)
       (post := fun x => SafeLaneStar b B cars x.state) where
   safe := sorry
-  continues := sorry
+  timeLockFree := sorry
   nontrivial := sorry
 
 /-- Proposition 3 as a verified claim: local highway control keeps the lane safe while cars leave
@@ -69,7 +69,7 @@ theorem lhc_verified (A b B : ℝ) (ε : PosReal) (hA : 0 ≤ A) (hb : 0 < b) (h
       (pre := fun x => SafeLane b B x.context x.state)
       (post := fun x => SafeLaneStar b B x.context x.state) where
   safe := sorry
-  continues := sorry
+  timeLockFree := sorry
   nontrivial := sorry
 
 /-- Theorem 1 as a verified claim: global highway control keeps every lane safe while cars leave
@@ -80,7 +80,7 @@ theorem ghc_verified (A b B : ℝ) (ε : PosReal) (hA : 0 ≤ A) (hb : 0 < b) (h
       (pre := fun x => SafeHighway b B lanes x.context x.state)
       (post := fun x => SafeHighwayStar b B lanes x.context x.state) where
   safe := sorry
-  continues := sorry
+  timeLockFree := sorry
   nontrivial := sorry
 
 end FM11.Structured

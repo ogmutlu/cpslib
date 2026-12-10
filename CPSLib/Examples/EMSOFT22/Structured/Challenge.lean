@@ -35,7 +35,7 @@ theorem conservative_verified (params : Parameters) (track : Track) (hT : 0 < pa
       (pre := fun x => Initial (brakeDistConservative params) e x.state)
       (post := fun x => WithinAuthority e x.state) where
   safe := sorry
-  continues := sorry
+  timeLockFree := sorry
   nontrivial := sorry
 
 /-- Theorem V.1 as a verified claim. -/
@@ -45,7 +45,7 @@ theorem slope_verified (params : Parameters) (track : Track) (hT : 0 < params.T)
       (pre := fun x => Initial (brakeDistConservative params) e x.state)
       (post := fun x => WithinAuthority e x.state) where
   safe := sorry
-  continues := sorry
+  timeLockFree := sorry
   nontrivial := sorry
 
 /-- Theorem V.2 with Model 2's dynamics as a verified claim. -/
@@ -55,7 +55,7 @@ theorem airBrake_verified (params : Parameters) (track : Track) (hT : 0 < params
       (pre := fun x => Initial (fun v => brakeDistAir params v 0) e x.state)
       (post := fun x => WithinAuthority e x.state) where
   safe := sorry
-  continues := sorry
+  timeLockFree := sorry
   nontrivial := sorry
 
 /-- Theorem V.3 with Model 2's dynamics as a verified claim. -/
@@ -65,7 +65,7 @@ theorem taylor_verified (params : Parameters) (track : Track) (hT : 0 < params.T
       (pre := fun x => Initial (fun v => brakeDistAir params v 0) e x.state)
       (post := fun x => WithinAuthority e x.state) where
   safe := sorry
-  continues := sorry
+  timeLockFree := sorry
   nontrivial := sorry
 
 /-- Corollary VI.1 as a verified claim. -/
@@ -75,7 +75,7 @@ theorem freight_verified (freight : Freight) (params : Parameters) (hT : 0 < par
       (pre := fun x => Initial (fun v => brakeDistAir (freight.parameters params) v 0) e x.state)
       (post := fun x => WithinAuthority e x.state) where
   safe := sorry
-  continues := sorry
+  timeLockFree := sorry
   nontrivial := sorry
 
 end EMSOFT22.Structured

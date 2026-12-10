@@ -27,7 +27,7 @@ the hybrid models as they do to the programs of `Direct/`.
     environment keeps every tracked velocity within its bound (`ctrl_obstacles_bounded`);
   - Models 13 and 14: the waypoint and intersection invariants (`WaypointSceneInv`,
     `CrossingSceneInv`).
-- Continuation (`continues_of_uniform`): every decision can start its flow, and from every
+- Continuation (`timeLockFree_of_uniform`): every decision can start its flow, and from every
   reachable configuration a run gains a whole period by braking, or by staying once stopped. The
   robot then follows an explicit trajectory (`sceneTraj`, `orientationTraj`, `nobsTraj`,
   `lineTraj`, `crossingTraj`): `robot_gain`, `orientation_gain`, `nobs_gain`, `waypoint_gain`,
@@ -426,11 +426,11 @@ theorem robotController_stay {b Ω : ℝ} {drive : SetM ℝ} {margin : ℝ → �
 
 /-- Wherever the robot does not drive backwards, runs of the dynamic-window loop continue:
 every decision can start its flow, and some run gains a period (`robot_gain`). -/
-theorem dynamicWindow_continues (b Ω Vobs Δa : ℝ) (ε : PosReal) (drive : SetM ℝ)
+theorem dynamicWindow_timeLockFree (b Ω Vobs Δa : ℝ) (ε : PosReal) (drive : SetM ℝ)
     (margin : ℝ → ℝ → ℝ) (sense : Vec2 → ℝ → SetM (Vec2 × ℝ)) (hb : 0 < b) (hV : 0 ≤ Vobs)
     (hΔa : Δa ≤ 1) {x : Config (Disturbance Vobs Δa) Command Scene} (hx : 0 ≤ x.state.speed) :
-    (dynamicWindow b Ω Vobs Δa ε drive margin sense).Continues x :=
-  (dynamicWindow b Ω Vobs Δa ε drive margin sense).continues_of_uniform ε.2
+    (dynamicWindow b Ω Vobs Δa ε drive margin sense).TimeLockFree x :=
+  (dynamicWindow b Ω Vobs Δa ε drive margin sense).timeLockFree_of_uniform ε.2
     (robot_gain _ b hb (fun _ _ => ⟨calm hV hΔa, mem_choose, rfl⟩)
       (fun _ _ _ _ => robotController_brake) (fun _ _ _ _ h0 => robotController_stay h0)
       (fun _ _ _ => rfl))
@@ -502,7 +502,7 @@ theorem staticSafety_verified (A b Ω : ℝ) (ε : PosReal) (hBounds : Bounds A 
     exact (norm_sub_pos_iff _ _).mpr (static_separated b hBounds.2.1 _ _ _ _ (hInv x hx _ hy))
   · have h := hInv x hx y hy
     obtain ⟨k, c, ⟨pos, dir, speed, ω, posObs⟩, t⟩ := y
-    exact dynamicWindow_continues b Ω 0 1 ε (pure A)
+    exact dynamicWindow_timeLockFree b Ω 0 1 ε (pure A)
       (fun speed _ => stoppingMargin A b 0 ε speed) exact hBounds.2.1 le_rfl le_rfl h.1
   · exact ⟨⟨calm le_rfl le_rfl, command₀, ⟨e₀, e₀, 0, 0, 0⟩, 0⟩,
       ⟨calm le_rfl le_rfl, command₀, ⟨0, e₀, 0, 0, 0⟩, 0⟩, initial_example, by simp [Separated]⟩
@@ -525,7 +525,7 @@ theorem passiveSafety_verified (A b Vobs Ω : ℝ) (ε : PosReal) (hBounds : Bou
       (post := fun x => PassiveSafe x.state) where
   safe x hx y hy := passiveSafe_of_inv hBounds.2.1 hBounds.2.2.1
     ((passiveSafety_safety A b Vobs Ω ε hBounds).ensures x (passive_initial_inv hx) y hy)
-  continues x hx y hy := dynamicWindow_continues b Ω Vobs 1 ε (pure A)
+  timeLockFree x hx y hy := dynamicWindow_timeLockFree b Ω Vobs 1 ε (pure A)
     (fun speed _ => stoppingMargin A b Vobs ε speed) exact hBounds.2.1 hBounds.2.2.1 le_rfl
     ((passiveSafety_safety A b Vobs Ω ε hBounds).ensures x (passive_initial_inv hx) y hy).nonneg
   nontrivial := ⟨⟨calm hBounds.2.2.1 le_rfl, command₀, ⟨e₀, e₀, 0, 0, 0⟩, 0⟩,
@@ -601,7 +601,7 @@ theorem passiveFriendlySafety_verified (A b bObs τ Vobs Ω : ℝ) (ε : PosReal
       exact ⟨res, hres, (norm_sub_pos_iff _ _).mpr hsep, hstop⟩
   · have h := hInv x hx y hy
     obtain ⟨k, c, ⟨pos, dir, speed, ω, posObs⟩, t⟩ := y
-    exact dynamicWindow_continues b Ω Vobs 1 ε (pure A)
+    exact dynamicWindow_timeLockFree b Ω Vobs 1 ε (pure A)
       (fun speed _ => stoppingMargin A b Vobs ε speed + friendlyMargin bObs τ Vobs) exact hb hV
       le_rfl h.1
   · refine ⟨⟨calm hV le_rfl, command₀, ⟨0, e₀, 0, 0, (friendlyMargin bObs τ Vobs + 1) • e₀⟩, 0⟩,
@@ -637,8 +637,9 @@ theorem actualAcceleration_verified (A b Vobs Ω : ℝ) (ε : PosReal)
       (post := fun x => PassiveSafe x.state) where
   safe x hx y hy := passiveSafe_of_inv hBounds.2.1 hBounds.2.2.1
     ((actualAcceleration_safety A b Vobs Ω ε hBounds).ensures x (passive_initial_inv hx) y hy)
-  continues x hx y hy := dynamicWindow_continues b Ω Vobs 1 ε (chooseFrom {a : ℝ | -b ≤ a ∧ a ≤ A})
-    (fun speed a => actualMargin b Vobs ε speed a) exact hBounds.2.1 hBounds.2.2.1 le_rfl
+  timeLockFree x hx y hy :=
+    dynamicWindow_timeLockFree b Ω Vobs 1 ε (chooseFrom {a : ℝ | -b ≤ a ∧ a ≤ A})
+      (fun speed a => actualMargin b Vobs ε speed a) exact hBounds.2.1 hBounds.2.2.1 le_rfl
     ((actualAcceleration_safety A b Vobs Ω ε hBounds).ensures x (passive_initial_inv hx) y
       hy).nonneg
   nontrivial := ⟨⟨calm hBounds.2.2.1 le_rfl, command₀, ⟨e₀, e₀, 0, 0, 0⟩, 0⟩,
@@ -670,7 +671,7 @@ theorem locationUncertainty_verified (A b Vobs Ω Δp : ℝ) (ε : PosReal)
   safe x hx y hy := passiveSafe_of_inv hBounds.2.1 hBounds.2.2.1
     ((locationUncertainty_safety A b Vobs Ω Δp ε hBounds hΔp).ensures x (passive_initial_inv hx)
       y hy)
-  continues x hx y hy := dynamicWindow_continues b Ω Vobs 1 ε (pure A)
+  timeLockFree x hx y hy := dynamicWindow_timeLockFree b Ω Vobs 1 ε (pure A)
     (fun speed _ => stoppingMargin A b Vobs ε speed + Δp) (locate Δp) hBounds.2.1 hBounds.2.2.1
     le_rfl ((locationUncertainty_safety A b Vobs Ω Δp ε hBounds hΔp).ensures x
       (passive_initial_inv hx) y hy).nonneg
@@ -701,7 +702,7 @@ theorem actuatorUncertainty_verified (A b Vobs Ω Δa : ℝ) (ε : PosReal)
   safe x hx y hy := passiveSafe_of_inv (mul_pos hBounds.2.1 hΔa) hBounds.2.2.1
     ((actuatorUncertainty_safety A b Vobs Ω Δa ε hBounds hΔa).ensures x (passive_initial_inv hx)
       y hy)
-  continues x hx y hy := dynamicWindow_continues b Ω Vobs Δa ε (pure A)
+  timeLockFree x hx y hy := dynamicWindow_timeLockFree b Ω Vobs Δa ε (pure A)
     (fun speed _ => stoppingMargin A (b * Δa) Vobs ε speed) exact hBounds.2.1 hBounds.2.2.1
     hΔa1 ((actuatorUncertainty_safety A b Vobs Ω Δa ε hBounds hΔa).ensures x
       (passive_initial_inv hx) y hy).nonneg
@@ -734,7 +735,7 @@ theorem velocityUncertainty_verified (A b Vobs Ω Δs : ℝ) (ε : PosReal)
   safe x hx y hy := passiveSafe_of_inv hBounds.2.1 hBounds.2.2.1
     ((velocityUncertainty_safety A b Vobs Ω Δs ε hBounds).ensures x (passive_initial_inv hx) y
       hy)
-  continues x hx y hy := dynamicWindow_continues b Ω Vobs 1 ε (pure A)
+  timeLockFree x hx y hy := dynamicWindow_timeLockFree b Ω Vobs 1 ε (pure A)
     (fun speed _ => stoppingMargin A b Vobs ε speed) (IJRR17.sense Δs) hBounds.2.1
     hBounds.2.2.1 le_rfl ((velocityUncertainty_safety A b Vobs Ω Δs ε hBounds).ensures x
       (passive_initial_inv hx) y hy).nonneg
@@ -800,9 +801,9 @@ theorem asynchronous_step (A b Vobs Ω : ℝ) (ε : PosReal) (hB : Bounds A b Vo
     exact reaction_segment A b Vobs ε hA hb hV k₂ c s₁ s₂ d₁ d₂ hP₁ hs₂
 
 /-- A run of Model 11 goes on from every state of the domain. -/
-theorem asynchronous_continues (A b Vobs Ω : ℝ) (ε : PosReal) (hb : 0 < b) (hV : 0 ≤ Vobs)
+theorem asynchronous_timeLockFree (A b Vobs Ω : ℝ) (ε : PosReal) (hb : 0 < b) (hV : 0 ≤ Vobs)
     {x : Config (Disturbance Vobs 1) Command Scene} (hx : 0 ≤ x.state.speed) :
-    (asynchronous A b Vobs Ω ε).Continues x := by
+    (asynchronous A b Vobs Ω ε).TimeLockFree x := by
   have hEnv : ∀ k s, ∃ k' ∈ SetM.run ((asynchronous A b Vobs Ω ε).environment k s), k'.δa = 1 :=
     fun _ _ => ⟨calm hV le_rfl, mem_choose, rfl⟩
   have hBrake : ∀ k c s t, { a := -b, ω := s.ω, r := c.r, posObs := s.posObs } ∈
@@ -819,7 +820,7 @@ theorem asynchronous_continues (A b Vobs Ω : ℝ) (ε : PosReal) (hb : 0 < b) (
       exact robotController_stay h0
   have hReset : ∀ k c s, (asynchronous A b Vobs Ω ε).reset k c s = adopt c s :=
     fun _ _ _ => rfl
-  exact (asynchronous A b Vobs Ω ε).continues_of_uniform ε.2
+  exact (asynchronous A b Vobs Ω ε).timeLockFree_of_uniform ε.2
     (robot_gain _ b hb hEnv hBrake hStay hReset) (fun _ _ _ _ => hx) (fun _ _ _ h _ _ => h)
 
 /-- Journal Theorem 9 / archive "Passive safety for asynchronous controllers". -/
@@ -830,7 +831,7 @@ theorem asynchronous_verified (A b Vobs Ω : ℝ) (ε : PosReal) (hBounds : Boun
   safe x hx y hy := passiveSafe_of_inv hBounds.2.1 hBounds.2.2.1
     ((asynchronous A b Vobs Ω ε).program_invariant (fun x => PassiveSceneInv b Vobs x.state)
       (asynchronous_step A b Vobs Ω ε hBounds) x (passive_initial_inv hx) y hy)
-  continues x hx y hy := asynchronous_continues A b Vobs Ω ε hBounds.2.1 hBounds.2.2.1
+  timeLockFree x hx y hy := asynchronous_timeLockFree A b Vobs Ω ε hBounds.2.1 hBounds.2.2.1
     ((asynchronous A b Vobs Ω ε).program_invariant (fun x => PassiveSceneInv b Vobs x.state)
       (asynchronous_step A b Vobs Ω ε hBounds) x (passive_initial_inv hx) y hy).nonneg
   nontrivial := ⟨⟨calm hBounds.2.2.1 le_rfl, command₀, ⟨e₀, e₀, 0, 0, 0⟩, 0⟩,
@@ -1012,10 +1013,10 @@ theorem orientation_gain (A b Vobs Ω γ : ℝ) (ε : PosReal) (hb : 0 < b) (hV 
       simp [hstop, h0]
 
 /-- A run of Model 6 goes on from every state of the domain. -/
-theorem passiveOrientationSafety_continues (A b Vobs Ω γ : ℝ) (ε : PosReal) (hb : 0 < b)
+theorem passiveOrientationSafety_timeLockFree (A b Vobs Ω γ : ℝ) (ε : PosReal) (hb : 0 < b)
     (hV : 0 ≤ Vobs) {x : Config (Disturbance Vobs 1) OrientationCommand OrientationScene}
-    (hx : 0 ≤ x.state.speed) : (passiveOrientationSafety A b Vobs Ω γ ε).Continues x :=
-  (passiveOrientationSafety A b Vobs Ω γ ε).continues_of_uniform ε.2
+    (hx : 0 ≤ x.state.speed) : (passiveOrientationSafety A b Vobs Ω γ ε).TimeLockFree x :=
+  (passiveOrientationSafety A b Vobs Ω γ ε).timeLockFree_of_uniform ε.2
     (orientation_gain A b Vobs Ω γ ε hb hV) (fun _ _ _ _ => hx)
 
 /-- A decision with a unit curve and a visible obstacle point. -/
@@ -1044,7 +1045,7 @@ theorem passiveOrientationSafety_verified (A b Vobs Ω γ : ℝ) (ε : PosReal)
       c.visible h.1 hpos with h | h
     · exact Or.inl ((norm_sub_pos_iff _ _).mpr h)
     · exact Or.inr h
-  continues x hx y hy := passiveOrientationSafety_continues A b Vobs Ω γ ε hBounds.2.1
+  timeLockFree x hx y hy := passiveOrientationSafety_timeLockFree A b Vobs Ω γ ε hBounds.2.1
     hBounds.2.2.1 ((passiveOrientationSafety_safety A b Vobs Ω γ ε hBounds).ensures x
       (orientation_initial_inv hx.1 hx.2) y hy).1.1
   nontrivial := ⟨⟨calm hBounds.2.2.1 le_rfl, orientationCommand₀, ⟨e₀, e₀, 0, 0, 0, 0⟩, 0⟩,
@@ -1280,13 +1281,13 @@ theorem nobs_gain (A b Ω : ℝ) (ε : PosReal) (obsIds : Set Obstacle) (Vobs : 
       simp [hstop, h0]
 
 /-- A run of Model 12 goes on from every state of the domain. -/
-theorem multipleObstacles_continues (A b Ω : ℝ) (ε : PosReal) (obsIds : Set Obstacle)
+theorem multipleObstacles_timeLockFree (A b Ω : ℝ) (ε : PosReal) (obsIds : Set Obstacle)
     (Vobs : Obstacle → ℝ) (hb : 0 < b)
     {x : Config (Obstacle → Vec2) NobsCommand (Robot × (Obstacle → Vec2))}
     (hx : (nobsPlant obsIds).domain x.context x.state) :
-    (multipleObstacles A b Ω ε obsIds Vobs).Continues x := by
+    (multipleObstacles A b Ω ε obsIds Vobs).TimeLockFree x := by
   obtain ⟨vObs, c, ⟨robot, posObs⟩, t⟩ := x
-  exact (multipleObstacles A b Ω ε obsIds Vobs).continues_of_uniform ε.2
+  exact (multipleObstacles A b Ω ε obsIds Vobs).timeLockFree_of_uniform ε.2
     (nobs_gain A b Ω ε obsIds Vobs hb) (fun _ _ _ _ => hx)
 
 theorem nobs_initial_inv {b : ℝ} {obsIds : Set Obstacle} {Vobs : Obstacle → ℝ}
@@ -1314,12 +1315,12 @@ theorem multipleObstacles_verified (A b Ω : ℝ) (ε : PosReal) (obsIds : Set O
     have hstop : 0 ≤ stopDist b speed := div_nonneg (sq_nonneg _) (by linarith [hBounds.2.1])
     have hmove := div_nonneg (mul_nonneg (hVobs i hi) hs0) hBounds.2.1.le
     linarith [hclear hpos]
-  continues x hx y hy := by
+  timeLockFree x hx y hy := by
     have h := ((multipleObstacles_safety A b Ω ε obsIds Vobs hBounds.2.1 hVobs).ensures x
       ⟨hx.2.2, nobs_initial_inv hx.1⟩ y hy).2
     obtain ⟨i, hi⟩ := hTracked
     obtain ⟨k, c, ⟨⟨pos, dir, speed, ω⟩, posObs⟩, t⟩ := y
-    exact multipleObstacles_continues A b Ω ε obsIds Vobs hBounds.2.1 (h i hi).1
+    exact multipleObstacles_timeLockFree A b Ω ε obsIds Vobs hBounds.2.1 (h i hi).1
   nontrivial := by
     obtain ⟨i, hi⟩ := hTracked
     refine ⟨⟨fun _ => 0, ⟨0, 0, 1⟩, (⟨0, e₀, 0, 0⟩, fun _ => 0), 0⟩,
@@ -1485,7 +1486,7 @@ theorem waypoint_verified (A b g Δg Vg : ℝ) (ε : PosReal) (hBounds : Waypoin
     have hstop : 0 ≤ stopDist b speed := div_nonneg (sq_nonneg _) (by linarith [hBounds.2.1])
     change pos < g + Δg
     linarith
-  continues x hx y hy := (waypoint A b g Δg Vg ε).continues_of_uniform ε.2
+  timeLockFree x hx y hy := (waypoint A b g Δg Vg ε).timeLockFree_of_uniform ε.2
     (waypoint_gain A b g Δg Vg ε hBounds.2.1) (fun _ _ _ _ => by
       have h := (waypoint_safety A b g Δg Vg ε hBounds).ensures x
         (waypoint_initial_inv hBounds hx) y hy
@@ -1662,7 +1663,7 @@ theorem intersection_verified (A b Vmin : ℝ) (ε : PosReal) (hA : 0 < A) (hb :
       (intersection_initial_inv hx) y hy
     obtain ⟨k, c, ⟨pos, speed, posObs, vObs⟩, t⟩ := y
     exact intersection_safe A b Vmin pos speed posObs vObs hb h
-  continues x hx y hy := (intersection A b Vmin ε hA hb).continues_of_uniform ε.2
+  timeLockFree x hx y hy := (intersection A b Vmin ε hA hb).timeLockFree_of_uniform ε.2
     (intersection_gain A b Vmin ε hA hb) (fun _ _ _ _ => by
       have h := (intersection_safety A b Vmin ε hA hb hVmin).ensures x
         (intersection_initial_inv hx) y hy

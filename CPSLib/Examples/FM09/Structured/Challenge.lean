@@ -47,7 +47,7 @@ def FtrmFarStart (p : ℝ) : Config (TurnRates 2) FtrmAdvisory (xd 2) → Prop
 /-- NTRM, verified with pairwise separation as precondition and postcondition, for a fleet of at
 least two aircraft and a positive protected distance:
 - `safe`: every run from a separated fleet keeps it separated, at every time;
-- `continues`: whatever the pilots and the controller choose on such a run, it can go on past
+- `timeLockFree`: whatever the pilots and the controller choose on such a run, it can go on past
   every time;
 - `nontrivial`: a fleet can be separated, and two aircraft at one place are not. -/
 theorem ntrm_verified (p : ℝ) (hp : 0 < p) (n : ℕ) (hn : 2 ≤ n) :
@@ -65,7 +65,7 @@ courses in opposite directions, at the boundary of far separation and approachin
 cannot fly on freely: whatever the turn rates, the distance shrinks at once and leaves the
 domain. Nor can they negotiate a roundabout: `ConditionC` needs flight paths that meet. -/
 theorem ftrm_stuck (p : ℝ) (hp : 0 < p) :
-    ∃ x, FtrmFarStart p x ∧ ∃ y ∈ SetM.run ((ftrm p).program x), ¬ (ftrm p).Continues y := sorry
+    ∃ x, FtrmFarStart p x ∧ ∃ y ∈ SetM.run ((ftrm p).program x), ¬ (ftrm p).TimeLockFree y := sorry
 
 /-- So no claim about FTRM from the paper's precondition is `Verified`, whatever its
 postcondition. -/

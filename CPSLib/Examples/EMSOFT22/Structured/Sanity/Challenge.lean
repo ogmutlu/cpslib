@@ -61,7 +61,7 @@ theorem conservative_canReach_drive (params : Parameters) (track : Track) (hT : 
     (hal : -params.bmax ≤ al ∧ al < params.amax) :
     (conservative params track hT e).CanReach
       (pre := fun x => Initial (brakeDistConservative params) e x.state)
-      (trigger := fun x => Fits (fun _ v => stopDistConservative params v) e x.state)
+      (condition := fun x => Fits (fun _ v => stopDistConservative params v) e x.state)
       (goal := fun x => x.command = .drive al) := sorry
 
 /-- Whenever on a run the train is stopped, it can hold. -/
@@ -69,7 +69,7 @@ theorem conservative_canReach_hold (params : Parameters) (track : Track) (hT : 0
     (e : ℝ) (hBounds : Bounds params track) (hGradual : GradualTrack params track) :
     (conservative params track hT e).CanReach
       (pre := fun x => Initial (brakeDistConservative params) e x.state)
-      (trigger := fun x => Stopped x.state)
+      (condition := fun x => Stopped x.state)
       (goal := fun x => x.command = .hold) := sorry
 
 /-- Without its stopping-distance test, the conservative controller can drive past `e`. -/
@@ -88,7 +88,7 @@ theorem slope_canReach_drive (params : Parameters) (track : Track) (hT : 0 < par
     (hBounds : TrackBounds params track) (al : ℝ) (hal : -params.bmax ≤ al ∧ al < params.amax) :
     (slope params track hT e).CanReach
       (pre := fun x => Initial (brakeDistConservative params) e x.state)
-      (trigger := fun x => Fits (stopDistSlope params track) e x.state)
+      (condition := fun x => Fits (stopDistSlope params track) e x.state)
       (goal := fun x => x.command = .drive al) := sorry
 
 /-- Whenever on a run the train is stopped, it can hold. -/
@@ -96,7 +96,7 @@ theorem slope_canReach_hold (params : Parameters) (track : Track) (hT : 0 < para
     (hBounds : TrackBounds params track) :
     (slope params track hT e).CanReach
       (pre := fun x => Initial (brakeDistConservative params) e x.state)
-      (trigger := fun x => Stopped x.state)
+      (condition := fun x => Stopped x.state)
       (goal := fun x => x.command = .hold) := sorry
 
 /-- Without its stopping-distance test, the slope-and-curve controller can drive past `e`. -/
@@ -116,7 +116,7 @@ theorem airBrake_canReach_drive (params : Parameters) (track : Track) (hT : 0 < 
     (hal : -params.bmax ≤ al ∧ al < params.amax) :
     (airBrake params track hT e).CanReach
       (pre := fun x => Initial (fun v => brakeDistAir params v 0) e x.state)
-      (trigger := fun x => Fits (stopDistAir params track) e x.state)
+      (condition := fun x => Fits (stopDistAir params track) e x.state)
       (goal := fun x => x.command = .drive al) := sorry
 
 /-- Whenever on a run the train is stopped, it can hold. -/
@@ -124,7 +124,7 @@ theorem airBrake_canReach_hold (params : Parameters) (track : Track) (hT : 0 < p
     (e : ℝ) (hBounds : TrackBounds params track) :
     (airBrake params track hT e).CanReach
       (pre := fun x => Initial (fun v => brakeDistAir params v 0) e x.state)
-      (trigger := fun x => Stopped x.state)
+      (condition := fun x => Stopped x.state)
       (goal := fun x => x.command = .hold) := sorry
 
 /-- Without its stopping-distance test, the air-brake controller can drive past `e`. -/
@@ -143,7 +143,7 @@ theorem taylor_canReach_drive (params : Parameters) (track : Track) (hT : 0 < pa
     (hBounds : TrackBounds params track) (al : ℝ) (hal : -params.bmax ≤ al ∧ al < params.amax) :
     (taylor params track hT e).CanReach
       (pre := fun x => Initial (fun v => brakeDistAir params v 0) e x.state)
-      (trigger := fun x => Fits (stopDistGuardedTaylor params track) e x.state)
+      (condition := fun x => Fits (stopDistGuardedTaylor params track) e x.state)
       (goal := fun x => x.command = .drive al) := sorry
 
 /-- Whenever on a run the train is stopped, it can hold. -/
@@ -151,7 +151,7 @@ theorem taylor_canReach_hold (params : Parameters) (track : Track) (hT : 0 < par
     (hBounds : TrackBounds params track) :
     (taylor params track hT e).CanReach
       (pre := fun x => Initial (fun v => brakeDistAir params v 0) e x.state)
-      (trigger := fun x => Stopped x.state)
+      (condition := fun x => Stopped x.state)
       (goal := fun x => x.command = .hold) := sorry
 
 /-- Without its stopping-distance test, the Taylor controller can drive past `e`. -/
@@ -171,7 +171,7 @@ theorem freight_canReach_drive (freight : Freight) (params : Parameters) (hT : 0
     (hal : -(freight.parameters params).bmax ≤ al ∧ al < (freight.parameters params).amax) :
     (EMSOFT22.Structured.freight freight params hT e).CanReach
       (pre := fun x => Initial (fun v => brakeDistAir (freight.parameters params) v 0) e x.state)
-      (trigger := fun x =>
+      (condition := fun x =>
         Fits (stopDistGuardedTaylor (freight.parameters params) freight.track) e x.state)
       (goal := fun x => x.command = .drive al) := sorry
 
@@ -180,7 +180,7 @@ theorem freight_canReach_hold (freight : Freight) (params : Parameters) (hT : 0 
     (e : ℝ) (hBounds : TrackBounds (freight.parameters params) freight.track) :
     (EMSOFT22.Structured.freight freight params hT e).CanReach
       (pre := fun x => Initial (fun v => brakeDistAir (freight.parameters params) v 0) e x.state)
-      (trigger := fun x => Stopped x.state)
+      (condition := fun x => Stopped x.state)
       (goal := fun x => x.command = .hold) := sorry
 
 /-- Without its stopping-distance test, the freight train's controller can drive past `e`. -/

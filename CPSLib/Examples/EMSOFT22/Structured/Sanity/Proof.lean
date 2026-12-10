@@ -10,10 +10,10 @@ not `Challenge.lean` or `Sanity/Challenge.lean`, and repeats the specifications 
 controllers then only supply facts about their stopping distance at rest.
 
 - Holding (`*_canReach_hold`): a stopped train can always hold, with a flow of length zero. A
-  train at rest far enough before `e` is initial and stopped, so the trigger occurs.
+  train at rest far enough before `e` is initial and stopped, so the condition occurs.
 - Free driving (`*_canReach_drive`): every run keeps `0 ≤ v`, the plant's domain
   (`program_invariant`, `step_domain`). So where the stopping distance fits, the controller drives
-  with `al`, the air brakes are released, and a flow of length zero can start. The trigger occurs
+  with `al`, the air brakes are released, and a flow of length zero can start. The condition occurs
   at rest far enough before `e`, since the stopping distance at rest is bounded wherever the train
   is. The conservative one does not depend on the position. The slope-and-curve one is below it
   (`stopDistSlope_rest`), the air-brake-aware one is below the braking distance from the
@@ -132,7 +132,7 @@ theorem trainModel_canReach_hold (params : Parameters) (track : Track) (hT : 0 <
     (stopDist : ℝ → ℝ → ℝ) (e : ℝ) (brakeDist : ℝ → ℝ) :
     (trainModel params track hT stopDist e).CanReach
       (pre := fun x => Initial brakeDist e x.state)
-      (trigger := fun x => Stopped x.state)
+      (condition := fun x => Stopped x.state)
       (goal := fun x => x.command = .hold) := by
   let m := trainModel params track hT stopDist e
   refine HybridModel.CanReach.of_everywhere (fun y hy => ?_)
@@ -154,7 +154,7 @@ theorem trainModel_canReach_drive (params : Parameters) (track : Track) (hT : 0 
     (hal : -params.bmax ≤ al ∧ al < params.amax) (B : ℝ) (hRest : ∀ p, stopDist p 0 ≤ B) :
     (trainModel params track hT stopDist e).CanReach
       (pre := fun x => Initial brakeDist e x.state)
-      (trigger := fun x => Fits stopDist e x.state)
+      (condition := fun x => Fits stopDist e x.state)
       (goal := fun x => x.command = .drive al) := by
   let m := trainModel params track hT stopDist e
   refine ⟨fun x hx y hy hFits => ?_, ?_⟩
@@ -477,7 +477,7 @@ theorem conservative_canReach_drive (params : Parameters) (track : Track) (hT : 
     (hal : -params.bmax ≤ al ∧ al < params.amax) :
     (conservative params track hT e).CanReach
       (pre := fun x => Initial (brakeDistConservative params) e x.state)
-      (trigger := fun x => Fits (fun _ v => stopDistConservative params v) e x.state)
+      (condition := fun x => Fits (fun _ v => stopDistConservative params v) e x.state)
       (goal := fun x => x.command = .drive al) :=
   trainModel_canReach_drive params track hT _ e _ al hal _ fun _ => le_rfl
 
@@ -486,7 +486,7 @@ theorem conservative_canReach_hold (params : Parameters) (track : Track) (hT : 0
     (e : ℝ) (hBounds : Bounds params track) (hGradual : GradualTrack params track) :
     (conservative params track hT e).CanReach
       (pre := fun x => Initial (brakeDistConservative params) e x.state)
-      (trigger := fun x => Stopped x.state)
+      (condition := fun x => Stopped x.state)
       (goal := fun x => x.command = .hold) :=
   trainModel_canReach_hold params track hT _ e _
 
@@ -507,7 +507,7 @@ theorem slope_canReach_drive (params : Parameters) (track : Track) (hT : 0 < par
     (hBounds : TrackBounds params track) (al : ℝ) (hal : -params.bmax ≤ al ∧ al < params.amax) :
     (slope params track hT e).CanReach
       (pre := fun x => Initial (brakeDistConservative params) e x.state)
-      (trigger := fun x => Fits (stopDistSlope params track) e x.state)
+      (condition := fun x => Fits (stopDistSlope params track) e x.state)
       (goal := fun x => x.command = .drive al) :=
   trainModel_canReach_drive params track hT _ e _ al hal _ (stopDistSlope_rest params track hBounds)
 
@@ -516,7 +516,7 @@ theorem slope_canReach_hold (params : Parameters) (track : Track) (hT : 0 < para
     (hBounds : TrackBounds params track) :
     (slope params track hT e).CanReach
       (pre := fun x => Initial (brakeDistConservative params) e x.state)
-      (trigger := fun x => Stopped x.state)
+      (condition := fun x => Stopped x.state)
       (goal := fun x => x.command = .hold) :=
   trainModel_canReach_hold params track hT _ e _
 
@@ -538,7 +538,7 @@ theorem airBrake_canReach_drive (params : Parameters) (track : Track) (hT : 0 < 
     (hal : -params.bmax ≤ al ∧ al < params.amax) :
     (airBrake params track hT e).CanReach
       (pre := fun x => Initial (fun v => brakeDistAir params v 0) e x.state)
-      (trigger := fun x => Fits (stopDistAir params track) e x.state)
+      (condition := fun x => Fits (stopDistAir params track) e x.state)
       (goal := fun x => x.command = .drive al) :=
   trainModel_canReach_drive params track hT _ e _ al hal _ (stopDistAir_rest params track hBounds)
 
@@ -547,7 +547,7 @@ theorem airBrake_canReach_hold (params : Parameters) (track : Track) (hT : 0 < p
     (e : ℝ) (hBounds : TrackBounds params track) :
     (airBrake params track hT e).CanReach
       (pre := fun x => Initial (fun v => brakeDistAir params v 0) e x.state)
-      (trigger := fun x => Stopped x.state)
+      (condition := fun x => Stopped x.state)
       (goal := fun x => x.command = .hold) :=
   trainModel_canReach_hold params track hT _ e _
 
@@ -568,7 +568,7 @@ theorem taylor_canReach_drive (params : Parameters) (track : Track) (hT : 0 < pa
     (hBounds : TrackBounds params track) (al : ℝ) (hal : -params.bmax ≤ al ∧ al < params.amax) :
     (taylor params track hT e).CanReach
       (pre := fun x => Initial (fun v => brakeDistAir params v 0) e x.state)
-      (trigger := fun x => Fits (stopDistGuardedTaylor params track) e x.state)
+      (condition := fun x => Fits (stopDistGuardedTaylor params track) e x.state)
       (goal := fun x => x.command = .drive al) :=
   trainModel_canReach_drive params track hT _ e _ al hal _ fun p =>
     (stopDistGuardedTaylor_le params track p 0).trans (stopDistAir_rest params track hBounds p)
@@ -578,7 +578,7 @@ theorem taylor_canReach_hold (params : Parameters) (track : Track) (hT : 0 < par
     (hBounds : TrackBounds params track) :
     (taylor params track hT e).CanReach
       (pre := fun x => Initial (fun v => brakeDistAir params v 0) e x.state)
-      (trigger := fun x => Stopped x.state)
+      (condition := fun x => Stopped x.state)
       (goal := fun x => x.command = .hold) :=
   trainModel_canReach_hold params track hT _ e _
 
@@ -600,7 +600,7 @@ theorem freight_canReach_drive (freight : Freight) (params : Parameters) (hT : 0
     (hal : -(freight.parameters params).bmax ≤ al ∧ al < (freight.parameters params).amax) :
     (EMSOFT22.Structured.freight freight params hT e).CanReach
       (pre := fun x => Initial (fun v => brakeDistAir (freight.parameters params) v 0) e x.state)
-      (trigger := fun x =>
+      (condition := fun x =>
         Fits (stopDistGuardedTaylor (freight.parameters params) freight.track) e x.state)
       (goal := fun x => x.command = .drive al) :=
   taylor_canReach_drive (freight.parameters params) freight.track hT e hBounds al hal
@@ -610,7 +610,7 @@ theorem freight_canReach_hold (freight : Freight) (params : Parameters) (hT : 0 
     (e : ℝ) (hBounds : TrackBounds (freight.parameters params) freight.track) :
     (EMSOFT22.Structured.freight freight params hT e).CanReach
       (pre := fun x => Initial (fun v => brakeDistAir (freight.parameters params) v 0) e x.state)
-      (trigger := fun x => Stopped x.state)
+      (condition := fun x => Stopped x.state)
       (goal := fun x => x.command = .hold) :=
   taylor_canReach_hold (freight.parameters params) freight.track hT e hBounds
 

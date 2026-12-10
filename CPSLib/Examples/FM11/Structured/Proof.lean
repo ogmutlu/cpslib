@@ -9,7 +9,7 @@ import CPSLib.Tactic.OdeDeriv
 This file imports the hybrid models and the shared lemmas (`CPSLib.Examples.FM11.Lemmas`), not
 `Challenge.lean`, and proves the four verified claims, each assembled field by field:
 - `llc_verified`: safe following as precondition and postcondition, from `llc_safe`
-  (`SimpleTimeTriggeredModel.Safety`), `llc_continues`, `following_satisfiable` and
+  (`SimpleTimeTriggeredModel.Safety`), `llc_timeLockFree`, `following_satisfiable` and
   `following_falsifiable`.
 - `glc_verified`, `lhc_verified` and `ghc_verified`: safe lanes as precondition; as postcondition
   safe lanes whose cars are safely behind all their successive leaders (`laneSafe_star`).
@@ -366,15 +366,15 @@ theorem llc_safe (A b B : ℝ) (ε : PosReal) (hA : 0 ≤ A) (hb : 0 < b) (hbB :
     (((llc_safety A b B ε hA hb hbB f l).and_domain fun ⟨⟩ _ h ⟨⟩ _ => h).ensures x
       ((following_iff hfl x.state).mp hx) y hy)
 
-/-- Continues: on every run from safe following, whatever is decided, the run can go on past
+/-- TimeLockFree: on every run from safe following, whatever is decided, the run can go on past
 every time. Every decision can be carried out, since the run stays in the plant's domain and a
 flow needs nothing more, and some run gains a full period (`llc_gain`). -/
-theorem llc_continues (A b B : ℝ) (ε : PosReal) (hA : 0 ≤ A) (hb : 0 < b) (hbB : b ≤ B)
+theorem llc_timeLockFree (A b B : ℝ) (ε : PosReal) (hA : 0 ≤ A) (hb : 0 < b) (hbB : b ≤ B)
     {f l : Car} (hfl : f ≠ l) :
     ∀ x, Following b B f l x.state →
       ∀ y ∈ SetM.run ((llc A b B ε hA hb hbB f l).program x),
-        (llc A b B ε hA hb hbB f l).Continues y :=
-  fun x hx y hy => (llc A b B ε hA hb hbB f l).continues_of_uniform ε.2
+        (llc A b B ε hA hb hbB f l).TimeLockFree y :=
+  fun x hx y hy => (llc A b B ε hA hb hbB f l).timeLockFree_of_uniform ε.2
     (llc_gain A b B ε hA hb hbB hfl)
     fun _ _ _ _ => ((following_iff hfl y.state).mp (llc_safe A b B ε hA hb hbB f l x hx y hy)).2
 
@@ -403,8 +403,8 @@ theorem following_falsifiable {b B : ℝ} {f l : Car} (hfl : f ≠ l) :
 
 /-- FM11's local lane control, verified with safe following as precondition and postcondition:
 - `safe`: every run from safe following keeps it (`llc_safe`);
-- `continues`: whatever is decided on such a run, it can go on past every time
-  (`llc_continues`);
+- `timeLockFree`: whatever is decided on such a run, it can go on past every time
+  (`llc_timeLockFree`);
 - `nontrivial`: safe following can hold (`following_satisfiable`) and can fail
   (`following_falsifiable`). -/
 theorem llc_verified (A b B : ℝ) (ε : PosReal) (hA : 0 ≤ A) (hb : 0 < b) (hbB : b ≤ B)
@@ -413,7 +413,7 @@ theorem llc_verified (A b B : ℝ) (ε : PosReal) (hA : 0 ≤ A) (hb : 0 < b) (h
       (pre := fun x => Following b B f l x.state)
       (post := fun x => Following b B f l x.state) where
   safe := llc_safe A b B ε hA hb hbB f l
-  continues := llc_continues A b B ε hA hb hbB hfl
+  timeLockFree := llc_timeLockFree A b B ε hA hb hbB hfl
   nontrivial :=
     let ⟨s, hs⟩ := following_satisfiable (b := b) (B := B) hfl
     let ⟨s', hs'⟩ := following_falsifiable (b := b) (B := B) hfl
@@ -713,11 +713,11 @@ theorem glc_verified (A b B : ℝ) (ε : PosReal) (hA : 0 ≤ A) (hb : 0 < b) (h
     have hLane : LaneSafe cars b B x' v' :=
       (glc_safety A b B ε hA hb hbB cars).ensures ⟨k, c, (x, v), t⟩ hSafe _ hy
     exact ⟨hLane, laneSafe_star cars b B hb hbB x' v' hLane⟩
-  continues := by
+  timeLockFree := by
     rintro ⟨k, c, ⟨x, v⟩, t⟩ hSafe y hy
     have hSafe' := (glc_safety A b B ε hA hb hbB cars).ensures ⟨k, c, (x, v), t⟩ hSafe y hy
     obtain ⟨k', c', ⟨x', v'⟩, t'⟩ := y
-    refine (glc A b B ε hbB cars).continues_of_uniform ε.2
+    refine (glc A b B ε hbB cars).timeLockFree_of_uniform ε.2
       (brakeAll_gain _ (hb.trans_le hbB) (fun _ _ _ => rfl) (glc_brake A b B ε hbB cars))
       fun _ hk _ _ => ?_
     obtain rfl := Set.mem_singleton_iff.mp hk
@@ -784,11 +784,11 @@ theorem lhc_verified (A b B : ℝ) (ε : PosReal) (hA : 0 ≤ A) (hb : 0 < b) (h
     have hLane : LaneSafe k' b B x' v' :=
       (lhc_safety A b B ε hA hb hbB).ensures ⟨k, c, (x, v), t⟩ hSafe _ hy
     exact ⟨hLane, laneSafe_star k' b B hb hbB x' v' hLane⟩
-  continues := by
+  timeLockFree := by
     rintro ⟨k, c, ⟨x, v⟩, t⟩ hSafe y hy
     have hSafe' := (lhc_safety A b B ε hA hb hbB).ensures ⟨k, c, (x, v), t⟩ hSafe y hy
     obtain ⟨k', c', ⟨x', v'⟩, t'⟩ := y
-    refine (lhc A b B ε hbB).continues_of_uniform ε.2
+    refine (lhc A b B ε hbB).timeLockFree_of_uniform ε.2
       (brakeAll_gain _ (hb.trans_le hbB) (fun _ _ _ => rfl) (lhc_brake A b B ε hbB))
       fun cars' hUpd _ _ => ?_
     exact ((lhcUpdate'.spec b B k' x' v').le_wp ⟨⟨hb, hbB⟩, hSafe'⟩ cars' hUpd).1
@@ -850,11 +850,11 @@ theorem ghc_brake (A b B : ℝ) (ε : PosReal) (hbB : b ≤ B) (lanes : Finset L
 past every time: the environment keeps every lane safe, so every car it admits drives forward
 and every decision can be carried out, and from every state of the domain some run gains a full
 period (`brakeAll_gain`). -/
-theorem ghc_continues (A b B : ℝ) (ε : PosReal) (hb : 0 < b) (hbB : b ≤ B)
+theorem ghc_timeLockFree (A b B : ℝ) (ε : PosReal) (hb : 0 < b) (hbB : b ≤ B)
     (lanes : Finset Lane) :
-    ∀ x, SafeHighway b B lanes x.context x.state → (ghc A b B ε hbB lanes).Continues x := by
+    ∀ x, SafeHighway b B lanes x.context x.state → (ghc A b B ε hbB lanes).TimeLockFree x := by
   rintro ⟨cars, u, ⟨x, v⟩, t⟩ hSafe
-  refine (ghc A b B ε hbB lanes).continues_of_uniform ε.2
+  refine (ghc A b B ε hbB lanes).timeLockFree_of_uniform ε.2
     (brakeAll_gain _ (hb.trans_le hbB) (fun _ _ _ => rfl) (ghc_brake A b B ε hbB lanes))
     fun cars' hUpd _ _ i hi => ?_
   obtain ⟨l, hl, hil⟩ := Finset.mem_biUnion.mp hi
@@ -865,8 +865,8 @@ theorem ghc_continues (A b B : ℝ) (ε : PosReal) (hb : 0 < b) (hbB : b ≤ B)
 /-- Global highway control, verified from a safe highway:
 - `safe`: every run from a safe highway keeps every lane safe (`ghc_safe`), so in every lane each
   car is safely behind all its successive leaders (`laneSafe_star`);
-- `continues`: whatever is decided on such a run, it can go on past every time
-  (`ghc_continues`);
+- `timeLockFree`: whatever is decided on such a run, it can go on past every time
+  (`ghc_timeLockFree`);
 - `nontrivial`: an empty highway is safe, and a car driving backwards in some lane is not. -/
 theorem ghc_verified (A b B : ℝ) (ε : PosReal) (hA : 0 ≤ A) (hb : 0 < b) (hbB : b ≤ B)
     {lanes : Finset Lane} (hLanes : lanes.Nonempty) :
@@ -877,8 +877,8 @@ theorem ghc_verified (A b B : ℝ) (ε : PosReal) (hA : 0 ≤ A) (hb : 0 < b) (h
     obtain ⟨cars, _, ⟨x', v'⟩, _⟩ := y
     have hLane : LaneSafe (cars l) b B x' v' := ghc_safe A b B ε hA hb hbB lanes x hx _ hy l hl
     exact ⟨hLane, laneSafe_star (cars l) b B hb hbB x' v' hLane⟩
-  continues x hx y hy :=
-    ghc_continues A b B ε hb hbB lanes y (ghc_safe A b B ε hA hb hbB lanes x hx y hy)
+  timeLockFree x hx y hy :=
+    ghc_timeLockFree A b B ε hb hbB lanes y (ghc_safe A b B ε hA hb hbB lanes x hx y hy)
   nontrivial := by
     obtain ⟨l, hl⟩ := hLanes
     refine ⟨⟨fun _ => ∅, fun _ => 0, (fun _ => 0, fun _ => 0), 0⟩,

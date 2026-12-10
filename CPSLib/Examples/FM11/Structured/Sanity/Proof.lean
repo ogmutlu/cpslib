@@ -11,13 +11,13 @@ of `Sanity/Challenge.lean` for each of the four models.
   `glc_safety`, `lhc_safety`, `ghc_safe`), so every car drives forward, and a cycle with a flow
   of length `0` takes any command of the controller (`reaches_of_controller`). The controller may
   let the car accelerate with the given value behind the leader where it passes `Safe_ε`
-  (`mem_ctrlCar_accelerate`) and brake every other moving car (`accelerateOne`). The trigger
+  (`mem_ctrlCar_accelerate`) and brake every other moving car (`accelerateOne`). The condition
   holds at the start of a run: the car stopped far behind every other stopped car
   (`farBehind`), in a lane of at least two cars. Models 3 and 4 choose that lane as `{i, i + 1}`,
   Model 4 in every lane of the highway.
 - Staying stopped (`*_canReach_stay`): the same cycle with the command that brakes every moving
   car (`brake_mem_laneController`, `brake_mem_ghcController`), which gives a stopped car `0`. The
-  trigger holds at the start of a run in a lane of stopped cars, or in an empty one.
+  condition holds at the start of a run in a lane of stopped cars, or in an empty one.
 - The test is needed (`*_testNeeded`): the controller without the test makes every decision of
   the model's controller (`laneController_subset`, `ghcController_subset`). It also lets a
   follower at `0` with speed `2bε` keep its speed behind a leader stopped at `3bε²`, while every
@@ -430,13 +430,13 @@ theorem llc_canReach_accelerate (A b B : ℝ) (ε : PosReal) (hA : 0 ≤ A) (hb 
     (hbB : b ≤ B) {f l : Car} (hfl : f ≠ l) (af : ℝ) (haf : -B ≤ af ∧ af ≤ A) :
     (llc A b B ε hA hb hbB f l).CanReach
       (pre := fun x => Following b B f l x.state)
-      (trigger := fun x => PassesSafe A b B ε f l x.state)
+      (condition := fun x => PassesSafe A b B ε f l x.state)
       (goal := fun x => x.command f = af) := by
   have hB : 0 < B := hb.trans_le hbB
-  refine ⟨fun x₀ hx₀ y hy hTrigger => ?_, ?_⟩
+  refine ⟨fun x₀ hx₀ y hy hCondition => ?_, ?_⟩
   · have hDom := ((following_iff hfl y.state).mp (llc_safe A b B ε hA hb hbB f l x₀ hx₀ y hy)).2
     obtain ⟨⟨⟩, u, ⟨x, v⟩, t⟩ := y
-    have hSafe : Safe_ε A b B ε x v f l := hTrigger
+    have hSafe : Safe_ε A b B ε x v f l := hCondition
     let a : Accel := Function.update (Function.update u l 0) f af
     have ha : a ∈ SetM.run ((llc A b B ε hA hb hbB f l).controller () u (x, v) t) := by
       setm_mem
@@ -452,13 +452,13 @@ theorem llc_canReach_stay (A b B : ℝ) (ε : PosReal) (hA : 0 ≤ A) (hb : 0 < 
     {f l : Car} (hfl : f ≠ l) :
     (llc A b B ε hA hb hbB f l).CanReach
       (pre := fun x => Following b B f l x.state)
-      (trigger := fun x => Stopped f x.state)
+      (condition := fun x => Stopped f x.state)
       (goal := fun x => x.command f = 0) := by
   have hB : 0 < B := hb.trans_le hbB
-  refine ⟨fun x₀ hx₀ y hy hTrigger => ?_, ?_⟩
+  refine ⟨fun x₀ hx₀ y hy hCondition => ?_, ?_⟩
   · have hDom := ((following_iff hfl y.state).mp (llc_safe A b B ε hA hb hbB f l x₀ hx₀ y hy)).2
     obtain ⟨⟨⟩, u, ⟨x, v⟩, t⟩ := y
-    have hvf : v f = 0 := hTrigger
+    have hvf : v f = 0 := hCondition
     let a : Accel := Function.update (Function.update u l 0) f 0
     have ha : a ∈ SetM.run ((llc A b B ε hA hb hbB f l).controller () u (x, v) t) := by
       setm_mem
@@ -545,7 +545,7 @@ theorem glc_canReach_accelerate (A b B : ℝ) (ε : PosReal) (hA : 0 ≤ A) (hb 
     (ai : ℝ) (hai : -B ≤ ai ∧ ai ≤ A) :
     (glc A b B ε hbB cars).CanReach
       (pre := fun x => SafeLane b B cars x.state)
-      (trigger := fun x => MayAccelerate A b B ε cars i x.state)
+      (condition := fun x => MayAccelerate A b B ε cars i x.state)
       (goal := fun x => x.command i = ai) := by
   refine ⟨?_, ?_⟩
   · rintro ⟨k₀, u₀, ⟨x₀, v₀⟩, t₀⟩ hx₀ ⟨k, u, ⟨x, v⟩, t⟩ hy hMay
@@ -564,7 +564,7 @@ theorem glc_canReach_stay (A b B : ℝ) (ε : PosReal) (hA : 0 ≤ A) (hb : 0 < 
     {cars : Finset Car} (hCars : cars.Nonempty) (i : Car) :
     (glc A b B ε hbB cars).CanReach
       (pre := fun x => SafeLane b B cars x.state)
-      (trigger := fun x => Stopped i x.state)
+      (condition := fun x => Stopped i x.state)
       (goal := fun x => x.command i = 0) := by
   refine ⟨?_, ?_⟩
   · rintro ⟨k₀, u₀, ⟨x₀, v₀⟩, t₀⟩ hx₀ ⟨k, u, ⟨x, v⟩, t⟩ hy hStop
@@ -616,7 +616,7 @@ theorem lhc_canReach_accelerate (A b B : ℝ) (ε : PosReal) (hA : 0 ≤ A) (hb 
     (hbB : b ≤ B) (i : Car) (ai : ℝ) (hai : -B ≤ ai ∧ ai ≤ A) :
     (lhc A b B ε hbB).CanReach
       (pre := fun x => SafeLane b B x.context x.state)
-      (trigger := fun x => MayAccelerate A b B ε x.context i x.state)
+      (condition := fun x => MayAccelerate A b B ε x.context i x.state)
       (goal := fun x => x.command i = ai) := by
   refine ⟨?_, ?_⟩
   · rintro ⟨k₀, u₀, ⟨x₀, v₀⟩, t₀⟩ hx₀ ⟨k, u, ⟨x, v⟩, t⟩ hy hMay
@@ -639,7 +639,7 @@ theorem lhc_canReach_stay (A b B : ℝ) (ε : PosReal) (hA : 0 ≤ A) (hb : 0 < 
     (i : Car) :
     (lhc A b B ε hbB).CanReach
       (pre := fun x => SafeLane b B x.context x.state)
-      (trigger := fun x => Stopped i x.state)
+      (condition := fun x => Stopped i x.state)
       (goal := fun x => x.command i = 0) := by
   refine ⟨?_, ?_⟩
   · rintro ⟨k₀, u₀, ⟨x₀, v₀⟩, t₀⟩ hx₀ ⟨k, u, ⟨x, v⟩, t⟩ hy hStop
@@ -692,7 +692,7 @@ theorem ghc_canReach_accelerate (A b B : ℝ) (ε : PosReal) (hA : 0 ≤ A) (hb 
     (hai : -B ≤ ai ∧ ai ≤ A) :
     (ghc A b B ε hbB lanes).CanReach
       (pre := fun x => SafeHighway b B lanes x.context x.state)
-      (trigger := MayAccelerateEverywhere A b B ε lanes i)
+      (condition := MayAccelerateEverywhere A b B ε lanes i)
       (goal := fun x => x.command i = ai) := by
   refine ⟨?_, ?_⟩
   · rintro x₀ hx₀ ⟨k, u, ⟨x, v⟩, t⟩ hy ⟨hiAct, hMay⟩
@@ -730,7 +730,7 @@ theorem ghc_canReach_stay (A b B : ℝ) (ε : PosReal) (hA : 0 ≤ A) (hb : 0 < 
     {lanes : Finset Lane} (hLanes : lanes.Nonempty) (i : Car) :
     (ghc A b B ε hbB lanes).CanReach
       (pre := fun x => SafeHighway b B lanes x.context x.state)
-      (trigger := fun x => Stopped i x.state)
+      (condition := fun x => Stopped i x.state)
       (goal := fun x => x.command i = 0) := by
   refine ⟨?_, ?_⟩
   · rintro x₀ hx₀ ⟨k, u, ⟨x, v⟩, t⟩ hy hStop

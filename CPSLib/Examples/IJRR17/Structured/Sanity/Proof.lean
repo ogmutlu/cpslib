@@ -155,7 +155,7 @@ robot can still go on to the waypoint region. -/
 theorem waypoint_canReach (A b g Δg Vg : ℝ) (ε : PosReal) (hBounds : WaypointBounds A b ε Δg Vg) :
     (waypoint A b g Δg Vg ε).CanReach
       (pre := fun x => BeforeWaypoint g Δg x.state)
-      (trigger := fun _ => True)
+      (condition := fun _ => True)
       (goal := fun x => PastNearBoundary g Δg x.state) where
   reaches x hx y hy _ := by
     obtain ⟨hA, hb, hε, hVg, hΔg⟩ := hBounds
@@ -337,7 +337,7 @@ theorem intersection_canReach (A b Vmin : ℝ) (ε : PosReal) (hA : 0 < A) (hb :
     (hVmin : 0 < Vmin) :
     (intersection A b Vmin ε hA hb).CanReach
       (pre := fun x => BeforeCrossing Vmin x.state)
-      (trigger := fun _ => True)
+      (condition := fun _ => True)
       (goal := fun x => Crossed x.state) where
   reaches x hx y hy _ := by
     have h := (intersection_safety A b Vmin ε hA hb hVmin).ensures x

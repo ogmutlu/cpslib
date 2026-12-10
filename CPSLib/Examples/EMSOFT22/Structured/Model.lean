@@ -38,7 +38,7 @@ Differences from the paper's models (`Direct/Model.lean`):
 - A stopped train can hold (`.hold`). The paper assumes informally that a stopped train stays
   stopped. Without the decision a train standing before `e`, closer than its stopping distance
   at standstill, could only brake, and braking at `v = 0` has no flow of positive length: time
-  could not pass, and no claim would be `Verified`, as it requires `Continues`.
+  could not pass, and no claim would be `Verified`, as it requires `TimeLockFree`.
 -/
 
 open CPSLib

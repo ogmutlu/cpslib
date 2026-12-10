@@ -21,7 +21,7 @@ preservation lemmas then carry the safe region from the start of a flow to every
     by `alo` (Model 2: `max alo (-ad)`), which follows the advisory forever;
   - Model 3: from every configuration, the pilot accelerates towards the lower target and holds
     there (`belowLower`);
-  - Model 5: from every configuration in its region (`continues_of_invariant`). Before the end of
+  - Model 5: from every configuration in its region (`timeLockFree_of_invariant`). Before the end of
     the horizon the pilot follows the advisory to its end (`horizonRank`). At the end ACAS X
     displays the escape, which is safe forever there (`escape_at_end`) and safeable because its
     own strengthening is at least as fast (`escapeAdvisory_safeable`), and the pilot follows it
@@ -223,12 +223,12 @@ theorem immediate_gain (rp hp rv alo : ℝ) :
   exact ⟨_, (immediateModel rp hp rv alo).mem_program_step
     ((immediateModel rp hp rv alo).mem_program_self _) hStep, le_rfl⟩
 
-theorem immediate_continues (rp hp rv alo : ℝ) :
+theorem immediate_timeLockFree (rp hp rv alo : ℝ) :
     ∀ x : Config Unit (Command Advisory) Encounter,
       ∀ y ∈ SetM.run ((immediateModel rp hp rv alo).program x),
-        (immediateModel rp hp rv alo).Continues y := by
+        (immediateModel rp hp rv alo).TimeLockFree y := by
   intro x y _
-  refine (immediateModel rp hp rv alo).continues_of_uniform one_pos
+  refine (immediateModel rp hp rv alo).timeLockFree_of_uniform one_pos
     (immediate_gain rp hp rv alo) ?_
   refine (immediateModel rp hp rv alo).ready_of_no_interrupt rfl fun k _ c hc => ?_
   rw [TriggeredModel.flow_nonempty_iff]
@@ -378,12 +378,12 @@ theorem twoSided_gain (rp hp rv alo aup : ℝ) (haup : alo ≤ aup) (halo : 0 < 
     rw [hBelow, hAt]
     exact zero_lt_one
 
-theorem twoSided_continues (rp hp rv alo aup : ℝ) (haup : alo ≤ aup) (halo : 0 < alo) :
+theorem twoSided_timeLockFree (rp hp rv alo aup : ℝ) (haup : alo ≤ aup) (halo : 0 < alo) :
     ∀ x : Config Unit (Command ConsistentAdvisory) Encounter,
       ∀ y ∈ SetM.run ((twoSidedModel rp hp rv alo aup haup).program x),
-        (twoSidedModel rp hp rv alo aup haup).Continues y := by
+        (twoSidedModel rp hp rv alo aup haup).TimeLockFree y := by
   intro x y _
-  refine (twoSidedModel rp hp rv alo aup haup).continues_of_uniform one_pos
+  refine (twoSidedModel rp hp rv alo aup haup).timeLockFree_of_uniform one_pos
     (twoSided_gain rp hp rv alo aup haup halo) ?_
   refine (twoSidedModel rp hp rv alo aup haup).ready_of_no_interrupt rfl fun k _ c hc => ?_
   rw [TriggeredModel.flow_nonempty_iff]
@@ -817,16 +817,16 @@ theorem safeable_gain (rp hp rv alo aup : ℝ) (haup : alo ≤ aup) (duration : 
 
 /-- Every run of Model 5 from its region continues: every decision can start its flow, and
 from every configuration in the region a run gains a whole horizon. -/
-theorem safeable_continues (rp hp rv alo aup : ℝ) (haup : alo ≤ aup) (duration : Duration)
+theorem safeable_timeLockFree (rp hp rv alo aup : ℝ) (haup : alo ≤ aup) (duration : Duration)
     (escape : EscapeSpeeds) (hBounds : Bounds rp hp rv alo) (hDuration : 0 < duration.val)
     (hEscape : escape.reverse ≤ escape.strengthen) :
     ∀ x, SafeableRegion rp hp rv alo aup duration escape x.command.advisory x.state →
       ∀ y ∈ SetM.run ((safeableModel rp hp rv alo aup haup duration escape).program x),
-        (safeableModel rp hp rv alo aup haup duration escape).Continues y := by
+        (safeableModel rp hp rv alo aup haup duration escape).TimeLockFree y := by
   intro x hx y hy
   have safety := safeable_safety rp hp rv alo aup haup duration escape hBounds
   have hRegion := safety.ensures x hx y hy
-  refine (safeableModel rp hp rv alo aup haup duration escape).continues_of_invariant
+  refine (safeableModel rp hp rv alo aup haup duration escape).timeLockFree_of_invariant
     (fun x => SafeableRegion rp hp rv alo aup duration escape x.command.advisory x.state)
     safety.step hDuration ?_ hRegion ?_
   · exact (safeableModel rp hp rv alo aup haup duration escape).gain_of_rank_within _
@@ -1009,12 +1009,12 @@ theorem delayed_gain (rp hp rv alo ad δ : ℝ) (ε : PosReal) :
   exact ⟨_, (delayedModel rp hp rv alo ad δ ε).mem_program_step
     ((delayedModel rp hp rv alo ad δ ε).mem_program_self _) hStep, le_rfl⟩
 
-theorem delayed_continues (rp hp rv alo ad δ : ℝ) (ε : PosReal) :
+theorem delayed_timeLockFree (rp hp rv alo ad δ : ℝ) (ε : PosReal) :
     ∀ x : Config Unit DelayedCommand DelayedEncounter,
       ∀ y ∈ SetM.run ((delayedModel rp hp rv alo ad δ ε).program x),
-        (delayedModel rp hp rv alo ad δ ε).Continues y := by
+        (delayedModel rp hp rv alo ad δ ε).TimeLockFree y := by
   intro x y _
-  refine (delayedModel rp hp rv alo ad δ ε).continues_of_uniform ε.2
+  refine (delayedModel rp hp rv alo ad δ ε).timeLockFree_of_uniform ε.2
     (delayed_gain rp hp rv alo ad δ ε) ?_
   refine (delayedModel rp hp rv alo ad δ ε).ready_of_no_interrupt rfl fun k _ c hc => ?_
   rw [TriggeredModel.flow_nonempty_iff]
@@ -1064,7 +1064,7 @@ theorem immediate_verified (rp hp rv alo : ℝ) (hBounds : Bounds rp hp rv alo) 
       (post := fun x =>
         NoNMAC rp hp x.state ∧ x.command.advisory.LoSafeFor x.state rp hp rv alo) where
   safe := immediate_safe rp hp rv alo hBounds
-  continues x _ := immediate_continues rp hp rv alo x
+  timeLockFree x _ := immediate_timeLockFree rp hp rv alo x
   nontrivial := ⟨⟨(), ⟨⟨.up, 0⟩, 0⟩, receding rp, 0⟩, ⟨(), ⟨⟨.up, 0⟩, 0⟩, collision, 0⟩,
     loSafeFor_receding hBounds _, fun h => collision_nmac hBounds h.1⟩
 
@@ -1073,7 +1073,7 @@ theorem delayed_verified (rp hp rv alo ad δ : ℝ) (ε : PosReal) (hBounds : Bo
       (pre := fun x => DelayedRegion rp hp rv alo ad x.command.advisory x.state)
       (post := fun x => DelayedSafe rp hp rv alo ad x.command.advisory x.state) where
   safe := delayed_safe rp hp rv alo ad δ ε hBounds
-  continues x _ := delayed_continues rp hp rv alo ad δ ε x
+  timeLockFree x _ := delayed_timeLockFree rp hp rv alo ad δ ε x
   nontrivial := by
     refine ⟨⟨(), ⟨⟨⟨.up, 0⟩, 0⟩, 0⟩, ⟨receding rp, 0⟩, 0⟩,
       ⟨(), ⟨⟨⟨.up, 0⟩, 0⟩, 0⟩, ⟨collision, 0⟩, 0⟩, ?_, fun h => collision_nmac hBounds h.1⟩
@@ -1088,7 +1088,7 @@ theorem twoSided_verified (rp hp rv alo aup : ℝ) (haup : alo ≤ aup)
       (pre := fun x => x.command.advisory.SafeFor x.state rp hp rv alo aup)
       (post := fun x => NoNMAC rp hp x.state) where
   safe := twoSided_safe rp hp rv alo aup haup hBounds
-  continues x _ := twoSided_continues rp hp rv alo aup haup hBounds.2.2.2 x
+  timeLockFree x _ := twoSided_timeLockFree rp hp rv alo aup haup hBounds.2.2.2 x
   nontrivial := ⟨⟨(), ⟨⟨⟨.up, 0, 0⟩, le_rfl⟩, 0⟩, receding rp, 0⟩,
     ⟨(), ⟨⟨⟨.up, 0, 0⟩, le_rfl⟩, 0⟩, collision, 0⟩,
     Or.inl (loSafeFor_receding hBounds _), collision_nmac hBounds⟩
@@ -1101,7 +1101,8 @@ theorem safeable_verified (rp hp rv alo aup : ℝ) (haup : alo ≤ aup) (duratio
       (post := fun x =>
         SafeableSafe rp hp rv alo aup duration escape x.command.advisory x.state) where
   safe := safeable_safe rp hp rv alo aup haup duration escape hBounds
-  continues := safeable_continues rp hp rv alo aup haup duration escape hBounds hDuration hEscape
+  timeLockFree :=
+    safeable_timeLockFree rp hp rv alo aup haup duration escape hBounds hDuration hEscape
   nontrivial := ⟨⟨(), ⟨⟨⟨⟨.up, 0, 0⟩, le_rfl⟩, 0⟩, 0⟩, ⟨receding rp, 0⟩, 0⟩,
     ⟨(), ⟨⟨⟨⟨.up, 0, 0⟩, le_rfl⟩, 0⟩, 0⟩, ⟨collision, 0⟩, 0⟩,
     ⟨duration.2, safeableFor_receding hBounds _ duration _ _⟩,

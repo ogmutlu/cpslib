@@ -11,7 +11,7 @@ This file imports the hybrid models and the shared lemmas (`CPSLib.Examples.EMSO
 not `Challenge.lean`, and proves the five verified claims: the controllers are safe
 (`conservative_safe` and the others, with the invariants of `Direct/Proof.lean`, proved through
 `SimpleTimeTriggeredModel.Safety`), and runs continue on a track with gradual changes
-(`trainModel_continues`).
+(`trainModel_timeLockFree`).
 -/
 
 open CPSLib Std.WP
@@ -970,12 +970,12 @@ private theorem gain_period (params : Parameters) (track : Track) (hT : 0 < para
     simp [hStop, hStopped]
 
 /-- Every run from an initial state continues, on a track with gradual changes. -/
-theorem trainModel_continues (params : Parameters) (track : Track) (hT : 0 < params.T)
+theorem trainModel_timeLockFree (params : Parameters) (track : Track) (hT : 0 < params.T)
     (stopDist : ℝ → ℝ → ℝ) (e : ℝ) (brakeDist : ℝ → ℝ) (hB : Bounds params track)
     (hG : GradualTrack params track) :
     ∀ x : Config Unit Decision TrainState, Initial brakeDist e x.state →
       ∀ y ∈ SetM.run ((trainModel params track hT stopDist e).program x),
-        (trainModel params track hT stopDist e).Continues y := by
+        (trainModel params track hT stopDist e).TimeLockFree y := by
   intro x hx y hy
   let m := trainModel params track hT stopDist e
   have hStart : (trainPlant params track).domain x.context x.state := by
@@ -984,7 +984,7 @@ theorem trainModel_continues (params : Parameters) (track : Track) (hT : 0 < par
   have hDomain := m.program_invariant
     (fun z => (trainPlant params track).domain z.context z.state)
     (fun z _ => m.step_domain z) x hStart y hy
-  refine m.continues_of_uniform hT (gain_period params track hT stopDist e hB hG) ?_
+  refine m.timeLockFree_of_uniform hT (gain_period params track hT stopDist e hB hG) ?_
   intro k _ c _
   obtain ⟨k', c', ⟨p, v, ab⟩, t⟩ := y
   cases c <;> exact hDomain
@@ -1008,7 +1008,7 @@ theorem conservative_verified (params : Parameters) (track : Track) (hT : 0 < pa
       (pre := fun x => Initial (brakeDistConservative params) e x.state)
       (post := fun x => WithinAuthority e x.state) where
   safe := conservative_safe params track hT e hBounds
-  continues := trainModel_continues params track hT _ e _ hBounds hGradual
+  timeLockFree := trainModel_timeLockFree params track hT _ e _ hBounds hGradual
   nontrivial := initial_and_beyond _ e
 
 /-- Theorem V.1 as a verified claim. -/
@@ -1018,9 +1018,9 @@ theorem slope_verified (params : Parameters) (track : Track) (hT : 0 < params.T)
       (pre := fun x => Initial (brakeDistConservative params) e x.state)
       (post := fun x => WithinAuthority e x.state) where
   safe := slope_safe params track hT e hBounds
-  continues := by
+  timeLockFree := by
     obtain ⟨hB, -, -, -, -, -, -, hGradual⟩ := hBounds
-    exact trainModel_continues params track hT _ e _ hB hGradual
+    exact trainModel_timeLockFree params track hT _ e _ hB hGradual
   nontrivial := initial_and_beyond _ e
 
 /-- Theorem V.2 with Model 2's dynamics as a verified claim. -/
@@ -1030,9 +1030,9 @@ theorem airBrake_verified (params : Parameters) (track : Track) (hT : 0 < params
       (pre := fun x => Initial (fun v => brakeDistAir params v 0) e x.state)
       (post := fun x => WithinAuthority e x.state) where
   safe := airBrake_safe params track hT e hBounds
-  continues := by
+  timeLockFree := by
     obtain ⟨hB, -, -, -, -, -, -, hGradual⟩ := hBounds
-    exact trainModel_continues params track hT _ e _ hB hGradual
+    exact trainModel_timeLockFree params track hT _ e _ hB hGradual
   nontrivial := initial_and_beyond _ e
 
 /-- Theorem V.3 with Model 2's dynamics as a verified claim. -/
@@ -1042,9 +1042,9 @@ theorem taylor_verified (params : Parameters) (track : Track) (hT : 0 < params.T
       (pre := fun x => Initial (fun v => brakeDistAir params v 0) e x.state)
       (post := fun x => WithinAuthority e x.state) where
   safe := taylor_safe params track hT e hBounds
-  continues := by
+  timeLockFree := by
     obtain ⟨hB, -, -, -, -, -, -, hGradual⟩ := hBounds
-    exact trainModel_continues params track hT _ e _ hB hGradual
+    exact trainModel_timeLockFree params track hT _ e _ hB hGradual
   nontrivial := initial_and_beyond _ e
 
 /-- Corollary VI.1 as a verified claim. -/
@@ -1054,9 +1054,9 @@ theorem freight_verified (freight : Freight) (params : Parameters) (hT : 0 < par
       (pre := fun x => Initial (fun v => brakeDistAir (freight.parameters params) v 0) e x.state)
       (post := fun x => WithinAuthority e x.state) where
   safe := freight_safe freight params hT e hBounds
-  continues := by
+  timeLockFree := by
     obtain ⟨hB, -, -, -, -, -, -, hGradual⟩ := hBounds
-    exact trainModel_continues (freight.parameters params) freight.track hT _ e _ hB hGradual
+    exact trainModel_timeLockFree (freight.parameters params) freight.track hT _ e _ hB hGradual
   nontrivial := initial_and_beyond _ e
 
 end

@@ -121,7 +121,7 @@ theorem immediate_canReach_display (rp hp rv alo : ℝ) (hBounds : Bounds rp hp 
     (advisory : Advisory) :
     (immediateModel rp hp rv alo).CanReach
       (pre := fun x => x.command.advisory.LoSafeFor x.state rp hp rv alo)
-      (trigger := fun x => advisory.LoSafeFor x.state rp hp rv alo)
+      (condition := fun x => advisory.LoSafeFor x.state rp hp rv alo)
       (goal := fun x => x.command.advisory = advisory) := by
   refine HybridModel.CanReach.of_everywhere (fun y hy => ?_)
     ⟨⟨(), ⟨advisory, 0⟩, receding rp, 0⟩, loSafeFor_receding hBounds _, _,
@@ -140,7 +140,7 @@ theorem delayed_canReach_display (rp hp rv alo ad δ : ℝ) (ε : PosReal)
     (hDelay : delay = δ ∨ delay = δ + ε) :
     (delayedModel rp hp rv alo ad δ ε).CanReach
       (pre := fun x => DelayedRegion rp hp rv alo ad x.command.advisory x.state)
-      (trigger := fun x => DelayedTest rp hp rv alo ad delay advisory x.state)
+      (condition := fun x => DelayedTest rp hp rv alo ad delay advisory x.state)
       (goal := fun x => x.command.advisory = advisory ∧ x.command.delay = delay) := by
   refine HybridModel.CanReach.of_everywhere (fun y hy => ?_)
     ⟨⟨(), ⟨⟨advisory, 0⟩, 0⟩, ⟨receding rp, delay⟩, 0⟩, delayedSafeFor_receding hBounds _ _ _,
@@ -163,7 +163,7 @@ theorem twoSided_canReach_display (rp hp rv alo aup : ℝ) (haup : alo ≤ aup)
     (hBounds : Bounds rp hp rv alo) (advisory : ConsistentAdvisory) :
     (twoSidedModel rp hp rv alo aup haup).CanReach
       (pre := fun x => x.command.advisory.SafeFor x.state rp hp rv alo aup)
-      (trigger := fun x => advisory.SafeFor x.state rp hp rv alo aup)
+      (condition := fun x => advisory.SafeFor x.state rp hp rv alo aup)
       (goal := fun x => x.command.advisory = advisory) := by
   refine HybridModel.CanReach.of_everywhere (fun y hy => ?_)
     ⟨⟨(), ⟨advisory, 0⟩, receding rp, 0⟩, Or.inl (loSafeFor_receding hBounds _), _,
@@ -182,7 +182,7 @@ theorem bounded_canReach_display (rp hp rv alo aup : ℝ) (haup : alo ≤ aup)
     (limit : TimeHorizon) (hBounds : Bounds rp hp rv alo) (advisory : ConsistentAdvisory) :
     (boundedModel rp hp rv alo aup haup limit).CanReach
       (pre := fun x => BoundedRegion rp hp rv alo aup limit x.command.advisory x.state)
-      (trigger := fun x => BoundedTest rp hp rv alo aup limit advisory x.state)
+      (condition := fun x => BoundedTest rp hp rv alo aup limit advisory x.state)
       (goal := fun x => x.command.advisory = advisory ∧ x.command.clock = 0) := by
   have hSafe : advisory.SafeForWithin (receding rp) rp hp rv alo aup limit 0 :=
     Or.inl (loSafeForWithin_of_loSafeFor _ _ (loSafeFor_receding hBounds _))
@@ -207,7 +207,7 @@ theorem safeable_canReach_display (rp hp rv alo aup : ℝ) (haup : alo ≤ aup)
     (safeableModel rp hp rv alo aup haup duration escape).CanReach
       (pre := fun x =>
         SafeableRegion rp hp rv alo aup duration escape x.command.advisory x.state)
-      (trigger := fun x => SafeableTest rp hp rv alo aup duration escape advisory x.state)
+      (condition := fun x => SafeableTest rp hp rv alo aup duration escape advisory x.state)
       (goal := fun x => x.command.advisory = advisory ∧ x.command.clock = 0) := by
   have hSafe := safeableFor_receding (aup := aup) hBounds advisory.toTwoSidedAdvisory duration
     (escape.strengthenTarget advisory.direction) (escape.reverseTarget advisory.direction)

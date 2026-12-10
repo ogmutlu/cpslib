@@ -108,12 +108,12 @@ Prove it field by field; no single lemma gives it.
 theorem conservative_verified … :
     (conservative params track hT e).Verified (pre := …) (post := …) where
   safe := conservative_safe params track hT e hBounds
-  continues := trainModel_continues params track hT _ e _ hBounds hGradual
+  timeLockFree := trainModel_timeLockFree params track hT _ e _ hBounds hGradual
   nontrivial := initial_and_beyond _ e
 ```
 
 - `safe`: as above.
-- `continues`: `continues_of_uniform` needs a uniform gain of time from every state of the
+- `timeLockFree`: `timeLockFree_of_uniform` needs a uniform gain of time from every state of the
   plant's domain, and that every decision leaves the state in the domain. The gain comes from
   `gain_of_rank`: exhibit one run that either gains `δ` or lowers a rank (EMSOFT22: a moving
   train brakes until it stops, a stopped train holds for a period). Exhibiting a run means
@@ -123,7 +123,7 @@ theorem conservative_verified … :
   the claim and in `DEVIATIONS.md`.
 - `nontrivial`: two configurations, one satisfying `pre`, one violating `post`.
 
-If `continues` cannot be proved, the model has a time-lock or a decision whose flow cannot
+If `timeLockFree` cannot be proved, the model has a time-lock or a decision whose flow cannot
 start. Say so and show the state; do not weaken the claim to bare safety on your own.
 
 ## Sanity claims
@@ -131,12 +131,12 @@ start. Say so and show the state; do not weaken the claim to bare safety on your
 `Sanity/Proof.lean` imports `Structured/Proof.lean` and reuses its flows, invariants and
 controller lemmas. Lemmas that only the sanity claims use belong in `Sanity/Proof.lean`.
 
-- `CanReach`: `CanReach.of_everywhere` when the trigger alone gives a run to the goal;
+- `CanReach`: `CanReach.of_everywhere` when the condition alone gives a run to the goal;
   otherwise prove `reaches` for a configuration on a run, where `program_invariant` gives the
   plant's domain. The run is usually one step: the environment keeps its context
   (`environment_stays`), the controller takes the decision, and a flow of length `0` follows
   (`mem_step_of_evolution`). `occurs` needs one configuration that satisfies `pre` and the
-  trigger.
+  condition.
 - `ControllerNeeded`: `relaxes` is a membership lemma for the two controllers. For
   `counterexample`, build the model with the relaxed controller
   (`{ m with controller := relaxed, controller_total := … }`), a start, and one run that leaves

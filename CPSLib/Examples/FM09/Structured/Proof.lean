@@ -12,7 +12,7 @@ This file imports the hybrid models and the shared lemmas (`CPSLib.Examples.FM09
   invariant. Free flight keeps it by its evolution domain. A roundabout keeps it because its
   entry makes every velocity tangential (`entryNtrm`), and circling around a common center keeps
   every distance (`circ_many_safe`).
-- `ntrm_continues`: every decision can start its flow, since a run keeps the fleet separated, and
+- `ntrm_timeLockFree`: every decision can start its flow, since a run keeps the fleet separated, and
   a roundabout with angular velocity `0` stops every aircraft and gains any time
   (`stopped_step`).
 - `ntrm_verified` assembles the claim.
@@ -152,12 +152,12 @@ theorem ntrm_gain (p : ℝ) (n : ℕ) :
 
 /-- On every run from a separated fleet, whatever is decided can be carried out, and the run can
 go on past every time. -/
-theorem ntrm_continues (p : ℝ) (n : ℕ) :
+theorem ntrm_timeLockFree (p : ℝ) (n : ℕ) :
     ∀ x, Separation n p x → ∀ y ∈ SetM.run ((ntrm p n).program x),
-      (ntrm p n).Continues y := by
+      (ntrm p n).TimeLockFree y := by
   intro x hx y hy
   have hSep := ntrm_safe p n x hx y hy
-  refine (ntrm p n).continues_of_uniform one_pos (ntrm_gain p n) ?_
+  refine (ntrm p n).timeLockFree_of_uniform one_pos (ntrm_gain p n) ?_
   refine (ntrm p n).ready_of_no_interrupt rfl fun k _ c _ => ?_
   rw [TriggeredModel.flow_nonempty_iff]
   refine ⟨⟨(), ?_⟩, trivial⟩
@@ -171,7 +171,7 @@ theorem ntrm_continues (p : ℝ) (n : ℕ) :
 theorem ntrm_verified (p : ℝ) (hp : 0 < p) (n : ℕ) (hn : 2 ≤ n) :
     (ntrm p n).Verified (Separation n p) (Separation n p) where
   safe := ntrm_safe p n
-  continues := ntrm_continues p n
+  timeLockFree := ntrm_timeLockFree p n
   nontrivial := by
     refine ⟨⟨fun _ => 0, .free, (row n p, fun _ => 0), 0⟩,
       ⟨fun _ => 0, .free, (fun _ => 0, fun _ => 0), 0⟩, row_separated n p, ?_⟩
@@ -555,7 +555,8 @@ theorem stuckStart_farStart (p : ℝ) : FtrmFarStart p (stuckStart p) := by
 
 /-- No run from the stuck configuration continues: keeping free flight, it never gets past
 time `0`. -/
-theorem stuckStart_not_continues (p : ℝ) (hp : 0 < p) : ¬ (ftrm p).Continues (stuckStart p) := by
+theorem stuckStart_not_timeLockFree (p : ℝ) (hp : 0 < p) :
+    ¬ (ftrm p).TimeLockFree (stuckStart p) := by
   intro hC
   obtain ⟨hT, -⟩ := hC (fun _ => 0) mem_choose (.free 1)
     (mem_orElse_left ((mem_run_pure _ _).mpr rfl))
@@ -569,15 +570,15 @@ theorem stuckStart_not_continues (p : ℝ) (hp : 0 < p) : ¬ (ftrm p).Continues 
   linarith
 
 theorem ftrm_stuck (p : ℝ) (hp : 0 < p) :
-    ∃ x, FtrmFarStart p x ∧ ∃ y ∈ SetM.run ((ftrm p).program x), ¬ (ftrm p).Continues y :=
+    ∃ x, FtrmFarStart p x ∧ ∃ y ∈ SetM.run ((ftrm p).program x), ¬ (ftrm p).TimeLockFree y :=
   ⟨stuckStart p, stuckStart_farStart p, stuckStart p, (ftrm p).mem_program_self _,
-    stuckStart_not_continues p hp⟩
+    stuckStart_not_timeLockFree p hp⟩
 
 theorem ftrm_not_verified (p : ℝ) (hp : 0 < p)
     (post : Config (TurnRates 2) FtrmAdvisory (xd 2) → Prop) :
     ¬ (ftrm p).Verified (FtrmFarStart p) post := by
   intro hV
   obtain ⟨x, hx, y, hy, hstuck⟩ := ftrm_stuck p hp
-  exact hstuck (hV.continues x hx y hy)
+  exact hstuck (hV.timeLockFree x hx y hy)
 
 end FM09.Structured

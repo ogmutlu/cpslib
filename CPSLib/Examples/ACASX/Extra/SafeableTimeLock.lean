@@ -28,7 +28,7 @@ the reversal passes the intruder.
 2. The pilot accelerates by `1` for the whole horizon. The intruder is then
    `2vupEx + 5/2 + ε` above, and the ownship climbs at `vupEx + 1` (`climbStuck`).
 3. `climbStuck_not_safeable`: there no advisory is safeable for a new horizon.
-4. `stuck_not_continues`: keeping the advisory allows only flows of length `0`, so no run from
+4. `stuck_not_timeLockFree`: keeping the advisory allows only flows of length `0`, so no run from
    there gets past time `1`.
 `descendStart_safeable` and `descendStuck_not_safeable` are the mirror image.
 
@@ -475,14 +475,14 @@ theorem not_verified_of_stuck {vloEx vupEx a a' : ℝ} {advisory : ConsistentAdv
     exact (model vloEx vupEx).mem_program_step
       ((model vloEx vupEx).mem_program_self initial) hStep
   -- there, keeping the advisory allows no flow of positive length
-  have hContinues := hVerified.continues initial ⟨zero_le_one, hStart⟩ atHorizon hRun
+  have hTimeLockFree := hVerified.timeLockFree initial ⟨zero_le_one, hStart⟩ atHorizon hRun
   have hKept : (⟨⟨advisory, a'⟩, 1⟩ : ClockedCommand) ∈
       SetM.run ((model vloEx vupEx).controller () atHorizon.command atHorizon.state
         atHorizon.time) :=
     (mem_clockedController (Safe := fun encounter advisory =>
       advisory.SafeableFor encounter 0 2 1 1 1 horizon 0 vloEx vupEx)).mpr
       ⟨Or.inl ⟨rfl, rfl⟩, hKeep⟩
-  obtain ⟨y, hy, hT⟩ := (hContinues () (Set.mem_singleton _) _ hKept).1 1
+  obtain ⟨y, hy, hT⟩ := (hTimeLockFree () (Set.mem_singleton _) _ hKept).1 1
   simp only [mem_run_bind] at hy
   obtain ⟨⟨s, d⟩, hf, hy⟩ := hy
   obtain ⟨rfl, rfl⟩ := flow_at_horizon (encounter := stuck) hf
