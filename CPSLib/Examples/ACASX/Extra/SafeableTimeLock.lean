@@ -6,7 +6,7 @@ import CPSLib.Examples.ACASX.Structured.Proof
 Model 5 displays a new advisory only if it is safeable: safe for its horizon, with a safe
 follow-up at the end of it. The follow-up is safe if followed forever, but it need not be
 safeable itself. So a run can reach the end of a horizon with no advisory left to display, and
-then it cannot get past that time. This file proves such a run for Model 5 as the artifact
+then it cannot get past that time. This file proves such a run for Model 5 as the KYX artifact
 states it (`model`), with escape targets fixed as vertical speeds, for all targets
 `vloEx ≠ vupEx`. Theorem 5 holds for it as a safety claim, but not as a `Verified` one
 (`safeable_not_verified`). `Structured.safeableModel` therefore uses escape speeds relative to
@@ -46,7 +46,7 @@ namespace ACASX.Structured.SafeableTimeLock
 /-- A horizon of one second. -/
 def horizon : Duration := ⟨1, zero_le_one⟩
 
-/-- Model 5 as the artifact states it: a new advisory must be safeable with the escape targets
+/-- Model 5 as the KYX artifact states it: a new advisory must be safeable with the escape targets
 `vloEx` and `vupEx`, shared by both directions. With `rp = 0`, `hp = 2`, `rv = 1`,
 `alo = aup = 1` and a horizon of `1`. -/
 abbrev model (vloEx vupEx : ℝ) :=

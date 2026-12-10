@@ -99,7 +99,7 @@ theorem limitedTrackChange_iff_gradual (params : Parameters) (track : Track)
 
 /-! ## Eq. (9) as printed allows only constant tracks -/
 
-/-- Eq. (9) as printed in the paper and written in the artifact: for all `x'`, negative ones
+/-- Eq. (9) as printed in the paper and written in the KYX artifact: for all `x'`, negative ones
 too. -/
 def PrintedTrackChange (params : Parameters) (track : Track) : Prop :=
   (∀ x' x : ℝ, |deriv track.slope x * x'| ≤ params.hmax * x') ∧
@@ -115,7 +115,7 @@ private theorem deriv_eq_zero_of_printed (g : ℝ → ℝ) (bound : ℝ)
   exact abs_nonpos_iff.mp (by linarith)
 
 /-- Under Eq. (9) as printed, differentiable slope and curve maps are the same everywhere on
-the track. dL interprets the artifact's track maps as smooth, so they are differentiable. -/
+the track. dL interprets the KYX artifact's track maps as smooth, so they are differentiable. -/
 theorem constant_of_printed (params : Parameters) (track : Track)
     (hDiff : Differentiable ℝ track.slope ∧ Differentiable ℝ track.curve)
     (hPrinted : PrintedTrackChange params track) :
@@ -335,7 +335,7 @@ theorem curveEntry_trackBounds (params : Parameters) (coeff len maxCurvature : �
     curveEntry_gradual params coeff len maxCurvature hh hCcft hCoeff hLen hMax⟩
 
 /-- Theorem V.3 applies to the curve entry: the Taylor controller keeps a train entering a curve
-within its movement authority. The curve acceleration has corners, so the artifact's theorem,
+within its movement authority. The curve acceleration has corners, so the KYX artifact's theorem,
 which is about smooth track maps, does not cover this track. -/
 theorem curveEntry_taylor_safe (params : Parameters) (coeff len maxCurvature e : ℝ)
     (hStraight : TrackBounds params straightLevel)

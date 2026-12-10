@@ -365,7 +365,7 @@ def EscapeSpeeds.reverseTarget (escape : EscapeSpeeds) (direction : Direction) :
 /--
 `SafeableFor` with escapes relative to the advisory's direction: the strengthening targets
 `escape.strengthenTarget` and the reversal `escape.reverseTarget` of the advisory's direction.
-The artifact fixes both targets as vertical speeds shared by both directions (`vloEx`, `vupEx`).
+The KYX artifact fixes both targets as vertical speeds shared by both directions (`vloEx`, `vupEx`).
 -/
 @[reducible]
 def TwoSidedAdvisory.SafeableWith (advisory : TwoSidedAdvisory) (encounter : Encounter)

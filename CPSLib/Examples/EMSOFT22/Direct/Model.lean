@@ -23,7 +23,7 @@ The train state.
 - `al`: locomotive acceleration chosen by the controller.
 - `mb`: air-brake buildup rate chosen by the controller.
 - `t`: cycle clock, reset by each control cycle (not by each mode of Model 3).
-- `ab0`: the artifact's `airBrake0` bookkeeping variable. It is assigned before the
+- `ab0`: the KYX artifact's `airBrake0` bookkeeping variable. It is assigned before the
   air-brake controller's inner mode loop and otherwise unchanged.
 -/
 structure Train where

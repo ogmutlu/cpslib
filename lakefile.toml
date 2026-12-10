@@ -24,10 +24,12 @@ rev = "v4.36.0"
 [[lean_lib]]
 name = "CPSLib"
 
-# Make the case studies discoverable by Verso without adding them to defaultTargets.
+# The pages of the literate site (`literate.toml` renders this library), kept out of defaultTargets.
 [[lean_lib]]
 name = "CPSLibCaseStudies"
 roots = [
+  "CPSLib.CaseStudies",
+  "CPSLib.Stdlib.Models",
   "CPSLib.Examples.FM09.Defs",
   "CPSLib.Examples.FM09.Direct.Model",
   "CPSLib.Examples.FM09.Direct.Challenge",
@@ -40,13 +42,23 @@ roots = [
   "CPSLib.Examples.FM11.Structured.Model",
   "CPSLib.Examples.FM11.Structured.Challenge",
   "CPSLib.Examples.FM11.Structured.Sanity.Challenge",
-  "CPSLib.Examples.FM11.Extra.llcEventTime",
-  "CPSLib.Examples.FM11.Extra.llcEquivalence",
-  "CPSLib.Examples.FM11.Extra.ghcEvent",
   "CPSLib.Examples.ACASX.Defs",
   "CPSLib.Examples.ACASX.Direct.Model",
   "CPSLib.Examples.ACASX.Direct.Challenge",
   "CPSLib.Examples.ACASX.Structured.Model",
   "CPSLib.Examples.ACASX.Structured.Challenge",
-  "CPSLib.Examples.ACASX.Structured.Sanity.Challenge"
+  "CPSLib.Examples.ACASX.Structured.Sanity.Challenge",
+  "CPSLib.Examples.ACASX.Extra.SafeableTimeLock",
+  "CPSLib.Examples.EMSOFT22.Defs",
+  "CPSLib.Examples.EMSOFT22.Direct.Model",
+  "CPSLib.Examples.EMSOFT22.Direct.Challenge",
+  "CPSLib.Examples.EMSOFT22.Structured.Model",
+  "CPSLib.Examples.EMSOFT22.Structured.Challenge",
+  "CPSLib.Examples.EMSOFT22.Structured.Sanity.Challenge",
+  "CPSLib.Examples.IJRR17.Defs",
+  "CPSLib.Examples.IJRR17.Direct.Model",
+  "CPSLib.Examples.IJRR17.Direct.Challenge",
+  "CPSLib.Examples.IJRR17.Structured.Model",
+  "CPSLib.Examples.IJRR17.Structured.Challenge",
+  "CPSLib.Examples.IJRR17.Structured.Sanity.Challenge"
 ]

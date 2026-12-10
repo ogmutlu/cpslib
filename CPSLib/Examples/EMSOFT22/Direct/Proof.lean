@@ -19,10 +19,10 @@ an evolution is split at the time they saturate (`evolve_split`), and the two br
 lemmas of Model 3 apply to the two parts. The comparison of saturation and stopping
 time that separates Model 3's two buildup modes is not needed.
 
-The track-aware proofs follow the artifacts' differential cuts for free driving: speed
+The track-aware proofs follow the KYX artifacts' differential cuts for free driving: speed
 first stays below the conservative bound `baseUpperVelocity`, so slope and curve rise by
 at most `hmax` and `ccft` times the distance that speed covers (`GradualTrack`). The
-artifacts bound slope and curve by differential invariants, which need differentiable track
+KYX artifacts bound slope and curve by differential invariants, which need differentiable track
 maps; here the bound on the distance is enough, so track maps with corners are covered.
 Slope and curve therefore stay below `upperSlope` and `upperCurve`, which bounds the
 acceleration by `upperAcceleration`. The Taylor proof additionally uses that Davis
@@ -217,9 +217,9 @@ private theorem trackFree_start (params : Parameters) (q c p v : ℝ) :
 /--
 Free driving with locomotive acceleration `al ≤ amax` keeps `TrackFree`, provided the
 acceleration is at most `q` whenever speed is at least `v₀` and slope and curve are below
-their bounds `upperSlope` and `upperCurve`. This follows the artifacts' chain of
+their bounds `upperSlope` and `upperCurve`. This follows the KYX artifacts' chain of
 differential cuts: the conservative speed bound, then slope and curve, then speed and
-position. The artifacts bound slope and curve by differential invariants, which need
+position. The KYX artifacts bound slope and curve by differential invariants, which need
 differentiable track maps. Here the train stays between `p₀` and `p₀ + u * t`, and
 `GradualTrack` bounds slope and curve on that stretch.
 -/
@@ -880,7 +880,7 @@ theorem air_brake_safe :
 ## Taylor controller and physical instantiation
 -/
 
-/-- Theorem V.3 / `V_III_taylor.kyx`, with the artifact's guarded Taylor test and fallback. -/
+/-- Theorem V.3 / `V_III_taylor.kyx`, with the KYX artifact's guarded Taylor test and fallback. -/
 theorem taylor_safe :
     ∀ (params : Parameters) (track : Track) (e : ℝ) (train : Train),
       TrackBounds params track → Initial (fun v => brakeDistAir params v 0) e train →
@@ -936,7 +936,7 @@ theorem taylor_model2_safe :
 /--
 Corollary VI.1 / `VI_I_taylor_freight.kyx`: safety after substituting FRA force
 coefficients and track maps. Bounds and initial margin are required on the
-instantiated model, just as in the artifact; physical coefficient signs alone
+instantiated model, just as in the KYX artifact; physical coefficient signs alone
 do not establish these track and braking assumptions.
 -/
 theorem freight_safe :

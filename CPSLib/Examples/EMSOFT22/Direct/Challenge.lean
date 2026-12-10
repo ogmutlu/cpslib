@@ -74,7 +74,7 @@ theorem air_brake_safe :
 -/
 
 /--
-The Taylor controller keeps the train within its movement authority, with the artifact's
+The Taylor controller keeps the train within its movement authority, with the KYX artifact's
 guarded Taylor test and fallback. See Theorem V.3 and `V_III_taylor.kyx`.
 -/
 theorem taylor_safe :
@@ -117,7 +117,7 @@ theorem taylor_model2_safe :
 The freight train controller keeps the train within its movement authority, after
 substituting the FRA force coefficients and track maps.
 
-As in the artifact, the bounds and the initial margin are assumed for the instantiated
+As in the KYX artifact, the bounds and the initial margin are assumed for the instantiated
 model; the signs of the physical coefficients alone do not establish these track and
 braking assumptions. See Corollary VI.1 and `VI_I_taylor_freight.kyx`.
 -/

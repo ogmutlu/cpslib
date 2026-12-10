@@ -40,7 +40,7 @@ translation from a dL hybrid program:
 - Where the paper's models share a loop, write the loop once with a parameter (`trainProg` takes
   the stopping distance and the dynamics) and instantiate it per model with named arguments,
   one per line.
-- Each definition's doc comment cites the paper (`see Section IV-A, Model 1`) and the artifact
+- Each definition's doc comment cites the paper (`see Section IV-A, Model 1`) and the KYX artifact
   file, and says what a failed test rejects.
 - In a loop that translates simultaneous control of several agents, read every choice from the
   state before the loop and collect the results separately. A shadowed variable must not leave
@@ -122,7 +122,7 @@ theorem conservative_verified (params : Parameters) (track : Track) (hT : 0 < pa
 ```
 
 - One claim per theorem of the paper, named after what it says (`slope_safe`,
-  `taylor_verified`), with a doc comment that cites the theorem and the artifact file.
+  `taylor_verified`), with a doc comment that cites the theorem and the KYX artifact file.
 - Read the precondition as a set of states and ask whether it is empty, and the postcondition
   whether it is trivial. `Verified.nontrivial` asks for both in a structured claim; in a direct
   claim nothing does.

@@ -6,14 +6,14 @@ import CPSLib.Examples.ACASX.Structured.Model
 Models 1, 2, 3 and 5 are `Verified` from their safe regions: runs avoid a near mid-air
 collision and stay in the region (safety), every run can go on in time (continuation), and the
 precondition and postcondition are not trivial. The pre- and postconditions are those of the
-paper's theorems as the artifacts state them (`Direct/Challenge.lean`).
+paper's theorems as the KYX artifacts state them (`Direct/Challenge.lean`).
 
 Model 4 is claimed safe only. When an advisory's horizon ends, the controller must display a new
 advisory that passes the model's test for a whole horizon, and there need not be one: the run
 then cannot get past that time. Model 5, the paper's repair, accepts only advisories with a safe
 follow-up at the end of their horizon. It is `Verified` when its escapes fly at speeds relative
 to the advisory's direction, a reversal no faster than a strengthening, and its horizon is
-positive: the follow-up then passes Model 5's own test. With the artifact's fixed escape targets
+positive: the follow-up then passes Model 5's own test. With the KYX artifact's fixed escape targets
 a run of Model 5 can stop in time (`Extra/SafeableTimeLock.lean`).
 
 `Sanity/Challenge.lean` adds, for every model, that a new advisory can be displayed (`CanReach`)

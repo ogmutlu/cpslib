@@ -44,8 +44,8 @@ margin (`AirInvariant`). A held train does not move, so it keeps every invariant
 (`hold_staysIn`).
 
 Braking is Model 2's motion: the air brakes build up at a constant rate, so a braking flow is
-split at the time they saturate (`air_braking`). Free driving follows the artifacts' differential
-cuts (`track_free`).
+split at the time they saturate (`air_braking`). Free driving follows the KYX artifacts'
+differential cuts (`track_free`).
 
 The facts about braking distances and track bounds that do not involve the model are in
 `CPSLib.Examples.EMSOFT22.Lemmas`.

@@ -12,3 +12,8 @@ for (const doc of document.querySelectorAll('.code-content > .mod-doc:not([id])'
     doc.prepend(label);
     doc.dataset.definitionName = identifier.textContent;
 }
+
+// On the overview page, open the top folders of the module tree, so the case studies show.
+if (document.querySelector('.module-tree .leaf.current a[title="CPSLib.CaseStudies"]')) {
+    for (const folder of document.querySelectorAll('.module-tree > details')) folder.open = true;
+}

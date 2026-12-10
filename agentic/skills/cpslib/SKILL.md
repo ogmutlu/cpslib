@@ -28,7 +28,7 @@ directly in their folder. Leave their layout alone unless asked to restructure t
 CPSLib/Examples/NAME/
   Defs.lean          what both formulations share: types, dynamics, estimates, assumptions
   Lemmas.lean        facts about Defs.lean that both proofs use; no model is mentioned
-  DEVIATIONS.md      every difference from the paper and its artifact
+  DEVIATIONS.md      every difference from the paper and its KYX artifact
   Direct/            the paper's models, transcribed as programs
     Model.lean
     Challenge.lean
@@ -83,13 +83,14 @@ that relates a structured model to a direct program goes to `Extra/`
 
 A new case study is registered in `CPSLib.lean` (its `Proof` modules, `Sanity.Proof` included).
 If it should appear on the literate site, its `Defs`, `Model` and `Challenge` modules
-(`Sanity.Challenge` included) are also added to `CPSLibCaseStudies` in `lakefile.toml` and to
-`literate.toml`.
+(`Sanity.Challenge` included) are also added as roots of `CPSLibCaseStudies` in `lakefile.toml`,
+which is the site's list of pages. `literate.toml` gives each page its title and display options,
+and `CPSLib/CaseStudies.lean`, the site's overview page, lists the case study with its paper.
 
 ## Order of work
 
-1. Read the paper and its artifact. Where they differ, decide which one Lean follows and start
-   `DEVIATIONS.md` with that row. The default is the artifact, since it is what was proved.
+1. Read the paper and its KYX artifact. Where they differ, decide which one Lean follows and start
+   `DEVIATIONS.md` with that row. The default is the KYX artifact, since it is what was proved.
 2. `Defs.lean`: types, dynamics, the controller's estimates, the assumptions on constants.
 3. `Direct/Model.lean`, then `Direct/Challenge.lean`. See [modelling.md](modelling.md).
 4. `Structured/Model.lean`, then `Structured/Challenge.lean`, then
@@ -121,11 +122,11 @@ If it should appear on the literate site, its `Defs`, `Model` and `Challenge` mo
 Doc comments and `DEVIATIONS.md` are part of the result: they are rendered on the literate site.
 
 - Do not write "we", "our" or "let us". Name the actor: the controller, the paper, the
-  artifact, this file, the proof.
+  KYX artifact, this file, the proof.
 - Every model and claim cites what it transcribes: the section, model, equation or theorem of
-  the paper, and the artifact file if there is one.
+  the paper, and the KYX artifact file if there is one.
 - Write plainly enough that the user does not have to ask what a sentence means.
-- `DEVIATIONS.md` is tables with the columns Item, Paper, Artifact, Lean, grouped into models
+- `DEVIATIONS.md` is tables with the columns Item, Paper, KYX artifact, Lean, grouped into models
   and statements, with a last table for `Structured/`. A row says what Lean does and why.
 
 ## Rules for honesty

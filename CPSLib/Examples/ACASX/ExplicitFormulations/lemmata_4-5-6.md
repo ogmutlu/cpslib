@@ -174,7 +174,7 @@ The source also has reporting and caching details that matter when reading a log
   or its exit status alone, is insufficient evidence of proof success.
 
 These are reasons to inspect actual test results, not evidence that a false
-formula passed the prover. No successful replay of this exact Lemma 4 artifact
+formula passed the prover. No successful replay of this exact Lemma 4 KYX artifact
 has been established here. The inspected extracted JAR-resource copies of the
 lower and upper `.kyx` files are byte-identical to their adjacent supplement
 copies; this does not identify the resource loaded during any historical run.

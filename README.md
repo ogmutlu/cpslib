@@ -87,7 +87,7 @@ lake build
 
 ## Local literate documentation
 
-The local Verso prototype renders files directly from their Lean source. `literate.toml` controls the pages and their order.
+The local Verso prototype renders files directly from their Lean source. Its pages are the roots of the `CPSLibCaseStudies` library in `lakefile.toml`; `literate.toml` sets their titles, display options and order.
 
 Build the site from the repository root:
 

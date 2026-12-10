@@ -10,7 +10,7 @@
   Model 5 covers removing the initial safeable region or the initial clock bound.
 
 - [SafeableTimeLock.lean](SafeableTimeLock.lean): for all targets `vloEx ≠ vupEx`, a run of
-  Model 5 as the artifact states it, with escape targets fixed as vertical speeds, that reaches the
+  Model 5 as the KYX artifact states it, with escape targets fixed as vertical speeds, that reaches the
   end of a horizon with no safeable advisory left and stops in time, so Theorem 5 is not
   `Verified` for it (`safeable_not_verified`). The structured Model 5 (`Structured.safeableModel`)
   uses escape speeds relative to the advisory's direction and is `Verified`

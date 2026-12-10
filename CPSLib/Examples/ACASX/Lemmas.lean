@@ -9,7 +9,7 @@ Facts about the safe regions and the flight of `CPSLib.Examples.ACASX.Defs` that
 control loop.
 
 - `Scalar`: the regions and response conditions written over real numbers, as the paper and the
-  artifacts write them, with their own copies of the flight ODEs. The main results say that one
+  KYX artifacts write them, with their own copies of the flight ODEs. The main results say that one
   flight segment under a compliant pilot keeps the encounter in its region (`lowerStep_spec`,
   `delayedStep_spec`, `twoSidedStep_spec`, `boundedStep_spec`, `safeableStep_spec`), and that
   each region excludes an NMAC (`lower_implies_noNMAC` and the others).

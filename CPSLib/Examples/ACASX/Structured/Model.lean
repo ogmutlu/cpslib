@@ -38,13 +38,13 @@ Differences from the paper's models (`Direct/Model.lean`):
   target does not exceed the upper one in the advisory's direction. A pilot below both targets of
   an inconsistent advisory can follow neither, so the paper's runs end there.
 - Models 4 and 5 are one loop that keeps the advisory or selects one and resets the clock, as the
-  artifact, not the nested loops of Eq. (8). The initial advisory may be kept.
+  KYX artifact, not the nested loops of Eq. (8). The initial advisory may be kept.
 - Model 5's escapes fly at speeds relative to the advisory's direction (`EscapeSpeeds`), not at
-  the artifact's fixed targets `vloEx` and `vupEx`, under which a run can stop in time
+  the KYX artifact's fixed targets `vloEx` and `vupEx`, under which a run can stop in time
   (`Extra/SafeableTimeLock.lean`).
 - Following a two-sided advisory needs `alo ≤ aup`: below the lower target the pilot must
   accelerate by at least `alo` and at most `aup`. Models 3 to 5 take it as an argument; the
-  artifact of Theorem 4 assumes only `0 < aup`.
+  KYX artifact of Theorem 4 assumes only `0 < aup`.
 -/
 
 open CPSLib
@@ -413,11 +413,11 @@ at the horizon instead of being left without a safe continuation.
 (see Section 5.3 and Figs. 11–12)
 
 The escape speeds are relative to the advisory's direction (`EscapeSpeeds`), as ACAS X states its
-escapes: "strengthen" climbs harder after a climb and descends harder after a descent. The artifact
-fixes the two targets as vertical speeds shared by both directions (`vloEx`, `vupEx`). Then for
-one direction the strengthening is weaker than the reversal that led to it, and a run can stop in
-time (`Extra/SafeableTimeLock.lean`). With relative speeds and `reverse ≤ strengthen`, the escape
-promised at the end of a horizon is safeable itself, so it can always be displayed.
+escapes: "strengthen" climbs harder after a climb and descends harder after a descent. The `.kyx`
+KYX artifact fixes the two targets as vertical speeds shared by both directions (`vloEx`, `vupEx`).
+Then for one direction the strengthening is weaker than the reversal that led to it, and a run can
+stop in time (`Extra/SafeableTimeLock.lean`). With relative speeds and `reverse ≤ strengthen`, the
+escape promised at the end of a horizon is safeable itself, so it can always be displayed.
 -/
 
 /-- Model 5: a new advisory must be safeable: safe for `duration`, with a safe follow-up at its

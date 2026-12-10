@@ -3,9 +3,9 @@
 `Proof.lean` imports its `Model.lean` and `Lemmas.lean`, never `Challenge.lean`. It starts with
 the spec predicates, copied from the challenge in the same order, then proves every claim of
 `config.json` under the same name and with the same statement. Its module doc says which
-argument each proof follows and where it departs from the paper's or the artifact's proof.
+argument each proof follows and where it departs from the paper's or the KYX artifact's proof.
 
-Start every proof by finding the invariant: read the artifact's proof if there is one (loop
+Start every proof by finding the invariant: read the KYX artifact's proof if there is one (loop
 invariants and differential cuts are written in it), and the proof of the nearest claim in the
 reference case studies.
 

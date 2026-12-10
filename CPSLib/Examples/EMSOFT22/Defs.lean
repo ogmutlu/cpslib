@@ -160,7 +160,7 @@ stronger. With `b = bmax - ms - ab`, the speed during buildup is
 `v - b * t + mp / 2 * t ^ 2` (Eq. (10)). This is the time `t` at which that speed
 reaches zero, by the quadratic formula. (`tp` in Model 3)
 
-Follows the artifacts: it uses a square root and `bmax - ms - ab`,
+Follows the KYX artifacts: it uses a square root and `bmax - ms - ab`,
 rather than the paper's Eq. (11).
 -/
 def buildupStoppingTime (params : Parameters) (v ab : ℝ) : ℝ :=
@@ -178,7 +178,7 @@ def buildupTime (params : Parameters) (v ab : ℝ) : ℝ :=
 Air-brake-aware braking distance from velocity `v` and air-brake acceleration `ab`: the
 distance `buildupDist` covered during buildup, plus the distance `saturatedDist` to stop
 from the velocity `vf` at its end with saturated air brakes. If the train stops during
-buildup, `vf` is zero. (see Eq. (12), with the artifact's signs)
+buildup, `vf` is zero. (see Eq. (12), with the KYX artifact's signs)
 -/
 def brakeDistAir (params : Parameters) (v ab : ℝ) : ℝ :=
   let tb := buildupTime params v ab
@@ -240,7 +240,7 @@ def stopDistGuardedTaylor (params : Parameters) (track : Track) (p v : ℝ) : �
 -/
 
 /--
-Physical constants and track maps, named as in the FRA model and the freight artifact.
+Physical constants and track maps, named as in the FRA model and the freight KYX artifact.
 - `AR`, `BR`, `CR`, `DR`: Davis resistance coefficients.
 - `AG`, `AC`: grade and curve force coefficients.
 - `locomotiveForce`, `brakeForce`: locomotive tractive effort and brake force.
@@ -296,7 +296,7 @@ decelerates, air brakes decelerate and build up, slope is bounded by `ms`, and c
 only decelerate. (see Eq. (6))
 
 The track maps are arbitrary functions. dL interprets its function symbols as smooth maps,
-so the artifact's theorems cover only smooth tracks.
+so the KYX artifact's theorems cover only smooth tracks.
 -/
 @[reducible]
 def Bounds (params : Parameters) (track : Track) : Prop :=
@@ -312,9 +312,9 @@ Track changes are gradual: between any two positions, slope and curve differ by 
 No derivative is involved, so the maps may have corners, as the curve acceleration averaged
 over a train that passes from a straight track onto a curve does (Section V-B, footnote 2).
 For differentiable maps this is the bound `|deriv slope x| ≤ hmax` of Section V-A, and Eq. (9)
-is that bound times a speed `x' ≥ 0`, the form dL can write. The paper and the artifact
+is that bound times a speed `x' ≥ 0`, the form dL can write. The paper and the KYX artifact
 quantify over negative `x'` as well, which forces `hmax = ccft = 0` and constant track maps;
-the artifact's proof only uses the premise with `x'` the train's speed.
+the KYX artifact's proof only uses the premise with `x'` the train's speed.
 -/
 @[reducible]
 def GradualTrack (params : Parameters) (track : Track) : Prop :=
